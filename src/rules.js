@@ -7,7 +7,8 @@
 // 显示器（screen.js）直接读 rules 上的状态（mode / phase / wheel / slot / fever / payoutPending / notice）。
 //
 // 显示器的节目（mode）：
-//   'wheel'  转盘（默认）。普通盘 / 超级盘的切换在 wheel.js 里（wheel.mode）
+//   'wheel'  转盘（默认）。普通盘 / 超级盘的切换在 wheel.js 里（wheel.mode）；
+//            有转盘塔的关卡这里是塔的俯视图，抽奖由塔里的球决定（ballLottery.js），其余规则完全一样
 //   'red'    红色狂热：护栏升起，免费连射，进筐直接出币
 //   'blue'   蓝色老虎机：免费转几次，三个数字的和就是出币数
 // 特殊状态分三段（phase）：intro 进场 → run 进行 → outro 结算，然后回到转盘。
@@ -25,7 +26,8 @@
 //   { type: 'ball', color, count, ready, x, y, z }         小球从出币口掉出来；ready = 这一个正好凑齐
 //   { type: 'lost', coin, x, y, z }
 //   { type: 'spinStart', mode } / { type: 'tick', kind } / { type: 'wheelMode', mode }
-//   { type: 'result', mode, index, seg }                   转盘停了
+//   { type: 'result', mode, index, seg, x, y, z }          转盘停了 / 球落进洞了（实体转盘才有 x / y / z：洞口的世界坐标）
+//   { type: 'ballFeed' }                                   实体转盘：一个球进了塔顶的螺旋管
 //   { type: 'payout', n, source, big }                     记了一笔要出的硬币（source: wheel | super | red | blue | debug）
 //   { type: 'ballReward', color }                          奖励的小球掉下来了
 //   { type: 'special', name, phase }                       phase: 'start' | 'run' | 'summary' | 'end'；summary / end 带 total
@@ -34,6 +36,7 @@
 //   { type: 'guard', on }
 //   { type: 'cleared' }                                    累计赢得的硬币达到过关目标（只发一次）
 import { Wheel } from './wheel.js';
+import { BallLottery } from './ballLottery.js';
 import { Slot } from './slot.js';
 
 const SOURCES = ['player', 'fever', 'bonus'];
@@ -45,7 +48,9 @@ export class Rules {
     this.cfg = cfg;
     this.sim = sim;
     this.rng = rng;
-    this.wheel = new Wheel(cfg, rng);
+    // 抽奖机：第一关是显示器上的虚拟转盘；有转盘塔的关卡（sim.roulette）是实体的，球真的在盘上滚。
+    // 两者接口一样（enqueue / update / events / busy / pending / mode / superBlend），下面统一叫 wheel
+    this.wheel = sim.roulette ? new BallLottery(sim.roulette, cfg) : new Wheel(cfg, rng);
     this.slot = new Slot(cfg.blue, rng);
 
     this.balance = level.rules.startCoins;
@@ -131,7 +136,8 @@ export class Rules {
 
     this._simEvents();
     this._special(sim.dt);
-    if (this.mode === 'wheel') {
+    // 虚拟转盘占着显示器，特殊状态期间不转；实体转盘不占显示器，球在塔里照常滚、照常发奖
+    if (this.mode === 'wheel' || this.wheel.physical) {
       this.wheel.update(sim.dt);
       this._wheelEvents();
     }
@@ -172,7 +178,7 @@ export class Rules {
   get special() {
     if (this.mode === 'red') return this.cfg.red.name;
     if (this.mode === 'blue') return this.cfg.blue.name;
-    if (this.wheel.mode === 'super' || this.wheel.state === 'superIntro') return '超级转盘';
+    if (this.wheel.mode === 'super' || this.wheel.state === 'superIntro') return this.cfg.superName || '超级转盘';
     return null;
   }
 
@@ -383,6 +389,8 @@ export class Rules {
     for (const e of wheel.events) {
       if (e.type === 'tick') {
         this.events.push({ type: 'tick', kind: 'wheel' });
+      } else if (e.type === 'feed') {
+        this.events.push({ type: 'ballFeed' }); // 实体转盘：一个球进了塔顶的螺旋管
       } else if (e.type === 'start') {
         this.events.push({ type: 'spinStart', mode: e.mode });
       } else if (e.type === 'mode') {
@@ -403,7 +411,8 @@ export class Rules {
           }
           this._notice(e.seg.label, sup ? 'super' : r.ball || 'normal', e.show);
         }
-        this.events.push({ type: 'result', mode: e.mode, index: e.index, seg: e.seg });
+        // 实体转盘的结果带着洞口的世界坐标（x / y / z），虚拟转盘没有
+        this.events.push({ type: 'result', mode: e.mode, index: e.index, seg: e.seg, x: e.x, y: e.y, z: e.z });
       }
     }
     wheel.events.length = 0;
@@ -419,7 +428,7 @@ export class Rules {
     }
     // 等转盘空下来（不在转、不在超级模式）再进场。排着队的特殊状态比排着队的转盘次数优先：
     // 上一个特殊状态刚结束的这一步也要查，免得被转盘抢先开转
-    if (this.mode === 'wheel' && this.specialQueue.length && this.wheel.state === 'idle' && this.wheel.mode === 'normal') {
+    if (this.mode === 'wheel' && this.specialQueue.length && this.wheel.screenFree) {
       this._startSpecial(this.specialQueue.shift());
     }
   }

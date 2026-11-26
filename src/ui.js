@@ -8,7 +8,8 @@
 //        onUnlock()  任何一次用户交互（浏览器要求交互后才能出声）
 //        页面上没有投币按钮：空格投币（按住连投），或者点 / 轻触一下画面；拖动画面是旋转视角，不算投币。
 //        弹窗开着的时候空格不投币。
-//   ui.bindPanel({ sim, sfx, onResetCamera, perf })   调节面板（弹性 / 摩擦 / 推板速度 / 音效 / 重置视角 / 性能档位）
+//   ui.bindPanel({ sim, sfx, onResetCamera, perf, levels })   调节面板（弹性 / 摩擦 / 推板速度 / 音效 / 重置视角 / 性能档位 / 换关）
+//        levels 可选：{ list: [{ id, name }], current, onChange(id) }，对应面板里的「关卡」按钮
 //        perf 可选：{ presets, mode, onChange(mode) }，对应面板里的「性能」三个按钮
 //        面板默认收起，点右上角的图标展开 / 收起，Esc 也能收起
 //   ui.setLevel({ id, name, subtitle, goal })
@@ -133,7 +134,22 @@ export class Ui {
 
   // ---------- 调节面板 ----------
 
-  bindPanel({ sim, sfx, onResetCamera, perf }) {
+  bindPanel({ sim, sfx, onResetCamera, perf, levels }) {
+    // 换关：每关一个按钮，点了就重新加载到那一关
+    const lv = $('level-btns');
+    if (lv && levels) {
+      for (const l of levels.list) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = `${l.id} · ${l.name}`;
+        b.classList.toggle('on', l.id === levels.current);
+        b.addEventListener('click', () => {
+          if (l.id !== levels.current) levels.onChange(l.id);
+        });
+        lv.appendChild(b);
+      }
+    }
+
     const rest = $('s-rest');
     const fric = $('s-fric');
     const push = $('s-push');
@@ -226,6 +242,7 @@ export class Ui {
 
   setLevel({ id, name, subtitle, goal }) {
     $('hud-level').textContent = `第 ${id} 关`;
+    document.title = `推币机 · 第 ${id} 关`;
     $('hud-name').textContent = name || '';
     $('hud-sub').textContent = subtitle || '';
     this._goal = num(goal);

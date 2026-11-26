@@ -4,7 +4,8 @@
 // 环境变量：SEED 换随机种子；DEBUG=1 打印可疑硬币；REST=0 关掉静止锁存（对比用）；STILL=0 跳过静止性测试。
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Sim } from '../src/sim.js';
-import level from '../src/levels/level1.js';
+const LV = Number(process.env.LEVEL ?? 1); // 关卡号：LEVEL=2 node scripts/...
+const level = (await import(`../src/levels/level${LV}.js`)).default;
 
 const seconds = Number(process.argv[2] ?? 120);
 const restArg = process.argv[3];
@@ -102,7 +103,7 @@ const D = level.coin.radius * 2;
 if (restitution !== undefined) sim.setRestitution(restitution);
 // 第 6 个参数传 snap 时从开局快照开始（和游戏里一样），否则从整齐铺币开始
 if (process.argv[6] === 'snap') {
-  const { default: snap } = await import('../src/levels/level1.init.js');
+  const { default: snap } = await import(`../src/levels/level${LV}.init.js`);
   sim.loadSnapshot(snap);
   sim.warmup(0.5);
 } else {

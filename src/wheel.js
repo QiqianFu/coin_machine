@@ -44,6 +44,7 @@ export class Wheel {
     this.result = null; // 最近一次结果 { serial, mode, index, seg }
     this.serial = 0;
     this.ticks = 0; // 累计划过的格线数（渲染层用它触发指针抖动）
+    this.physical = false; // 虚拟转盘（实体转盘塔见 ballLottery.js）
     this.superBlend = 0; // 0 普通 → 1 超级，屏幕配色的过渡量
     this.pop = 1; // 盘面缩放（切换盘面时先缩到 0 再弹回来）
     this._force = null;
@@ -61,6 +62,11 @@ export class Wheel {
 
   get pending() {
     return this.queue.length;
+  }
+
+  // 显示器是不是空着、可以让给特殊状态（红色狂热 / 蓝色老虎机）：没在转，也不在超级模式
+  get screenFree() {
+    return this.state === 'idle' && this.mode === 'normal';
   }
 
   // 当前的时长倍率：不排队时是 1，排得越多越小（见文件头的说明）

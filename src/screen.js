@@ -17,6 +17,7 @@ import {
   glowTexture,
   wheelTexture,
   hubTexture,
+  ballDotTexture,
   makeBanner,
   payoutPlateTexture,
   digitAtlasTexture,
@@ -109,9 +110,12 @@ class Digits {
 export class WheelScreen {
   // rect: { x0, x1, y0, y1, z } 屏幕在世界里的范围；center: 转盘中心 { x, y }（对着篮筐的滑轨）；radius: 转盘半径；
   // cfg: 显示器 + 奖励配置（levels/level1.wheel.js）
-  constructor(rect, center, radius, cfg) {
+  // tower（可选）：有实体转盘塔的关卡传 { holes: [{ ring, r }, ...], ballR }（每层洞心的圈 / 洞的半径 / 球的半径，
+  //   都按盘面贴图半径的比例）。这时「转盘」这个节目画的是塔上那层盘的俯视图：盘面跟着真盘转，球的位置实时画在上面，没有指针
+  constructor(rect, center, radius, cfg, tower = null) {
     this.group = group();
     this.cfg = cfg;
+    this.tower = tower;
     this.radius = radius;
     this.time = 0;
     this.tint = new THREE.Color();
@@ -238,9 +242,10 @@ export class WheelScreen {
     );
 
     // 盘面
+    const tower = this.tower;
     this.faces = {
-      normal: wheelTexture(cfg.normal, 'normal'),
-      super: wheelTexture(cfg.super, 'super'),
+      normal: wheelTexture(cfg.normal, 'normal', tower && tower.holes[0]),
+      super: wheelTexture(cfg.super, 'super', tower && tower.holes[1]),
     };
     this.counts = { normal: cfg.normal.length, super: cfg.super.length };
     this.disc = put(S, new THREE.Mesh(new THREE.CircleGeometry(radius, 72), basic({ map: this.faces.normal })), center.x, center.y, L_MAIN);
@@ -293,6 +298,19 @@ export class WheelScreen {
       body.position.z = LAYER * 0.4;
       grp.add(edge, body);
       this.pointer = put(S, grp, center.x, center.y + radius + 0.36 * k, L_POINTER);
+      if (tower) this.pointer.visible = false; // 实体转盘没有指针：球落进哪个洞就是哪个
+    }
+
+    // 实体转盘的俯视图：盘上的钢珠（位置每帧从规则层的 wheel.dots 读）
+    this.dots = [];
+    if (tower) {
+      const mat = overlay({ map: ballDotTexture() });
+      const geo = new THREE.PlaneGeometry(tower.ballR * radius * 2.3, tower.ballR * radius * 2.3); // 画得比实际略大一点，远看才找得到
+      for (let i = 0; i < 12; i++) {
+        const m = put(S, new THREE.Mesh(geo, mat), center.x, center.y, L_POINTER);
+        m.visible = false;
+        this.dots.push(m);
+      }
     }
   }
 
@@ -312,6 +330,19 @@ export class WheelScreen {
     }
     this.disc.rotation.z = wheel.angle;
     const pop = Math.max(0.001, wheel.pop);
+    // 钢珠
+    if (this.dots.length) {
+      const dots = wheel.dots || [];
+      for (let i = 0; i < this.dots.length; i++) {
+        const m = this.dots[i];
+        const d = dots[i];
+        m.visible = !!d && pop > 0.3;
+        if (!d) continue;
+        m.position.x = this.center.x + d.x * this.radius * pop;
+        m.position.y = this.center.y + d.y * this.radius * pop;
+        m.scale.setScalar(pop);
+      }
+    }
     this.disc.scale.setScalar(pop);
     this.hub.scale.setScalar(0.4 + 0.6 * pop);
     // 待机时压暗一点，抽奖时提亮
@@ -354,7 +385,10 @@ export class WheelScreen {
       this.wedgeT += dt;
       const wt = this.wedgeT;
       const fade = 0.3;
-      if (wt > this.wedgeDur + fade || wheel.state === 'spin') {
+      // 实体转盘：结果出来后盘还在转（别的球可能还在滚），高亮跟着那一格转；显示器切到另一层盘时收掉
+      const phys = wheel.physical;
+      if (phys) this.wedge.rotation.z = wheel.screenAngle(wheel.result.index) - Math.PI / 2;
+      if (wt > this.wedgeDur + fade || (phys ? wheel.result.mode !== wheel.mode : wheel.state === 'spin')) {
         this.wedgeT = -1;
         this.wedge.visible = false;
       } else {

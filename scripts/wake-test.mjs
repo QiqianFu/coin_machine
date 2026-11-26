@@ -4,7 +4,8 @@
 // 会立刻醒来，之后的运动和不锁存时一样。
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Sim } from '../src/sim.js';
-import level from '../src/levels/level1.js';
+const LV = Number(process.env.LEVEL ?? 1); // 关卡号：LEVEL=2 node scripts/...
+const level = (await import(`../src/levels/level${LV}.js`)).default;
 
 await RAPIER.init();
 const g = level.geo;
@@ -223,7 +224,7 @@ for (const [label, pitch] of [['一枚挨一枚', 2 * R + 0.001], ['每枚隔开
 // ---------- 5. 整堆硬币（开局快照）被推一个周期：统计量对比 ----------
 {
   console.log('[唤醒 5] 开局快照的整堆硬币不投币空推 3 个周期（从推板缩回到底开始），对比第二层硬币的总位移');
-  const { default: snap } = await import('../src/levels/level1.init.js');
+  const { default: snap } = await import(`../src/levels/level${LV}.init.js`);
   const res = [];
   for (const on of [true, false]) {
     const sim = make(on);

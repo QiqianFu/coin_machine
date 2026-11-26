@@ -536,8 +536,10 @@ function segmentTone(seg, i, mode) {
   return i % 2 ? ['#2b2585', '#1a1658'] : ['#16408a', '#0e2a5e'];
 }
 
-// 转盘盘面：只画一次，转动靠旋转网格。segments 的顺序 = 从正上方开始顺时针
-export function wheelTexture(segments, mode = 'normal') {
+// 转盘盘面：只画一次，转动靠旋转网格。segments 的顺序 = 从正上方开始顺时针。
+// holes（可选）：实体转盘的俯视图用。{ ring, r } = 洞心所在的圈、洞的半径，都按贴图半径的比例；
+// 给了就在每格画一个洞（洞口的色圈按奖励着色），文字挪到洞的外侧，不画图标
+export function wheelTexture(segments, mode = 'normal', holes = null) {
   const S = 1024;
   const [c, x] = canvas(S, S);
   const R = S / 2;
@@ -588,9 +590,10 @@ export function wheelTexture(segments, mode = 'normal') {
     // 文字（靠外）+ 图标（靠里）
     x.textAlign = 'center';
     x.textBaseline = 'middle';
-    let size = 86;
+    const textR = holes ? Math.min(0.83, holes.ring + holes.r + 0.13) * R : Rw * 0.76;
+    let size = holes ? 72 : 86;
     x.font = `900 ${size}px ${FONT_CJK}`;
-    const maxW = Rw * 0.82 * seg * 0.86;
+    const maxW = (holes ? textR : Rw * 0.82) * seg * 0.86;
     const tw = x.measureText(s.text).width;
     if (tw > maxW) {
       size = Math.floor((size * maxW) / tw);
@@ -599,10 +602,38 @@ export function wheelTexture(segments, mode = 'normal') {
     x.lineJoin = 'round';
     x.lineWidth = 12;
     x.strokeStyle = bright ? '#5a2a00' : 'rgba(0,0,0,0.6)';
-    x.strokeText(s.text, 0, -Rw * 0.76);
+    x.strokeText(s.text, 0, -textR);
     x.fillStyle = bright ? '#fffbe0' : '#ffffff';
-    x.fillText(s.text, 0, -Rw * 0.76);
-    drawIcon(x, s.icon, 0, -Rw * 0.47, 50);
+    x.fillText(s.text, 0, -textR);
+    if (holes) {
+      // 洞：深色的坑 + 按奖励着色的洞沿
+      const hy = -holes.ring * R;
+      const hr = holes.r * R;
+      const rw = s.reward || {};
+      const rim = s.jackpot || rw.super ? '#fff2a0' : rw.ball === 'red' ? '#ff5a6a' : rw.ball === 'blue' ? '#5ab4ff' : '#ffc94a';
+      const pit = x.createRadialGradient(0, hy, hr * 0.1, 0, hy, hr);
+      pit.addColorStop(0, '#000000');
+      pit.addColorStop(1, rw.super ? '#3a2400' : '#0a0a18');
+      x.fillStyle = pit;
+      x.beginPath();
+      x.arc(0, hy, hr, 0, Math.PI * 2);
+      x.fill();
+      x.lineWidth = bright ? 12 : 8;
+      x.strokeStyle = rim;
+      x.stroke();
+      if (rw.super) {
+        // 通洞：洞里画一个朝下的箭头（掉下去）
+        x.fillStyle = '#ffd84a';
+        x.beginPath();
+        x.moveTo(-hr * 0.42, hy - hr * 0.3);
+        x.lineTo(hr * 0.42, hy - hr * 0.3);
+        x.lineTo(0, hy + hr * 0.45);
+        x.closePath();
+        x.fill();
+      }
+    } else {
+      drawIcon(x, s.icon, 0, -Rw * 0.47, 50);
+    }
     x.restore();
   });
 
@@ -635,6 +666,25 @@ export function wheelTexture(segments, mode = 'normal') {
   x.arc(0, 0, Rw, 0, Math.PI * 2);
   x.stroke();
 
+  return tex(c);
+}
+
+// 俯视图上的钢珠：一个带高光的小圆球
+export function ballDotTexture() {
+  const S = 96;
+  const [c, x] = canvas(S, S);
+  const g = x.createRadialGradient(S * 0.38, S * 0.34, S * 0.04, S / 2, S / 2, S * 0.46);
+  g.addColorStop(0, '#ffffff');
+  g.addColorStop(0.35, '#dfe6f2');
+  g.addColorStop(0.8, '#7f8aa0');
+  g.addColorStop(1, '#3a4254');
+  x.fillStyle = g;
+  x.beginPath();
+  x.arc(S / 2, S / 2, S * 0.44, 0, Math.PI * 2);
+  x.fill();
+  x.lineWidth = 4;
+  x.strokeStyle = 'rgba(0,0,0,0.75)';
+  x.stroke();
   return tex(c);
 }
 

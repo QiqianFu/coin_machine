@@ -38,6 +38,12 @@ export class Sfx {
     o.stop(t + dur + 0.02);
   }
 
+  // 转盘塔：一个钢珠滚进了塔顶的螺旋管
+  ballFeed() {
+    this._tone(1250, 0.05, 0.1, 'triangle');
+    this._tone(820, 0.09, 0.08, 'triangle', 0.06);
+  }
+
   // 金属碰撞：两个不成整数倍的高频分音，快速衰减
   clink(strength) {
     if (!this.ctx || !this.enabled) return;

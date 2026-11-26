@@ -4,7 +4,8 @@
 // → 降下护栏再投 60 秒（看有没有恢复正常）。
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Sim } from '../src/sim.js';
-import level from '../src/levels/level1.js';
+const LV = Number(process.env.LEVEL ?? 1); // 关卡号：LEVEL=2 node scripts/...
+const level = (await import(`../src/levels/level${LV}.js`)).default;
 
 await RAPIER.init();
 const g = level.geo;

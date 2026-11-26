@@ -11,15 +11,48 @@ import { PERF_PRESETS, loadPerfMode, savePerfMode } from './perf.js';
 import level1 from './levels/level1.js';
 import level1Init from './levels/level1.init.js';
 import level1Wheel from './levels/level1.wheel.js';
+import level2 from './levels/level2.js';
+import level2Init from './levels/level2.init.js';
+import level2Wheel from './levels/level2.wheel.js';
 
 // 以后的关卡往这里加
-const LEVELS = [{ cfg: level1, init: level1Init, wheel: level1Wheel }];
+const LEVELS = [
+  { cfg: level1, init: level1Init, wheel: level1Wheel },
+  { cfg: level2, init: level2Init, wheel: level2Wheel },
+];
+
+// 玩哪一关：地址栏的 ?level=N 优先，否则接着上次玩的那一关（存在 localStorage 里）
+const LEVEL_KEY = 'coin-pusher.level';
+function pickLevel() {
+  const q = Number(new URLSearchParams(location.search).get('level'));
+  let n = q;
+  if (!(n >= 1)) {
+    try {
+      n = Number(localStorage.getItem(LEVEL_KEY));
+    } catch {
+      n = 1;
+    }
+  }
+  n = Math.min(LEVELS.length, Math.max(1, Math.floor(n) || 1));
+  try {
+    localStorage.setItem(LEVEL_KEY, String(n));
+  } catch {
+    // 无痕模式之类存不了就算了
+  }
+  return n;
+}
+// 换关：直接换地址重新加载，物理世界和画面都从头建
+function gotoLevel(n) {
+  const url = new URL(location.href);
+  url.searchParams.set('level', String(n));
+  location.href = url.toString();
+}
 
 const ui = new Ui();
 
 async function boot() {
   await RAPIER.init();
-  const { cfg, init, wheel } = LEVELS[0];
+  const { cfg, init, wheel } = LEVELS[pickLevel() - 1];
 
   const sim = new Sim(RAPIER, cfg);
   if (init) {
@@ -39,6 +72,7 @@ async function boot() {
   window.__game = game; // 方便在控制台里调试
 
   ui.ready();
+  if (sim.roulette) ui.toast('硬币穿过篮筐，左边的转盘塔就会放出一个球', '');
   ui.onResize(() => view.resize());
   ui.frameCamera(view);
 
@@ -79,6 +113,7 @@ class Game {
       sfx,
       onResetCamera: () => ui.frameCamera(view),
       perf: { presets: PERF_PRESETS, mode: this.perfMode, onChange: (m) => this.setPerf(m) },
+      levels: { list: LEVELS.map((l) => ({ id: l.cfg.id, name: l.cfg.name })), current: cfg.id, onChange: gotoLevel },
     });
     ui.setLevel({ id: cfg.id, name: cfg.name, subtitle: cfg.subtitle, goal: cfg.rules.goal });
     this._renderHud();
@@ -137,7 +172,7 @@ class Game {
         }
         case 'basket': {
           if (e.effect === 'spin') {
-            // 穿过篮筐：后面的屏幕开始抽奖（连续进筐会排队依次转）
+            // 穿过篮筐：后面的屏幕开始抽奖（连续进筐会排队依次转）；有转盘塔的关卡是塔顶放一个球
             sfx.basket();
             view.flashBasket();
             view.burst(e.x, e.y, e.z + 0.4, 22, 0xff9a3c, 5);
@@ -176,6 +211,9 @@ class Game {
         case 'tick':
           ticked = true;
           break;
+        case 'ballFeed':
+          sfx.ballFeed();
+          break;
         case 'spinStart':
           sfx.spinStart(e.mode === 'super');
           break;
@@ -185,15 +223,25 @@ class Game {
         case 'result': {
           const r = e.seg.reward;
           const sup = e.mode === 'super';
+          // 实体转盘（有转盘塔的关卡）：结果带着洞口的位置，火花喷在洞口，塔上那个洞高亮
+          const phys = e.x !== undefined;
+          if (phys && view.tower) view.tower.flash(sup ? 1 : 0, e.index);
           if (r.super) {
-            // 这一格本身不发东西，状态机会自动接着转超级转盘
-            ui.toast('超级转盘！', 'super');
+            // 这一格本身不发东西：虚拟转盘会自动接着转超级转盘；实体转盘是球掉到第二层
+            ui.toast(phys ? e.seg.label : '超级转盘！', 'super');
             sfx.prize('super');
+            if (phys) view.burst(e.x, e.y + 0.3, e.z, 50, 0xffc23a, 6);
           } else {
             ui.toast(e.seg.label, sup ? 'super' : '');
             sfx.prize(e.seg.jackpot ? 'jackpot' : sup ? 'big' : 'normal');
-            // 超级奖：指针那里喷一把金色火花
-            if (sup) view.burst(0, basketY + 3.3, screenZ, e.seg.jackpot ? 80 : 40, 0xffc23a, 6);
+            if (phys) {
+              const color = r.ball === 'red' ? 0xff5060 : r.ball === 'blue' ? 0x50a0ff : 0xffc23a;
+              view.burst(e.x, e.y + 0.3, e.z, e.seg.jackpot ? 90 : sup ? 50 : 24, color, sup ? 6 : 4.5);
+              this._float(e.seg.text, e.x, e.y + 1.0, e.z, r.ball === 'red' ? 'big red' : r.ball === 'blue' ? 'big blue' : 'basket');
+            } else if (sup) {
+              // 超级奖：指针那里喷一把金色火花
+              view.burst(0, basketY + 3.3, screenZ, e.seg.jackpot ? 80 : 40, 0xffc23a, 6);
+            }
           }
           break;
         }
@@ -236,15 +284,20 @@ class Game {
         case 'guard':
           sfx.guard(e.on);
           break;
-        case 'cleared':
+        case 'cleared': {
           sfx.fanfare();
+          const next = LEVELS[this.cfg.id]; // 下一关（id 从 1 数，所以下标正好是 id）
+          const stay = ['继续玩这一关', () => ui.hideOverlay()];
           ui.showOverlay({
             title: `第 ${this.cfg.id} 关完成！`,
-            text: `累计赢得 ${rules.won} 枚，共投入 ${rules.dropped} 枚。\n第 2 关的机器还在组装中，敬请期待。`,
-            primary: ['继续玩这一关', () => ui.hideOverlay()],
-            secondary: ['重新开始', () => location.reload()],
+            text:
+              `累计赢得 ${rules.won} 枚，共投入 ${rules.dropped} 枚。\n` +
+              (next ? `下一关：${next.cfg.name}。` : `第 ${this.cfg.id + 1} 关的机器还在组装中，敬请期待。`),
+            primary: next ? [`去第 ${next.cfg.id} 关`, () => gotoLevel(next.cfg.id)] : stay,
+            secondary: next ? stay : ['重新开始', () => location.reload()],
           });
           break;
+        }
       }
     }
     rules.events.length = 0;
@@ -260,7 +313,9 @@ class Game {
     this.over = true;
     this.ui.showOverlay({
       title: '硬币用完了',
-      text: `这一局赢得 ${this.rules.won} / ${this.cfg.rules.goal} 枚。\n试试瞄准移动的篮筐，穿过去就能转一次转盘。`,
+      text:
+        `这一局赢得 ${this.rules.won} / ${this.cfg.rules.goal} 枚。\n` +
+        (this.sim.roulette ? '试试瞄准移动的篮筐，穿过去左边的转盘塔就会放一个球。' : '试试瞄准移动的篮筐，穿过去就能转一次转盘。'),
       primary: ['再来一局', () => location.reload()],
       secondary: [
         '借 20 枚继续',
@@ -348,6 +403,7 @@ class Game {
   // __game.debugSpin('super')       跳过普通转盘，直接进超级模式转一次（结果随机）
   // __game.debugSpin('super', 7)    超级转盘，指定停在第 7 格（×100）
   // 连续调用会排队。返回当前排队数
+  // 有转盘塔的关卡：debugSpin() 往塔顶放一个球，debugSpin('super') 直接放一个球进第二层；落进哪个洞由物理决定，没法指定
   debugSpin(mode = 'normal', index = null) {
     return this.rules.debugSpin(mode, index);
   }

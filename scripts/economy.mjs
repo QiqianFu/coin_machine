@@ -21,6 +21,7 @@ import { fork } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 
+const LV = Number(process.env.LEVEL ?? 1); // 关卡号：LEVEL=2 node scripts/...
 const args = process.argv.slice(2);
 const opt = { seeds: 10, time: 900, interval: 0.7, goal: null, start: null, set: [], stop: false, jobs: 0, verbose: false, child: null };
 for (let i = 0; i < args.length; i++) {
@@ -47,8 +48,8 @@ function setPath(obj, path, value) {
 }
 
 async function loadConfig() {
-  const level = structuredClone((await import('../src/levels/level1.js')).default);
-  const cfg = structuredClone((await import('../src/levels/level1.wheel.js')).default);
+  const level = structuredClone((await import(`../src/levels/level${LV}.js`)).default);
+  const cfg = structuredClone((await import(`../src/levels/level${LV}.wheel.js`)).default);
   if (opt.goal != null) level.rules.goal = Number(opt.goal);
   if (opt.start != null) level.rules.startCoins = Number(opt.start);
   for (const s of opt.set) {
@@ -65,7 +66,7 @@ async function runOne(seedNo) {
   const RAPIER = (await import('@dimforge/rapier3d-compat')).default;
   const { Sim } = await import('../src/sim.js');
   const { Rules } = await import('../src/rules.js');
-  const init = (await import('../src/levels/level1.init.js')).default;
+  const init = (await import(`../src/levels/level${LV}.init.js`)).default;
   const { level, cfg } = await loadConfig();
   await RAPIER.init();
 

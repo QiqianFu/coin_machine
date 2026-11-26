@@ -14,6 +14,8 @@ import {
   apronTexture,
 } from './textures.js';
 import { WheelScreen } from './screen.js';
+import { TowerView } from './towerView.js';
+import { RIM_RATIO } from './ballLottery.js';
 
 const MAX_COINS = 700;
 const MAX_BALLS = 40;
@@ -79,6 +81,12 @@ export class View {
     this._buildWipers();
     this._buildCoins();
     this._buildSparks();
+    // 第二关起：机器左边的转盘塔（物理在 sim.roulette，画面在 towerView.js）
+    this.tower = null;
+    if (sim.roulette) {
+      this.tower = new TowerView({ scene: this.scene, roulette: sim.roulette, cfg, wheelCfg, mats: this.mats });
+      this.framePoints.push(...this.tower.framePoints);
+    }
 
     this.resize();
     this.frame();
@@ -147,7 +155,8 @@ export class View {
     this.keyLight = key;
     key.shadow.mapSize.set(2048, 2048);
     const sc = key.shadow.camera;
-    sc.left = -9;
+    // 有转盘塔的关卡，阴影范围往左扩到能盖住塔
+    sc.left = this.cfg.roulette ? this.cfg.roulette.center.x - 5 : -9;
     sc.right = 9;
     sc.top = 9;
     sc.bottom = -9;
@@ -415,8 +424,14 @@ export class View {
     const g = this.cfg.geo;
     const rail = this.sim.layout.basketRail;
     const rect = { x0: -g.halfW, x1: g.halfW, y0: g.kicker.topY - 0.05, y1: g.topY, z: g.backWallZ + 0.002 };
-    // 转盘中心对着篮筐的滑轨：硬币穿过篮筐，后面的转盘就转
-    this.screen = new WheelScreen(rect, { x: 0, y: rail.y }, 3.2, this.wheelCfg);
+    // 转盘中心对着篮筐的滑轨：硬币穿过篮筐，后面的转盘就转。
+    // 有转盘塔的关卡，这里画的是塔上那层盘的俯视图（贴图半径 = 碗沿半径 / RIM_RATIO，和 ballLottery.js 给的球坐标一致）
+    const rt = this.sim.roulette;
+    const tower = rt && {
+      holes: rt.layout.tiers.map((t) => ({ ring: (t.ringR * RIM_RATIO) / t.rimR, r: (t.holeR * RIM_RATIO) / t.rimR })),
+      ballR: (rt.layout.ballR * RIM_RATIO) / rt.layout.tiers[0].rimR,
+    };
+    this.screen = new WheelScreen(rect, { x: 0, y: rail.y }, rt ? 3.0 : 3.2, this.wheelCfg, tower || null);
     this.scene.add(this.screen.group);
   }
 
@@ -874,6 +889,7 @@ export class View {
     M.hazard.color.setRGB(0.55 + 0.45 * (0.5 + 0.5 * Math.sin(t * 4)), 0.12, 0.08);
 
     this.screen.update(dt, wheel);
+    if (this.tower) this.tower.update(dt, wheel);
     this._syncCoins();
     this._updateSparks(dt);
     this.controls.update();
@@ -889,7 +905,8 @@ export class View {
     };
   }
 
-  // 重新取景：把整台机器（招牌顶 ~ 出币槽前沿）放进画面里没被界面挡住的区域。
+  // 重新取景：把整台机器（招牌顶 ~ 出币槽前沿，有转盘塔的话连塔一起）放进画面里没被界面挡住的区域。
+  // 机器不一定左右对称（塔在左边），所以水平方向也按参考点的实际范围居中。
   // insets 是四边被 HUD / 按钮占掉的像素数。返回机器顶部左右两端的屏幕 x，方便外面判断有没有压到 HUD
   frame(insets = {}) {
     const w = this.canvas.clientWidth || 1;
@@ -908,6 +925,7 @@ export class View {
     const pitch = THREE.MathUtils.degToRad(29);
     const dir = new THREE.Vector3(0, Math.sin(pitch), Math.cos(pitch));
     const up = new THREE.Vector3(0, Math.cos(pitch), -Math.sin(pitch));
+    const right = new THREE.Vector3(1, 0, 0);
     const target = this.controls.target.set(0, 6.4, 0.5);
     const v = new THREE.Vector3();
     let dist = 45;
@@ -916,19 +934,23 @@ export class View {
       cam.position.copy(target).addScaledVector(dir, dist);
       cam.lookAt(target);
       cam.updateMatrixWorld();
-      let ax = 0;
+      let xa = Infinity;
+      let xb = -Infinity;
       let y0 = Infinity;
       let y1 = -Infinity;
       for (const p of this.framePoints) {
         v.copy(p).project(cam);
-        ax = Math.max(ax, Math.abs(v.x));
+        xa = Math.min(xa, v.x);
+        xb = Math.max(xb, v.x);
         y0 = Math.min(y0, v.y);
         y1 = Math.max(y1, v.y);
       }
-      const k = Math.max(ax / x1, (y1 - y0) / (yT - yB));
+      const k = Math.max((xb - xa) / (2 * x1), (y1 - y0) / (yT - yB));
       const dy = (y0 + y1) / 2 / k - (yT + yB) / 2; // 需要把画面内容往下挪多少（NDC）
+      const dx = (xa + xb) / 2 / k; // 需要把画面内容往左挪多少
       dist *= k;
       target.addScaledVector(up, dy * dist * tan);
+      target.addScaledVector(right, dx * dist * tan * cam.aspect);
     }
     cam.position.copy(target).addScaledVector(dir, dist);
     this.controls.minDistance = dist * 0.45;
