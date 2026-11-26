@@ -30,20 +30,23 @@ export default {
   ball: { ...level1.ball },
 
   // 推币机本体：第一关的尺寸，去掉钉板
-  geo: { ...level1.geo, board: false },
+  // sideH（前半段侧墙高度）比第一关高 0.4：侧台和上面的币堆比第一关的第一层高，墙也跟着高一点
+  geo: { ...level1.geo, board: false, sideH: 3.6 },
 
   simExt,
 
   // ---------- 侧台（机器右侧高一层、左右往复的平台）----------
   deck: {
-    topY: 2.05, // 台面顶面高度（推板顶面是 1.0；台面底下留 0.9 的空，比硬币直径大，推板上的硬币不会被它夹住）
+    // 台面顶面高度。推板顶面是 1.0，台面底下留 1.2 的空：侧台掉下来的硬币集中落在推板上的一条带里，
+    // 实测那里能堆到 6~7 层（约 1.85），台面再低就会压着这堆硬币来回蹭
+    topY: 2.35,
     thick: 0.15,
     z0: -3.48, // 台面的前后范围：后边贴着背板（z = -3.5）
     z1: -0.15,
     wallX: 4.0, // 右墙（就是机器右侧的墙）的内侧面
-    // 左边沿的位置：xc + amp·sin(2πt/period)，在 [-0.7, 1.5] 之间来回。台面往右一直伸进墙里（看不见的那段）
+    // 左边沿的位置：xc + amp·sin(2πt/period)，在 [-1.0, 1.8] 之间来回。台面往右一直伸进墙里（看不见的那段）
     xc: 0.4,
-    amp: 1.1,
+    amp: 1.4,
     period: 3.8,
     friction: 0.32,
     // 前边的一道矮玻璃栏（固定不动，台面从它下面滑过）：台上的硬币只能从左边沿掉下去
@@ -54,9 +57,9 @@ export default {
   // 投币滑道：从左上往右下，硬币平躺着出现在顶端
   ramp: {
     x0: 0.3, // 顶端
-    y0: 4.1,
+    y0: 4.4,
     x1: 2.9, // 末端：离右墙 1.1（比硬币直径宽，硬币一定能从滑道末端和墙之间掉下去，不会被卡在两者之间）
-    y1: 3.4, // 坡度约 15°
+    y1: 3.7, // 坡度约 15°；末端离侧台台面 1.35，台上的币堆碰不到滑道
     z: -1.8, // 滑道中线
     halfW: 0.55, // 槽的半宽（两侧有矮挡板）
     friction: 0.15,
@@ -101,12 +104,13 @@ export default {
       turretH: 1.3,
       fretTopY: 0.3,
       fretT: 0.05,
+      fretOutR: 3.74, // 隔片的外端（比外沿 outR 短，外沿一圈是光滑斜面，见 wheel.js）
       settleSlack: 0.06, // 判定落格：球心低于 球半径 + 这个值
       omega: 0.9, // 平时的转速（弧度/秒）；和球反着转
       superOmega: 1.6, // 超级阶段的转速
       spinAccel: 2,
     },
-    apron: { step: 0.04, outR: 5.0, angle: 16 * DEG, diamonds: 8, diamondR: 4.45, diamondLen: 0.42, diamondW: 0.2, diamondH: 0.16 },
+    apron: { step: 0.1, outR: 5.0, angle: 16 * DEG, diamonds: 8, diamondR: 4.45, diamondLen: 0.42, diamondW: 0.2, diamondH: 0.16 },
     track: { angle: 40 * DEG, wallR: 5.5 },
     lidY: 1.6,
     // 甩球：angle 是送球管管口在盘上的方位（盘的局部坐标）；每次甩球转子的转速随机偏 ±omegaJitter（让相邻两球的结果不相关）
@@ -118,6 +122,7 @@ export default {
     settleSpeed: 0.6, // 相对转子低于这个速度……
     settleT: 0.25, // ……持续这么久，算落格
     nudgeAfter: 1.0,
+    maxSpeed: 26, // 球速上限（保险，正常甩出去是 20）
     rollTimeout: 25,
     hold: 1.6, // 落格后在格子里停留多久
     seat: 0.2,

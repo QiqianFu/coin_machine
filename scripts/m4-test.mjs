@@ -115,7 +115,7 @@ function testDeck(seconds) {
   let refusedRun = 0;
   let maxRefusedRun = 0;
   let inside = 0; // 中心跑进了侧台板子里（被穿过）
-  let flung = 0; // 侧台附近被弹飞（速度 > 10 或者飞到 y > 5）
+  let flung = 0; // 侧台附近被弹飞
   let underTouch = 0; // 推板上的硬币顶到了侧台底面
   let maxOnDeck = 0;
   let sumOnDeck = 0;
@@ -124,6 +124,7 @@ function testDeck(seconds) {
   let lost = 0;
   let win = 0;
   let maxStep = 0;
+  const stepTimes = [];
   const seen = new Set();
   const flungIds = new Set();
   const total = Math.round(seconds / DT);
@@ -142,7 +143,9 @@ function testDeck(seconds) {
     }
     const t0 = performance.now();
     sim.step();
-    maxStep = Math.max(maxStep, performance.now() - t0);
+    const el = performance.now() - t0;
+    maxStep = Math.max(maxStep, el);
+    stepTimes.push(el);
     for (const e of sim.events) {
       if (e.type === 'win') win++;
       else if (e.type === 'lost') lost++;
@@ -158,11 +161,25 @@ function testDeck(seconds) {
       if (overDeck && p.y < top - 0.01 && p.y > bottom + 0.01) inside++;
       const v = c.body.linvel();
       const nearDeck = p.x > ext.deckX - 1.5 && p.z > d.z0 - 0.5 && p.z < d.z1 + 1 && p.y > 1.2;
-      if (nearDeck && (Math.hypot(v.x, v.y, v.z) > 12 || p.y > 5.2)) {
-        if (!flungIds.has(c.id)) flung++;
+      // 被夹飞 / 弹飞：往上蹿（vy > 5）、水平速度 > 8（侧台最快 2.3），或者飞到了滑道以上
+      if (nearDeck && (v.y > 5 || Math.hypot(v.x, v.z) > 8 || p.y > 5.2)) {
+        if (!flungIds.has(c.id)) {
+          flung++;
+          if (process.env.DEBUG) console.log(`    弹飞：id ${c.id} (${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)}) 速度 (${v.x.toFixed(1)}, ${v.y.toFixed(1)}, ${v.z.toFixed(1)}) t=${sim.time.toFixed(2)} 侧台左边沿 ${ext.deckX.toFixed(2)}`);
+        }
         flungIds.add(c.id);
       }
-      if (overDeck && p.y < bottom && p.y + c.radius > bottom - 0.02) underTouch++;
+      // 侧台底下（离左边沿一个半径以上，刚从边上翻下去的不算）
+      if (overDeck && p.x > ext.deckX + c.radius + 0.05 && p.y < bottom) {
+        // 硬币最高点：轴向分量 × 半厚 + 径向分量 × 半径
+        const q = c.body.rotation();
+        const ay = Math.abs(1 - 2 * (q.x * q.x + q.z * q.z));
+        const hi = p.y + ay * (c.thickness / 2) + Math.sqrt(Math.max(0, 1 - ay * ay)) * c.radius;
+        if (hi > bottom - 0.01) {
+          underTouch++;
+          if (process.env.DEBUG && underTouch % 50 === 1) console.log(`    顶到底面：id ${c.id} (${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)}) 轴y ${ay.toFixed(2)} 最高点 ${hi.toFixed(2)} 侧台左边沿 ${ext.deckX.toFixed(2)} 推板 ${sim.pusherZ.toFixed(2)}`);
+        }
+      }
       if (p.y > top - 0.05 && p.y < 3.3 && p.z > d.z0 - 0.1 && p.z < d.z1 + 0.1 && p.x > ext.deckX - 0.3) {
         n++;
         if (!onDeckIds.has(c.id)) onDeckIds.set(c.id, sim.time);
@@ -170,7 +187,7 @@ function testDeck(seconds) {
       } else if (onDeckIds.has(c.id)) {
         longest = Math.max(longest, sim.time - onDeckIds.get(c.id));
         onDeckIds.delete(c.id);
-        if (p.y < top) fellLeft++;
+        fellLeft++;
       }
     }
     sumOnDeck += n;
@@ -182,9 +199,10 @@ function testDeck(seconds) {
   }
   console.log(`[侧台] 从开局快照连投 ${seconds} 秒（间隔 0.3 秒），侧台周期 ${d.period} 秒`);
   console.log(`  投出 ${dropped} 枚；滑道口最长连续被堵 ${maxRefusedRun.toFixed(2)} 秒；赢 ${win} 漏 ${lost}`);
-  console.log(`  侧台上平均 ${(sumOnDeck / samples).toFixed(1)} 枚、最多 ${maxOnDeck} 枚；从侧台掉下去 ${fellLeft} 枚；一枚硬币在侧台上待得最久 ${longest.toFixed(1)} 秒（结束时还在台上的最久 ${stillOn.toFixed(1)} 秒）`);
-  console.log(`  穿进侧台板子里的采样 ${inside} 次，被夹飞 / 弹飞 ${flung} 枚，顶到侧台底面的采样 ${underTouch} 次，「卡住轻推」兜底 ${sim.nudges} 次`);
-  console.log(`  每步最长 ${maxStep.toFixed(2)}ms；结束时场上 ${sim.coins.length} 枚`);
+  console.log(`  侧台上平均 ${(sumOnDeck / samples).toFixed(1)} 枚、最多 ${maxOnDeck} 枚；离开侧台（掉下去）${fellLeft} 枚；一枚硬币在侧台上待得最久 ${longest.toFixed(1)} 秒（结束时还在台上的最久 ${stillOn.toFixed(1)} 秒）`);
+  console.log(`  穿进侧台板子里的采样 ${inside} 次，被夹飞 / 弹飞 ${flung} 枚，推板上的硬币顶到侧台底面的采样 ${underTouch} 次，「卡住轻推」兜底 ${sim.nudges} 次`);
+  stepTimes.sort((a, b) => a - b);
+  console.log(`  每步耗时：平均 ${(stepTimes.reduce((a, b) => a + b, 0) / stepTimes.length).toFixed(2)}ms，p99.9 ${pct(stepTimes, 0.999)}ms，最长 ${maxStep.toFixed(2)}ms；结束时场上 ${sim.coins.length} 枚`);
 }
 
 // ---------- 带规则的整局：确认链路走得通 ----------

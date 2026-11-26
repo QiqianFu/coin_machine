@@ -404,12 +404,12 @@ export class M4View {
     knob.position.y = ro.turretH + 0.12;
     rotor.add(knob);
     // 隔片（和物理一样的位置）
-    const len = ro.outR - ro.inR;
+    const len = ro.fretOutR - ro.inR;
     const fretH = ro.fretTopY + 0.2;
     const frets = new THREE.InstancedMesh(new THREE.BoxGeometry(len, fretH, ro.fretT), M.chrome, W.N);
     for (let k = 0; k < W.N; k++) {
       const a = (k + 0.5) * W.pitch;
-      const rc = (ro.inR + ro.outR) / 2;
+      const rc = (ro.inR + ro.fretOutR) / 2;
       this._q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -a);
       this._m4.compose(new THREE.Vector3(rc * Math.cos(a), -0.2 + fretH / 2, rc * Math.sin(a)), this._q, this._s);
       frets.setMatrixAt(k, this._m4);
