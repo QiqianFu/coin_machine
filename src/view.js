@@ -61,7 +61,9 @@ export class View {
     this.controls.dampingFactor = 0.08;
     // cfg.camera.yaw：默认从哪个方位看机器（绕竖直轴，0 = 正前方，π/2 = 从机器右侧看过去）。
     // 侧着摆的机器（第四关：推板在画面里左右推、出币口朝左）用它
+    // cfg.camera.pitch：默认的俯角（度，默认 29）。越小越接近平视
     this.yaw = (cfg.camera && cfg.camera.yaw) || 0;
+    this.pitch = (cfg.camera && cfg.camera.pitch) || 29;
     this.controls.minAzimuthAngle = this.yaw - 0.7;
     this.controls.maxAzimuthAngle = this.yaw + 0.7;
     this.controls.minPolarAngle = 0.55;
@@ -713,9 +715,14 @@ export class View {
       this.scene.add(mesh);
       return mesh;
     };
+    // wheelCfg.ballSkin（可选）：给某一关的小球换颜色和名字，例如第四关把蓝球换成黑球：
+    //   ballSkin: { blue: { name: '黑球', color: 0x15151c, emissive: 0x30303c, css: '#aeb4c2', cssDeep: '#3a3d48' } }
+    // 规则里它还是 'blue'（集齐进 wheelCfg.blue 那个特殊状态），只是看起来和叫起来不一样
+    const skin = this.wheelCfg.ballSkin || {};
+    const sk = (k, color, emissive) => makeBall((skin[k] && skin[k].color) ?? color, (skin[k] && skin[k].emissive) ?? emissive);
     this.ballMeshes = {
-      red: makeBall(0xe8182c, 0xff1030),
-      blue: makeBall(0x1c6cf0, 0x1060ff),
+      red: sk('red', 0xe8182c, 0xff1030),
+      blue: sk('blue', 0x1c6cf0, 0x1060ff),
     };
   }
 
@@ -923,7 +930,7 @@ export class View {
 
     const cam = this.camera;
     const tan = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
-    const pitch = THREE.MathUtils.degToRad(29);
+    const pitch = THREE.MathUtils.degToRad(this.pitch);
     // 相机在目标点的 yaw 方位、仰角 pitch 处。dir 指向相机，up / right 是画面的上 / 右
     const sy = Math.sin(this.yaw);
     const cy = Math.cos(this.yaw);

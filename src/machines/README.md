@@ -29,6 +29,18 @@
   （比如侧着看时挡在镜头前的 `sideR` / `shellR` / `gutterWallR` / `channelSideR`）、不画某些盒子（碰撞体还在）、
   去掉核心自带的招牌。盒子的 id 见 `layout.js`。背板的高度是 `geo.topY`，没有钉板的机器可以调低。
 
+- `camera.pitch`：默认俯角（度，默认 29），越小越接近平视。
+- `wheelCfg.ballSkin`（写在 `levelN.wheel.js` 里）：给小球换颜色和名字，例如
+  `{ blue: { name: '黑球', color: 0x15151c, emissive: 0x30303c, css: '#aeb4c2', cssDeep: '#3a3d48' } }`。
+  规则里它还是 `'blue'`（集齐进 `wheelCfg.blue` 那个特殊状态，名字用 `blue.name` 改）。
+
+## 共用零件：进币轨
+
+`src/machines/common/coinRail.js`（物理）+ `coinRailView.js`（画面）：两片半高的金属片夹着一条正好一枚硬币厚的缝，
+硬币立着夹在中间顺着斜轨滚下来，滚出轨口后倒在台面上。**第三关起所有进币口都用它，保持同一个款式**。
+用法见两个文件的文件头。`rail.offset` 可以让整条轨每步平移（小幅度左右摆）。
+出轨后立着不倒的硬币多的话，调大 `tip`，或者让出口离台面高一点、速度慢一点。
+
 ## 物理侧：`cfg.simExt = (sim) => ext`
 
 在核心结构建好之后调用一次。`ext` 的成员都是可选的：

@@ -262,7 +262,19 @@ export class Ui {
 
   // ---------- HUD ----------
 
-  setLevel({ id, name, subtitle, goal }) {
+  // ballSkin（可选）：{ red | blue: { name, css, cssDeep } }，给 HUD 上的小球计数换名字和颜色
+  setLevel({ id, name, subtitle, goal, ballSkin }) {
+    this._ballNames = { red: '红球', blue: '蓝球' };
+    for (const [color, sk] of Object.entries(ballSkin || {})) {
+      if (sk.name) this._ballNames[color] = sk.name;
+      const el = $(`hud-ball-${color}`);
+      if (el && sk.css) {
+        el.style.setProperty('--c', sk.css);
+        el.style.setProperty('--c-deep', sk.cssDeep || sk.css);
+        el.style.setProperty('--c-ring', sk.css + '99');
+        el.style.setProperty('--c-glow', sk.css + 'cc');
+      }
+    }
     $('hud-level').textContent = `第 ${id} 关`;
     document.title = `推币机 · 第 ${id} 关`;
     $('hud-name').textContent = name || '';
@@ -304,8 +316,9 @@ export class Ui {
     // 小球收集槽
     const balls = s.balls || {};
     const ballGoal = Math.min(8, Math.max(1, count(s.ballGoal ?? 3)));
-    this._renderBalls('red', '红球', count(balls.red), ballGoal);
-    this._renderBalls('blue', '蓝球', count(balls.blue), ballGoal);
+    const names = this._ballNames || { red: '红球', blue: '蓝球' };
+    this._renderBalls('red', names.red, count(balls.red), ballGoal);
+    this._renderBalls('blue', names.blue, count(balls.blue), ballGoal);
 
     // 特殊状态
     const special = s.special ? String(s.special) : '';

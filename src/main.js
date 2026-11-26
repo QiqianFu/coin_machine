@@ -111,7 +111,7 @@ class Game {
       perf: { presets: PERF_PRESETS, mode: this.perfMode, onChange: (m) => this.setPerf(m) },
       levels: { list: LEVELS.map((l) => ({ id: l.cfg.id, name: l.cfg.name })), current: cfg.id, onChange: gotoLevel },
     });
-    ui.setLevel({ id: cfg.id, name: cfg.name, subtitle: cfg.subtitle, goal: cfg.rules.goal });
+    ui.setLevel({ id: cfg.id, name: cfg.name, subtitle: cfg.subtitle, goal: cfg.rules.goal, ballSkin: wheelCfg.ballSkin });
     this._renderHud();
   }
 
@@ -200,10 +200,12 @@ class Game {
         case 'ball': {
           // 小球从出币口掉出来：收集一个
           const red = e.color === 'red';
+          const skin = (this.wheelCfg.ballSkin || {})[e.color] || {};
+          const name = skin.name || (red ? '红球' : '蓝球'); // 有的关卡给小球换了名字（wheelCfg.ballSkin）
           sfx.win(5);
           view.burst(e.x, 0.2, frontZ + 0.2, 30, red ? 0xff5060 : 0x50a0ff);
-          this._float(red ? '红球 +1' : '蓝球 +1', e.x, 0.6, frontZ + 0.3, red ? 'big red' : 'big blue');
-          if (e.ready) ui.toast(red ? '红球集齐！' : '蓝球集齐！', 'super');
+          this._float(`${name} +1`, e.x, 0.6, frontZ + 0.3, skin.name ? 'big' : red ? 'big red' : 'big blue');
+          if (e.ready) ui.toast(`${name}集齐！`, 'super');
           break;
         }
         case 'lost':
