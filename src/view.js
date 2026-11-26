@@ -600,7 +600,7 @@ export class View {
     // 出币口：顶罩正中间往下伸出来的一个小口子，硬币从它后面掉出来（刚出现的那一瞬间被它挡着）
     {
       const inlet = this.sim.inlet;
-      const half = R + 0.14;
+      const half = Math.min(R + 0.14, (this.sim.wipers[1].x - this.sim.wipers[0].x) / 2 - 0.12); // 夹在两个轴座之间
       const y0 = inlet.y - R - 0.06; // 口子的下沿，正好盖住刚出现的硬币
       const z0 = L.glassZ1 + 0.01;
       const grp = new THREE.Group();
