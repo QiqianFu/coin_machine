@@ -1,29 +1,37 @@
 // 第四关的几何小工具（物理和画面共用，不依赖 three）：
-//   轮盘局部坐标 ↔ 世界坐标的换算、折线路径（管子里的球沿它走）、送球管的路径。
+//   轮盘局部坐标 → 世界坐标的换算、折线路径（管子里的球沿它走）、平滑曲线。
 
-// 轮盘的摆放：盘心在 (x, y, z)，盘面绕 x 轴朝玩家斜立 tilt。
-// 局部 +y（盘面法线）→ 世界 (0, cos τ, sin τ)；局部 +z（盘的低处）→ 世界 (0, −sin τ, cos τ)
+// 轮盘的摆放：盘心在 (x, y, z)。先绕 x 轴把盘面朝 +z 斜立 tilt，再整体绕竖直轴转 yaw（和 three.js 的 rotation.y 一致，
+// 渲染那边用 rotation.set(tilt, yaw, 0, 'YXZ')）。
+// yaw = 0：局部 +y（盘面法线）→ 世界 (0, cos τ, sin τ)，局部 +z（盘的低处）→ (0, −sin τ, cos τ)，盘面朝 +z。
+// yaw = π/2（第四关，相机在机器右侧 +x 往左看）：法线 → (sin τ, cos τ, 0)，低处 → (cos τ, −sin τ, 0)，
+//   局部 +x → 世界 −z（画面右边），盘面朝着镜头
 export function makeFrame(f) {
   const c = Math.cos(f.tilt);
   const s = Math.sin(f.tilt);
+  const yaw = f.yaw || 0;
+  const cy = Math.cos(yaw);
+  const sy = Math.sin(yaw);
   return {
     ...f,
+    yaw,
     toWorld(p, out = {}) {
       const x = p.x;
-      const y = p.y;
-      const z = p.z;
-      out.x = f.x + x;
-      out.y = f.y + y * c - z * s;
-      out.z = f.z + y * s + z * c;
+      const y = p.y * c - p.z * s;
+      const z = p.y * s + p.z * c;
+      out.x = f.x + x * cy + z * sy;
+      out.y = f.y + y;
+      out.z = f.z - x * sy + z * cy;
       return out;
     },
     // 方向（不带平移）
     dirToWorld(p, out = {}) {
-      const y = p.y;
-      const z = p.z;
-      out.x = p.x;
-      out.y = y * c - z * s;
-      out.z = y * s + z * c;
+      const x = p.x;
+      const y = p.y * c - p.z * s;
+      const z = p.y * s + p.z * c;
+      out.x = x * cy + z * sy;
+      out.y = y;
+      out.z = -x * sy + z * cy;
       return out;
     },
   };

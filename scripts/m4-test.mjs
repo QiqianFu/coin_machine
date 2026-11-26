@@ -1,8 +1,7 @@
-// 第四关的无头测试。用法：node scripts/m4-test.mjs [wheel|burst|deck|chain|all=all] [数量]
+// 第四关的无头测试。用法：node scripts/m4-test.mjs [wheel|burst|chain|all=all] [数量]
 //   wheel  一个一个地往轮盘里甩球（两球之间随机等一会儿），统计各格的落球次数（卡方检验）、用时、兜底次数。数量 = 球数（默认 740）
 //   burst  超级阶段那样一次甩 5 个球，统计用时、兜底次数、有没有球被顶出盘。数量 = 批数（默认 80）
-//   deck   从开局快照连投（间隔 0.3 秒），侧台一直来回刮：查有没有硬币穿过侧台、被夹飞、卡死，滑道有没有堵。数量 = 秒数（默认 600）
-//   chain  带规则的整局：投币 → 侧台 → 台面 → 进筐 → 送球 → 落格 → 发奖，再强制走一次超级阶段，打印每一环第一次出现的时刻
+//   chain  带规则的整局：投币 → 推板 → 台面 → 进筐 → 送球 → 落格 → 发奖，再强制走一次超级阶段，打印每一环第一次出现的时刻
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Sim } from '../src/sim.js';
 import { Rules } from '../src/rules.js';
@@ -111,109 +110,6 @@ function testBurst(rounds) {
   console.log(`  各格最少 ${Math.min(...counts)}，最多 ${Math.max(...counts)}，期望 ${e.toFixed(1)}；卡方 ${chi.toFixed(1)}（95% 临界值 51.0）`);
 }
 
-// ---------- 侧台：长时间来回刮 ----------
-function testDeck(seconds) {
-  const sim = new Sim(RAPIER, level, rngFrom(Number(process.env.SEED ?? 3)));
-  sim.loadSnapshot(snap);
-  const ext = sim.ext;
-  const d = level.deck;
-  const top = d.topY;
-  const bottom = d.topY - d.thick;
-  let next = sim.time;
-  let dropped = 0;
-  let refusedRun = 0;
-  let maxRefusedRun = 0;
-  let inside = 0; // 中心跑进了侧台板子里（被穿过）
-  let flung = 0; // 侧台附近被弹飞
-  let underTouch = 0; // 推板上的硬币顶到了侧台底面
-  let maxOnDeck = 0;
-  let sumOnDeck = 0;
-  let samples = 0;
-  let fellLeft = 0;
-  let lost = 0;
-  let win = 0;
-  let maxStep = 0;
-  const stepTimes = [];
-  const seen = new Set();
-  const flungIds = new Set();
-  const total = Math.round(seconds / DT);
-  const onDeckIds = new Map(); // id → 上一次采样时还在侧台上的时刻
-  let longest = 0; // 一枚硬币在侧台上连续待过最久多少秒
-  for (let i = 0; i < total; i++) {
-    if (sim.time >= next) {
-      if (sim.dropCoin()) {
-        dropped++;
-        next = sim.time + 0.3;
-        refusedRun = 0;
-      } else {
-        refusedRun += DT;
-        maxRefusedRun = Math.max(maxRefusedRun, refusedRun);
-      }
-    }
-    const t0 = performance.now();
-    sim.step();
-    const el = performance.now() - t0;
-    maxStep = Math.max(maxStep, el);
-    stepTimes.push(el);
-    for (const e of sim.events) {
-      if (e.type === 'win') win++;
-      else if (e.type === 'lost') lost++;
-    }
-    sim.events.length = 0;
-    if (i % 6 !== 0) continue;
-    let n = 0;
-    samples++;
-    for (const c of sim.coins) {
-      if (c.state !== 'live') continue;
-      const p = c.body.translation();
-      const overDeck = p.x > ext.deckX + 0.02 && p.x < d.wallX && p.z > d.z0 && p.z < d.z1;
-      if (overDeck && p.y < top - 0.01 && p.y > bottom + 0.01) inside++;
-      const v = c.body.linvel();
-      const nearDeck = p.x > ext.deckX - 1.5 && p.z > d.z0 - 0.5 && p.z < d.z1 + 1 && p.y > 1.2;
-      // 被夹飞 / 弹飞：往上蹿（vy > 5）、水平速度 > 8（侧台最快 2.3），或者飞到了滑道以上
-      if (nearDeck && (v.y > 5 || Math.hypot(v.x, v.z) > 8 || p.y > 5.2)) {
-        if (!flungIds.has(c.id)) {
-          flung++;
-          if (process.env.DEBUG) console.log(`    弹飞：id ${c.id} (${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)}) 速度 (${v.x.toFixed(1)}, ${v.y.toFixed(1)}, ${v.z.toFixed(1)}) t=${sim.time.toFixed(2)} 侧台左边沿 ${ext.deckX.toFixed(2)}`);
-        }
-        flungIds.add(c.id);
-      }
-      // 侧台底下（离左边沿一个半径以上，刚从边上翻下去的不算）
-      if (overDeck && p.x > ext.deckX + c.radius + 0.05 && p.y < bottom) {
-        // 硬币最高点：轴向分量 × 半厚 + 径向分量 × 半径
-        const q = c.body.rotation();
-        const ay = Math.abs(1 - 2 * (q.x * q.x + q.z * q.z));
-        const hi = p.y + ay * (c.thickness / 2) + Math.sqrt(Math.max(0, 1 - ay * ay)) * c.radius;
-        if (hi > bottom - 0.01) {
-          underTouch++;
-          if (process.env.DEBUG && underTouch % 50 === 1) console.log(`    顶到底面：id ${c.id} (${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)}) 轴y ${ay.toFixed(2)} 最高点 ${hi.toFixed(2)} 侧台左边沿 ${ext.deckX.toFixed(2)} 推板 ${sim.pusherZ.toFixed(2)}`);
-        }
-      }
-      if (p.y > top - 0.05 && p.y < 3.3 && p.z > d.z0 - 0.1 && p.z < d.z1 + 0.1 && p.x > ext.deckX - 0.3) {
-        n++;
-        if (!onDeckIds.has(c.id)) onDeckIds.set(c.id, sim.time);
-        seen.add(c.id);
-      } else if (onDeckIds.has(c.id)) {
-        longest = Math.max(longest, sim.time - onDeckIds.get(c.id));
-        onDeckIds.delete(c.id);
-        fellLeft++;
-      }
-    }
-    sumOnDeck += n;
-    maxOnDeck = Math.max(maxOnDeck, n);
-  }
-  let stillOn = 0;
-  for (const [id, t] of onDeckIds) {
-    stillOn = Math.max(stillOn, sim.time - t);
-  }
-  console.log(`[侧台] 从开局快照连投 ${seconds} 秒（间隔 0.3 秒），侧台周期 ${d.period} 秒`);
-  console.log(`  投出 ${dropped} 枚；滑道口最长连续被堵 ${maxRefusedRun.toFixed(2)} 秒；赢 ${win} 漏 ${lost}`);
-  console.log(`  侧台上平均 ${(sumOnDeck / samples).toFixed(1)} 枚、最多 ${maxOnDeck} 枚；离开侧台（掉下去）${fellLeft} 枚；一枚硬币在侧台上待得最久 ${longest.toFixed(1)} 秒（结束时还在台上的最久 ${stillOn.toFixed(1)} 秒）`);
-  console.log(`  穿进侧台板子里的采样 ${inside} 次，被夹飞 / 弹飞 ${flung} 枚，推板上的硬币顶到侧台底面的采样 ${underTouch} 次，「卡住轻推」兜底 ${sim.nudges} 次`);
-  stepTimes.sort((a, b) => a - b);
-  console.log(`  每步耗时：平均 ${(stepTimes.reduce((a, b) => a + b, 0) / stepTimes.length).toFixed(2)}ms，p99.9 ${pct(stepTimes, 0.999)}ms，最长 ${maxStep.toFixed(2)}ms；结束时场上 ${sim.coins.length} 枚`);
-}
-
 // ---------- 带规则的整局：确认链路走得通 ----------
 function testChain(seconds) {
   const rng = rngFrom(Number(process.env.SEED ?? 4));
@@ -272,5 +168,4 @@ function testChain(seconds) {
 
 if (what === 'wheel' || what === 'all') testWheel(count ?? 740);
 if (what === 'burst' || what === 'all') testBurst(count ?? 80);
-if (what === 'deck' || what === 'all') testDeck(count ?? 600);
 if (what === 'chain' || what === 'all') testChain(count ?? 240);

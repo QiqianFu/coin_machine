@@ -2,8 +2,8 @@
 // 不依赖渲染，能在 Node 里跑。
 //
 // 一次抽奖的流程：
-//   硬币从篮子上方掉出去（sim 扩展发 'basket'）→ enqueue()
-//   → 篮子那里冒出一个钢珠，沿出币口下面的横轨滚到右边，钻进悬空的送球管，爬到轮盘上方，在管口的闸门处排队
+//   硬币从篮圈上方掉出去（sim 扩展发 'basket'）→ enqueue()
+//   → 出币口外的小篮圈底下冒出一个钢珠，沿出币槽底下的横轨滚到机器远侧，顺着高背板爬上去、从机器上方绕到轮盘，在管口的闸门处排队
 //      （管里的球是「摆」的：沿固定路径按速度走，见 geom.js 的 Path）
 //   → 闸门放行：球从外圈轨道切向甩进盘里（从这里开始全是物理真算的）
 //   → 球落进哪一格（wheel 的 'result'）就按那一格发奖（level4.wheel.js 的 normal 表），押中的颜色奖励翻倍
@@ -98,10 +98,10 @@ export class CasinoLottery extends LotteryBase {
     const list = this.tubeBalls;
     const spacing = this.wheel.layout.ballR * 2 + 0.06;
 
-    // 排着队的：篮子那里冒出一个球（前一个已经走开了才冒）
+    // 排着队的：篮圈底下冒出一个球（前一个已经走开了才冒）
     if (this.queued > 0 && (list.length === 0 || list[list.length - 1].s >= spacing * 1.5)) {
       this.queued--;
-      const path = this.ext.tubePath(this.ext.basketX);
+      const path = this.ext.tubePath();
       const b = { path, s: 0, v: tm.speed * 0.5, released: false, x: 0, y: 0, z: 0, spin: 0 };
       path.at(0, b);
       list.push(b);
