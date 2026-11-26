@@ -112,10 +112,13 @@ export class WheelScreen {
   // cfg: 显示器 + 奖励配置（levels/level1.wheel.js）
   // tower（可选）：有实体转盘塔的关卡传 { holes: [{ ring, r }, ...], ballR }（每层洞心的圈 / 洞的半径 / 球的半径，
   //   都按盘面贴图半径的比例）。这时「转盘」这个节目画的是塔上那层盘的俯视图：盘面跟着真盘转，球的位置实时画在上面，没有指针
+  // plain：这一关的抽奖装置是关卡自己的实体机关（cfg.screen === 'plain'），显示器上不画转盘，
+  //   只留背景、流动箭头、结果横幅和「出币中」计数牌；红 / 蓝特殊状态的节目照常
   constructor(rect, center, radius, cfg, tower = null) {
     this.group = group();
     this.cfg = cfg;
     this.tower = tower;
+    this.plain = cfg.screen === 'plain';
     this.radius = radius;
     this.time = 0;
     this.tint = new THREE.Color();
@@ -243,11 +246,13 @@ export class WheelScreen {
 
     // 盘面
     const tower = this.tower;
+    const blank = [{ text: '', icon: 'coin', reward: {} }];
+    const segs = { normal: cfg.normal && cfg.normal.length ? cfg.normal : blank, super: cfg.super && cfg.super.length ? cfg.super : blank };
     this.faces = {
-      normal: wheelTexture(cfg.normal, 'normal', tower && tower.holes[0]),
-      super: wheelTexture(cfg.super, 'super', tower && tower.holes[1]),
+      normal: wheelTexture(segs.normal, 'normal', tower && tower.holes[0]),
+      super: wheelTexture(segs.super, 'super', tower && tower.holes[1]),
     };
-    this.counts = { normal: cfg.normal.length, super: cfg.super.length };
+    this.counts = { normal: segs.normal.length, super: segs.super.length };
     this.disc = put(S, new THREE.Mesh(new THREE.CircleGeometry(radius, 72), basic({ map: this.faces.normal })), center.x, center.y, L_MAIN);
 
     // 中奖格高亮：指针固定在正上方，所以高亮的扇形也固定在正上方
@@ -265,7 +270,7 @@ export class WheelScreen {
       const geo = new THREE.CircleGeometry(radius * 0.028, 10);
       this.bulbMats = [basic({ color: 0xffffff }), basic({ color: 0xffffff })];
       const m4 = new THREE.Matrix4();
-      const lights = group();
+      const lights = (this.lamps2 = group());
       for (let k = 0; k < 2; k++) {
         const inst = new THREE.InstancedMesh(geo, this.bulbMats[k], n / 2);
         for (let i = 0; i < n / 2; i++) {
@@ -300,6 +305,8 @@ export class WheelScreen {
       this.pointer = put(S, grp, center.x, center.y + radius + 0.36 * k, L_POINTER);
       if (tower) this.pointer.visible = false; // 实体转盘没有指针：球落进哪个洞就是哪个
     }
+    // 不画转盘的关卡：盘面、光晕、跑马灯、轴盖、指针全部藏起来（中奖格高亮在 _updateWheel 里也跳过）
+    if (this.plain) for (const m of [this.disc, this.glow, this.lamps2, this.hub, this.pointer]) m.visible = false;
 
     // 实体转盘的俯视图：盘上的钢珠（位置每帧从规则层的 wheel.dots 读）
     this.dots = [];
@@ -376,7 +383,7 @@ export class WheelScreen {
     this.pointer.rotation.z = -0.38 * this.kick;
 
     // 出结果：亮中奖格（横幅由规则层的 notice 统一管）
-    if (wheel.result && wheel.result.serial !== this.lastSerial) {
+    if (!this.plain && wheel.result && wheel.result.serial !== this.lastSerial) {
       this.lastSerial = wheel.result.serial;
       this.wedgeT = 0;
       this.wedgeDur = wheel.dur;

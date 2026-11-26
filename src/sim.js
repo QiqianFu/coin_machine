@@ -74,13 +74,16 @@ export class Sim {
     this.pusherZ = 0;
     this.basketX = 0;
     // 顶部两根雨刷（0 左 1 右）：各自绕自己的轴心摆的实体摆臂。angle 是相对「竖直向下」的偏角，朝 +x 为正，每步更新
-    const wp = cfg.geo.wipers;
-    this.wipers = wp.pivots.map((pv) => ({ x: pv.x, y: pv.y, len: wp.len, angle: 0, body: null }));
+    // 没有钉板的机器（geo.board === false）没有雨刷、篮筐和出币口：wipers 是空的，inlet / basketBody 是 null
+    const wp = this.layout.hasBoard ? cfg.geo.wipers : null;
+    this.wipers = wp ? wp.pivots.map((pv) => ({ x: pv.x, y: pv.y, len: wp.len, angle: 0, body: null })) : [];
     // 出币口：顶罩里、两个轴心正中间那条暗槽的顶上。硬币在这里出现，往下掉到摆臂上
-    this.inlet = {
-      x: wp.pivots.reduce((a, pv) => a + pv.x, 0) / wp.pivots.length,
-      y: this.layout.ceilY - cfg.coin.radius - 0.02,
-    };
+    this.inlet = wp
+      ? {
+          x: wp.pivots.reduce((a, pv) => a + pv.x, 0) / wp.pivots.length,
+          y: this.layout.ceilY - cfg.coin.radius - 0.02,
+        }
+      : null;
     this.guardsOn = false;
     this.guardLift = 0; // 护栏升起程度：0 完全降下，1 完全升起（每步更新，渲染直接用它定高度）
     this._guardT = 0; // 升降进度（线性，0..1）；guardLift 是它缓动后的值
@@ -105,6 +108,7 @@ export class Sim {
     this.nextId = 1;
     this._frictionColliders = [];
     this._guardColliders = [];
+    this.movers = []; // 关卡扩展加的会动的部件（见 addMover）
 
     this._buildStatic();
     this._buildMovers();
@@ -113,6 +117,31 @@ export class Sim {
 
     // 第二关起：机器旁边的转盘塔。它有自己独立的物理世界（见 roulette.js），这里只负责带着它一起步进
     this.roulette = cfg.roulette ? new Roulette(RAPIER, cfg.roulette, rng) : null;
+
+    // 关卡自己的机关（第三关起）：cfg.simExt 是一个工厂函数 (sim) => ext，在核心结构建好之后调用。
+    // 接口说明见 src/machines/README.md。ext 可以有这些成员（都是可选的）：
+    //   dropCoin()            出币口 / 投币口：sim.dropCoin() 转给它。返回新硬币，放不出来返回 null
+    //   beforeStep(dt)        每步 world.step 之前：推进自己的运动学部件
+    //   afterStep(dt)         每步结算之后：读硬币位置、往 sim.events 里加事件（比如 'basket'）
+    //   createLottery(wheelCfg, rng)  返回这一关的抽奖机（接口同 wheel.js 的 Wheel，见 lotteryBase.js）
+    //   setInput(input)       每帧收到玩家的指针 / 方向键状态（见 ui.js 的 input）
+    //   afterLoad()           loadSnapshot 之后：把自己的运动学部件传送到位
+    this.ext = cfg.simExt ? cfg.simExt(this) : null;
+  }
+
+  // 登记一个会动、会推硬币的部件（关卡扩展用），让静止锁存知道它：
+  // 被它碰到的硬币是固定刚体的话不会被推动（固定刚体和运动学刚体不碰撞），所以必须在它碰到之前把硬币叫醒。
+  // m.near(coin) → 这枚硬币此刻是不是挨着它（宁可多算）；只在它真的在动的那些步里返回 true。
+  // coin 上能读的字段：cx / cy / cz（中心）、radius
+  addMover(m) {
+    this.movers.push(m);
+    return m;
+  }
+
+  _nearMover(c) {
+    const ms = this.movers;
+    for (let i = 0; i < ms.length; i++) if (ms[i].near(c)) return true;
+    return false;
   }
 
   // ---------- 搭建 ----------
@@ -191,7 +220,7 @@ export class Sim {
 
     // 雨刷：每根一个运动学刚体，原点在轴心，摆臂是一根从轴心往下伸的细长条。
     // 硬币在钉板里摩擦是 0、合成规则是 Max，所以硬币-摆臂的摩擦 = 摆臂自己的系数：硬币在摆臂上是滚的
-    const wp = g.wipers;
+    const wp = L.hasBoard ? g.wipers : null;
     for (const w of this.wipers) {
       w.body = this.world.createRigidBody(
         R.RigidBodyDesc.kinematicPositionBased().setTranslation(w.x, w.y, L.channelZ).setRotation(quatZ(w.angle)),
@@ -207,11 +236,11 @@ export class Sim {
 
     // 篮筐：两个筐沿是实体，中间靠位置判定。
     // 沿水平滑轨做正弦往返（见 _updateMovers）；滑轨只是视觉件，这里不建碰撞体
-    const bk = g.basket;
-    this.basketBody = this.world.createRigidBody(
-      R.RigidBodyDesc.kinematicPositionBased().setTranslation(0, bk.y, L.channelZ),
-    );
-    for (const s of [-1, 1]) {
+    const bk = L.hasBoard ? g.basket : null;
+    this.basketBody = bk
+      ? this.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(0, bk.y, L.channelZ))
+      : null;
+    for (const s of bk ? [-1, 1] : []) {
       this.world.createCollider(
         R.ColliderDesc.cylinder(g.channelGap / 2, bk.rimR)
           .setTranslation(s * bk.halfOpen, 0, 0)
@@ -268,8 +297,10 @@ export class Sim {
     }
 
     // 篮筐：x = amp * sin(ωt)，速度 ∝ cos(ωt) —— 在两端最慢（瞬时为 0）、经过中间时最快
-    this.basketX = g.basket.amp * Math.sin((this.time * TAU) / g.basket.period + 1.3);
-    this.basketBody.setNextKinematicTranslation({ x: this.basketX, y: g.basket.y, z: L.channelZ });
+    if (this.basketBody) {
+      this.basketX = g.basket.amp * Math.sin((this.time * TAU) / g.basket.period + 1.3);
+      this.basketBody.setNextKinematicTranslation({ x: this.basketX, y: g.basket.y, z: L.channelZ });
+    }
 
     this._updateGuards(dt);
   }
@@ -406,6 +437,8 @@ export class Sim {
   // 之后落在倾斜的摆臂上、顺着它滚下去，全是物理引擎算的。
   // 返回新硬币；出币口还被上一枚占着就不放，返回 null（调用方下一步再试）
   dropCoin() {
+    if (this.ext && this.ext.dropCoin) return this.ext.dropCoin(); // 这一关有自己的投币口
+    if (!this.inlet) return null;
     const wp = this.cfg.geo.wipers;
     const r = this.cfg.coin.radius;
     const { x, y } = this.inlet;
@@ -522,11 +555,12 @@ export class Sim {
       { x: 0, y: this.layout.pusher.y, z: this.pusherZ - this.layout.pusher.h[2] },
       true,
     );
-    this.basketBody.setTranslation(
-      { x: this.basketX, y: this.cfg.geo.basket.y, z: this.layout.channelZ },
-      true,
-    );
+    if (this.basketBody) {
+      this.basketBody.setTranslation({ x: this.basketX, y: this.cfg.geo.basket.y, z: this.layout.channelZ }, true);
+    }
     for (const w of this.wipers) w.body.setRotation(quatZ(w.angle), true);
+    // 关卡扩展的运动学部件在硬币放进来之前传送到位
+    if (this.ext && this.ext.afterLoad) this.ext.afterLoad();
     for (const [code, x, y, z, qx, qy, qz, qw, resting] of snap.coins) {
       const type = code === 2 ? 'red' : code === 3 ? 'blue' : 'gold';
       const c = this.spawnCoin({ x, y, z, type, rot: { x: qx, y: qy, z: qz, w: qw } });
@@ -575,13 +609,16 @@ export class Sim {
     const L = this.layout;
     this.time += dt;
     this._updateMovers(dt);
+    const ext = this.ext;
+    if (ext && ext.beforeStep) ext.beforeStep(dt);
     const restOn = this.rest.enabled;
     if (restOn) this._restWake();
     else if (this.restCount > 0) this.wakeAll(); // 运行中途把锁存关掉：先把已经锁定的全放开
     this.world.step();
     if (this.roulette) this.roulette.step(dt);
 
-    const bk = g.basket;
+    const hasBoard = L.hasBoard;
+    const bk = hasBoard ? g.basket : null;
     const gravDv = this.gravity * dt * 1.6;
     const coins = this.coins;
     for (let i = coins.length - 1; i >= 0; i--) {
@@ -618,10 +655,11 @@ export class Sim {
       }
 
       if (c.state === 'live') {
-        const inChannel = c.planar || (p.z < L.glassZ1 && p.y > g.glassBottomY - 0.6);
+        const inChannel = c.planar || (hasBoard && p.z < L.glassZ1 && p.y > g.glassBottomY - 0.6);
 
         // 穿过篮筐
         if (
+          bk &&
           inChannel &&
           !c.basketed &&
           c.py > bk.y &&
@@ -675,6 +713,7 @@ export class Sim {
         coins.pop();
       }
     }
+    if (ext && ext.afterStep) ext.afterStep(dt);
   }
   // ---------- 静止锁存 ----------
   //
@@ -787,7 +826,7 @@ export class Sim {
       if (c.planar) continue;
       const nearPusher = this._restNearPusher(c);
       if (c.rest !== REST_ACTIVE) {
-        if (nearPusher || (guardMoving && this._restNearGuard(c))) this._restActivate(c, now);
+        if (nearPusher || (guardMoving && this._restNearGuard(c)) || this._nearMover(c)) this._restActivate(c, now);
         else settled++;
       }
       // 推板正往前推、马上要碰到（或者已经顶着）的硬币：贴着台面这一层才算，推板顶上的不算
@@ -912,8 +951,8 @@ export class Sim {
   _restAsleep(c, dt) {
     c.spd = 0;
     c.vlin = 0;
-    if (c.state !== 'live' || this._restNearPusher(c)) return;
-    if (c.cz < this.layout.glassZ1 && c.cy > this.cfg.geo.glassBottomY - 0.6) return; // 还在板底斜面上
+    if (c.state !== 'live' || this._restNearPusher(c) || this._nearMover(c)) return;
+    if (this.layout.hasBoard && c.cz < this.layout.glassZ1 && c.cy > this.cfg.geo.glassBottomY - 0.6) return; // 还在板底斜面上
     c.calmT += dt;
     if (c.calmT >= this.rest.calmTime) this._restLatch(c);
   }
@@ -937,9 +976,9 @@ export class Sim {
     if (vlin > rs.fastSpeed) c.hotT = this.time;
 
     // 不参与锁存的：已经掉下台面的、还在板底斜面上的、挨着推板的、护栏升降时在腰附近的
-    const nearMover = this._restNearPusher(c) || (this._guardMoving && this._restNearGuard(c));
+    const nearMover = this._restNearPusher(c) || (this._guardMoving && this._restNearGuard(c)) || this._nearMover(c);
     if (nearMover) c.hotT = this.time;
-    if (nearMover || c.state !== 'live' || (p.z < this.layout.glassZ1 && p.y > g.glassBottomY - 0.6)) {
+    if (nearMover || c.state !== 'live' || (this.layout.hasBoard && p.z < this.layout.glassZ1 && p.y > g.glassBottomY - 0.6)) {
       c.rest = REST_ACTIVE;
       c.calmT = 0;
       this._restResetWindow(c);

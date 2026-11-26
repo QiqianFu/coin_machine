@@ -56,7 +56,9 @@ export class Rules {
     this.rng = rng;
     // 抽奖机：第一关是显示器上的虚拟转盘；有转盘塔的关卡（sim.roulette）是实体的，球真的在盘上滚。
     // 两者接口一样（enqueue / update / events / busy / pending / mode / superBlend），下面统一叫 wheel
-    this.wheel = sim.roulette ? new BallLottery(sim.roulette, cfg) : new Wheel(cfg, rng);
+    // 第三关起，关卡的扩展（sim.ext）可以提供自己的抽奖机（继承 lotteryBase.js 的 LotteryBase）
+    const custom = sim.ext && sim.ext.createLottery ? sim.ext.createLottery(cfg, rng) : null;
+    this.wheel = custom || (sim.roulette ? new BallLottery(sim.roulette, cfg) : new Wheel(cfg, rng));
     this.slot = new Slot(cfg.blue, rng);
 
     this.balance = level.rules.startCoins;
@@ -99,7 +101,7 @@ export class Rules {
     // 统计（economy.mjs 用）
     this.stats = {
       baskets: { spin: 0, fever: 0, none: 0 },
-      results: { normal: cfg.normal.map(() => 0), super: cfg.super.map(() => 0) },
+      results: { normal: (cfg.normal || []).map(() => 0), super: (cfg.super || []).map(() => 0) },
       granted: { wheel: 0, super: 0, red: 0, blue: 0, debug: 0 }, // 各来源记下的奖励硬币数
       bonusOut: 0, // 实际从出币口出来的奖励硬币
       specials: { super: 0, red: 0, blue: 0 },
@@ -345,8 +347,8 @@ export class Rules {
         const src = e.coin.src;
         let effect = 'none';
         let pay = 0;
-        // 凡是从出币口出来的硬币（玩家投的、奖励出的、狂热连射的）进筐都算
-        if (src) {
+        // 进筐的硬币不管是谁的都算（玩家投的、奖励出的、狂热连射的；有些关卡的「筐」在出币口边上，接的是台面上被推下来的硬币）
+        {
           if (this.mode === 'red') {
             // 狂热：不转盘，直接出币
             effect = 'fever';
@@ -415,7 +417,8 @@ export class Rules {
         this.events.push({ type: 'wheelMode', mode: e.mode });
       } else if (e.type === 'result') {
         const r = e.seg.reward;
-        this.stats.results[e.mode][e.index]++;
+        const tally = this.stats.results[e.mode];
+        if (tally && e.index >= 0 && e.index < tally.length) tally[e.index]++;
         const sup = e.mode === 'super';
         if (r.super) {
           // 这一格本身不发东西，转盘的状态机会自动接着转超级转盘

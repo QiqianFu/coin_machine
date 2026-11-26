@@ -28,7 +28,8 @@ const C_RED = new THREE.Color(0xff3040);
 const C_BLUE = new THREE.Color(0x3a8cff);
 
 export class View {
-  constructor(canvas, sim, cfg, wheelCfg) {
+  // viewExt（可选，第三关起）：关卡自己的画面扩展工厂，见 src/machines/README.md
+  constructor(canvas, sim, cfg, wheelCfg, viewExt = null) {
     this.sim = sim;
     this.cfg = cfg;
     this.wheelCfg = wheelCfg;
@@ -85,6 +86,10 @@ export class View {
       this.tower = new TowerView({ scene: this.scene, roulette: sim.roulette, cfg, wheelCfg, mats: this.mats });
       this.framePoints.push(...this.tower.framePoints);
     }
+
+    // 关卡自己的机关（第三关起）：在核心场景建好之后调用，它往 scene 里加自己的网格
+    this.ext = viewExt ? viewExt({ scene: this.scene, sim, cfg, wheelCfg, mats: this.mats, view: this }) : null;
+    if (this.ext && this.ext.framePoints) this.framePoints.push(...this.ext.framePoints);
 
     this.resize();
     this.frame();
@@ -420,8 +425,9 @@ export class View {
 
   _buildScreen() {
     const g = this.cfg.geo;
-    const rail = this.sim.layout.basketRail;
     const rect = { x0: -g.halfW, x1: g.halfW, y0: g.kicker.topY - 0.05, y1: g.topY, z: g.backWallZ + 0.002 };
+    // 没有钉板的机器没有篮筐滑轨：转盘 / 文字的中心就放在屏幕正中偏上
+    const rail = this.sim.layout.basketRail || { y: rect.y0 + (rect.y1 - rect.y0) * 0.55 };
     // 转盘中心对着篮筐的滑轨：硬币穿过篮筐，后面的转盘就转。
     // 有转盘塔的关卡，这里画的是塔上那层盘的俯视图（贴图半径 = 碗沿半径 / RIM_RATIO，和 ballLottery.js 给的球坐标一致）
     const rt = this.sim.roulette;
@@ -437,6 +443,7 @@ export class View {
     const g = this.cfg.geo;
     const L = this.sim.layout;
     const m4 = new THREE.Matrix4();
+    if (!L.pegs.length) return; // 没有钉板
 
     // 金色小圆钉（尺寸和碰撞体一致）
     const geo = new THREE.CylinderGeometry(g.pegR, g.pegR, g.channelGap, 14);
@@ -480,6 +487,9 @@ export class View {
       scene.add(m);
       this.pusherMesh = m;
     }
+
+    this.basketGroup = null;
+    if (!L.hasBoard) return; // 没有钉板：也没有篮筐
 
     // 篮筐的水平滑轨（纯视觉件，贴在屏幕前面、硬币后面）
     const bk = g.basket;
@@ -558,6 +568,9 @@ export class View {
     const R = this.cfg.coin.radius;
     const zArm = L.glassZ1 + 0.05; // 摆臂贴在玻璃外面
     this.wiperArms = [];
+    this.inletMat = null;
+    this.inletKick = 0;
+    if (!this.sim.inlet) return; // 没有钉板：也没有雨刷和出币口
 
     this.sim.wipers.forEach((w) => {
       // 轴心：从背板穿过玻璃的转轴 + 玻璃外面的轴座和螺母。
@@ -807,19 +820,21 @@ export class View {
     const sb = wheel.superBlend; // 0 普通 → 1 超级模式
 
     this.pusherMesh.position.set(0, L.pusher.y, sim.pusherZ - L.pusher.h[2]);
-    this.basketGroup.position.x = sim.basketX;
 
     // 雨刷 + 出币口的灯
     for (let i = 0; i < this.wiperArms.length; i++) this.wiperArms[i].arm.rotation.z = sim.wipers[i].angle;
     this.inletKick = Math.max(0, this.inletKick - dt * 6);
-    this.inletMat.color.setRGB(1, 0.76, 0.23).multiplyScalar(0.55 + 0.45 * Math.sin(t * 3) ** 2 + 1.2 * this.inletKick);
+    if (this.inletMat) this.inletMat.color.setRGB(1, 0.76, 0.23).multiplyScalar(0.55 + 0.45 * Math.sin(t * 3) ** 2 + 1.2 * this.inletKick);
 
     // 篮筐进球闪光
     this.basketFlash = Math.max(0, this.basketFlash - dt * 1.8);
     const f = this.basketFlash;
-    this.basketMat.color.setRGB(1, 0.2 + 0.7 * f, 0.02 + 0.8 * f); // 进球时闪白
-    const bs = 1 + f * 0.25 * Math.sin(f * 18);
-    this.basketGroup.scale.set(bs, bs, 1);
+    if (this.basketGroup) {
+      this.basketGroup.position.x = sim.basketX;
+      this.basketMat.color.setRGB(1, 0.2 + 0.7 * f, 0.02 + 0.8 * f); // 进球时闪白
+      const bs = 1 + f * 0.25 * Math.sin(f * 18);
+      this.basketGroup.scale.set(bs, bs, 1);
+    }
 
     // 护栏升降：物理侧给了升起程度就直接用，否则按开关自己缓动
     let lift;
@@ -856,6 +871,7 @@ export class View {
 
     this.screen.update(dt, wheel);
     if (this.tower) this.tower.update(dt, wheel);
+    if (this.ext && this.ext.update) this.ext.update(dt, wheel);
     this._syncCoins();
     this._updateSparks(dt);
     this.controls.update();

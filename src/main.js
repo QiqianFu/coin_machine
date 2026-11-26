@@ -8,18 +8,12 @@ import { Ui } from './ui.js';
 import { Rules } from './rules.js';
 import { Sfx } from './audio.js';
 import { PERF_PRESETS, loadPerfMode, savePerfMode } from './perf.js';
-import level1 from './levels/level1.js';
-import level1Init from './levels/level1.init.js';
-import level1Wheel from './levels/level1.wheel.js';
-import level2 from './levels/level2.js';
-import level2Init from './levels/level2.init.js';
-import level2Wheel from './levels/level2.wheel.js';
 
-// 以后的关卡往这里加
-const LEVELS = [
-  { cfg: level1, init: level1Init, wheel: level1Wheel },
-  { cfg: level2, init: level2Init, wheel: level2Wheel },
-];
+// 关卡列表：自动收集 levels/level*.entry.js（每关一个，导出 { cfg, init, wheel, view? }），按 cfg.id 排序。
+// 加新关卡只要加文件，不用改这里
+const LEVELS = Object.values(import.meta.glob('./levels/level*.entry.js', { eager: true }))
+  .map((m) => m.default)
+  .sort((a, b) => a.cfg.id - b.cfg.id);
 
 // 玩哪一关：地址栏的 ?level=N 优先，否则接着上次玩的那一关（存在 localStorage 里）
 const LEVEL_KEY = 'coin-pusher.level';
@@ -33,7 +27,8 @@ function pickLevel() {
       n = 1;
     }
   }
-  n = Math.min(LEVELS.length, Math.max(1, Math.floor(n) || 1));
+  n = Math.floor(n) || 1;
+  if (!LEVELS.some((l) => l.cfg.id === n)) n = LEVELS[0].cfg.id; // 没有这一关就回到第一关
   try {
     localStorage.setItem(LEVEL_KEY, String(n));
   } catch {
@@ -52,7 +47,8 @@ const ui = new Ui();
 
 async function boot() {
   await RAPIER.init();
-  const { cfg, init, wheel } = LEVELS[pickLevel() - 1];
+  const level = pickLevel();
+  const { cfg, init, wheel, view: viewExt } = LEVELS.find((l) => l.cfg.id === level);
 
   const sim = new Sim(RAPIER, cfg);
   if (init) {
@@ -66,7 +62,7 @@ async function boot() {
   for (const color of cfg.rules.startBalls || []) sim.spawnBall(color, 'bed');
   sim.warmup(1.2);
 
-  const view = new View(document.getElementById('scene'), sim, cfg, wheel);
+  const view = new View(document.getElementById('scene'), sim, cfg, wheel, viewExt || null);
   const sfx = new Sfx();
   const game = new Game(cfg, wheel, sim, view, sfx, ui);
   window.__game = game; // 方便在控制台里调试
@@ -142,18 +138,25 @@ class Game {
   }
 
   // 出币口的位置（出币的火花喷在这里）：顶罩下沿、两根雨刷的轴心之间
+  // 没有钉板的关卡由扩展给出自己的出币口位置（sim.ext.outletPos()），没给就用背板上方正中
   _chuteTip() {
-    return { x: this.sim.inlet.x, y: this.cfg.geo.topY - 0.15, z: this.sim.layout.glassZ1 + 0.3 };
+    const sim = this.sim;
+    if (sim.ext && sim.ext.outletPos) return sim.ext.outletPos();
+    if (!sim.inlet) return { x: 0, y: this.cfg.geo.sideH + 2, z: this.cfg.geo.backWallZ + 0.6 };
+    return { x: sim.inlet.x, y: this.cfg.geo.topY - 0.15, z: sim.layout.glassZ1 + 0.3 };
   }
 
   _handleEvents() {
     const { rules, sfx, view, ui } = this;
     const frontZ = this.cfg.geo.bedFrontZ;
     const screenZ = this.sim.layout.glassZ1 + 0.3;
-    const basketY = this.cfg.geo.basket.y;
+    const basketY = this.sim.layout.hasBoard ? this.cfg.geo.basket.y : this.cfg.geo.topY * 0.6;
+    const vext = view.ext && view.ext.onEvent ? view.ext : null;
     let ticked = false;
 
     for (const e of rules.events) {
+      // 关卡自己的画面扩展也看一眼每个事件（高亮自己的机关之类）
+      if (vext) vext.onEvent(e);
       switch (e.type) {
         case 'drop': {
           view.kickWiper(0);
@@ -290,7 +293,7 @@ class Game {
           break;
         case 'cleared': {
           sfx.fanfare();
-          const next = LEVELS[this.cfg.id]; // 下一关（id 从 1 数，所以下标正好是 id）
+          const next = LEVELS.find((l) => l.cfg.id === this.cfg.id + 1); // 下一关
           const stay = ['继续玩这一关', () => ui.hideOverlay()];
           ui.showOverlay({
             title: `第 ${this.cfg.id} 关完成！`,
@@ -341,6 +344,8 @@ class Game {
     this.acc += dt;
     const t0 = performance.now();
     let n = 0;
+    // 需要玩家操控的关卡机关：把指针 / 方向键状态交给它
+    if (sim.ext && sim.ext.setInput) sim.ext.setInput(this.ui.input);
     while (this.acc >= sim.dt && n < 6) {
       if (this.ui.holding) this.tryDrop();
       this.rules.step(); // 出币口排队 → 物理走一步 → 结算 → 转盘 / 特殊状态

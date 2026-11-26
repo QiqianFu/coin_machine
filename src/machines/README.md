@@ -1,0 +1,85 @@
+# 关卡扩展（第三关起）
+
+第一、二关的机器结构写在核心里（`layout.js` / `sim.js` / `view.js`）。从第三关起，每一关自己的机关放在
+`src/machines/mN/` 里，通过下面几个钩子挂进核心，**加一关只加文件，不改核心**。先读根目录的 `NOTES.md`。
+
+## 一关由哪些文件组成
+
+| 文件 | 内容 |
+|---|---|
+| `src/levels/levelN.js` | 关卡配置（纯数据 + `simExt`）。推币机本体的尺寸可以展开 `level1.geo` 再改 |
+| `src/levels/levelN.wheel.js` | 奖励和显示器的配置。展开 `level1.wheel.js` 再改；不想在显示器上画转盘就写 `screen: 'plain'` |
+| `src/levels/levelN.init.js` | 固定开局，`node scripts/make-initial.mjs N` 生成，不要手写 |
+| `src/levels/levelN.entry.js` | 入口：`export default { cfg, init, wheel, view }`。`main.js` 自动收集，按 `cfg.id` 排 |
+| `src/machines/mN/sim.js` | 物理 + 抽奖逻辑。**不能 import three**（要能在 Node 里无头跑） |
+| `src/machines/mN/view.js` | 画面（three.js） |
+| `scripts/mN-test.mjs` | 这一关机关的无头测试 |
+
+## 核心给的开关
+
+- `geo.board: false`：没有钉板。不建钉子、前玻璃、板底斜面、篮筐、雨刷和出币口；背板、两侧高墙、顶罩、显示器还在。
+  `sim.layout.hasBoard` 是它的结果。这时硬币从哪里进场完全由 `simExt.dropCoin()` 决定。
+- 推币机本体（推板、梯形台面、漏币槽、出币口、护栏、静止锁存）仍然由核心负责，尺寸都在 `geo` 里。
+  硬币掉出台面时核心会往 `sim.events` 里放 `{ type: 'win' | 'lost', coin, x, y, z }`。
+
+## 物理侧：`cfg.simExt = (sim) => ext`
+
+在核心结构建好之后调用一次。`ext` 的成员都是可选的：
+
+```js
+{
+  dropCoin(),            // 投币口：返回新硬币；放不出来（口被占着）返回 null，调用方下一步再试
+                         //   用 sim.spawnCoin({ x, y, z, vel, angvel, rot }) 生成（平躺的自由硬币）
+  beforeStep(dt),        // world.step 之前：推进自己的运动学部件（setNextKinematic...）
+  afterStep(dt),         // 每步结算之后：读硬币位置、往 sim.events 里加事件
+  createLottery(wheelCfg, rng),  // 返回这一关的抽奖机，继承 src/lotteryBase.js 的 LotteryBase
+  setInput(input),       // 每帧：玩家的指针 / 方向键 { x, y, active, left, right }（x / y 是 -1 ~ 1）
+  afterLoad(),           // loadSnapshot 之后、放硬币之前：把自己的运动学部件传送到位
+  outletPos(),           // 出币火花喷在哪里 { x, y, z }
+}
+```
+
+要点：
+
+- **进筐 = 往 `sim.events` 里放 `{ type: 'basket', coin, x, y, z }`**。规则层看到它就 `lottery.enqueue()`（红色狂热期间是直接出币）。
+  「筐」是什么由你定：出币口边上的小篮子（在 `afterStep` 里扫 `win` 事件的 x）、斜坡上的洞、别的什么都行。
+- 往 `sim.world` 里加静态 / 运动学碰撞体就能改造台面。运动学刚体创建时就要给对初始位置（NOTES 4.1）。
+- **会推硬币的运动学部件必须 `sim.addMover({ near(coin) })` 登记**：静止的硬币被锁成了固定刚体，
+  和运动学刚体不碰撞，不提前叫醒就会被直接穿过去（NOTES 4.5）。`near` 用 `coin.cx / cy / cz / radius` 判断，宁可多算。
+- 抽奖装置里的球建议用**独立的 Rapier world**（`new sim.R.World(...)`，在 `beforeStep` 或 `afterStep` 里自己 step），
+  和硬币互不干扰。参考 `src/roulette.js`（第二关的转盘塔）：哪些是真算的、哪些是沿路径「摆」的、
+  怎么兜底卡球、怎么保证各格等概率，文件头和 NOTES 第 10 节都有。
+- 关卡里所有随机数用 `sim.rng`（脚本里是带种子的，结果要可复现）。
+
+## 抽奖：`LotteryBase`
+
+接口和事件格式写在 `src/lotteryBase.js` 的文件头。最少要做的：覆盖 `update(dt)`，在出结果时调
+`this.emitResult(mode, index, seg, pos)`，其中 `seg = { label, text, reward: { coins } | { ball } | { super: true } }`。
+`reward.coins` 不到 `payout.creditFrom`（15）枚的从出币口（也就是你的 `dropCoin`）一枚一枚出来，再多的直接入账。
+参考实现：`src/ballLottery.js`（把转盘塔包装成抽奖机）。
+
+## 画面侧：入口里的 `view = (ctx) => ext`
+
+`ctx = { scene, sim, cfg, wheelCfg, mats, view }`（`mats` 是 `view.js` 的公共材质表，`view` 是 View 实例）。
+
+```js
+{
+  update(dt, rules),     // 每帧。只读 sim / sim.ext / rules 的状态
+  onEvent(e),            // 规则层的每个事件都会转给它（事件表见 rules.js 文件头）
+  framePoints,           // THREE.Vector3[]：自己的外轮廓，相机取景用。最低不要低于 y = -2.5
+}
+```
+
+参考实现：`src/towerView.js`。可以用 `view.burst(x, y, z, 数量, 颜色, 速度)` 喷火花，`view.screen` 是背板上的显示器
+（`rect` 是它的范围，`frontZ` 是它最前面一层的 z）。
+
+## 验证
+
+```bash
+node scripts/make-initial.mjs N                      # 生成开局（改了物理就要重跑）
+LEVEL=N node scripts/sim-test.mjs 120 - 0.5 0 snap   # 推币机本体：卡币、穿模、异常位置
+node scripts/rules-test.mjs                          # 第一关的规则回归
+npx vite build
+```
+
+页面用 `?level=N` 打开；控制台里 `__game.debugSpin()` 排一次抽奖，`__game.sim` / `__game.rules` 可以直接看状态。

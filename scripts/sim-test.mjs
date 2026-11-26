@@ -27,8 +27,8 @@ const g = level.geo;
 const L = sim.layout;
 const D = level.coin.radius * 2;
 
-// ---------- 静态检查：钉子排布和雨刮器出生点 ----------
-{
+// ---------- 静态检查：钉子排布和雨刮器出生点（没有钉板的关卡跳过）----------
+if (L.hasBoard) {
   const W = g.halfW;
   const r = level.coin.radius;
   const rims = [];

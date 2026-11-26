@@ -50,6 +50,9 @@ function prismPoints(outline, y0, yTop) {
 
 export function buildLayout(cfg) {
   const g = cfg.geo;
+  // geo.board === false：这台机器没有钉板。不建钉子、前玻璃、板底斜面、篮筐滑轨、雨刷和出币口暗槽；
+  // 背板和两侧的高墙还在（背板上是显示器）。硬币从哪里进场由关卡自己的扩展决定（见 sim.js 的 ext）
+  const hasBoard = g.board !== false;
   const W = g.halfW;
   const T = g.sideT;
   const boxes = [];
@@ -186,21 +189,25 @@ export function buildLayout(cfg) {
   add('invisFront', -outerHalfW, outerHalfW, SHELL_BOTTOM, g.topY, trayZ, trayZ + 0.3, { visible: false });
   // 顶：整台机器在 topY 封顶，只在两根雨刷的轴心之间留一条往上的暗槽（出币口，藏在顶罩里）。
   // 槽里的硬币是锁在板面内运动的，所以槽不需要前后壁，只要左右两块和槽顶
-  const wp = g.wipers;
-  const ceilY = g.topY + (wp.inletRise || 0);
-  const slotX0 = wp.pivots[0].x - wp.thick / 2; // 槽的两壁正好接着两根摆臂的外侧面
-  const slotX1 = wp.pivots[wp.pivots.length - 1].x + wp.thick / 2;
+  const wp = hasBoard ? g.wipers : null;
+  const ceilY = g.topY + ((wp && wp.inletRise) || 0);
   const lid = { visible: false, friction: 0.05 };
-  add('invisTopL', -outerHalfW, slotX0, g.topY, ceilY + 0.3, g.backWallZ - 1.2, trayZ + 0.3, lid);
-  add('invisTopR', slotX1, outerHalfW, g.topY, ceilY + 0.3, g.backWallZ - 1.2, trayZ + 0.3, lid);
-  add('invisTopFront', slotX0, slotX1, g.topY, ceilY + 0.3, glassZ1, trayZ + 0.3, lid);
-  add('invisTop', slotX0, slotX1, ceilY, ceilY + 0.3, g.backWallZ - 1.2, glassZ1, lid);
+  if (wp) {
+    const slotX0 = wp.pivots[0].x - wp.thick / 2; // 槽的两壁正好接着两根摆臂的外侧面
+    const slotX1 = wp.pivots[wp.pivots.length - 1].x + wp.thick / 2;
+    add('invisTopL', -outerHalfW, slotX0, g.topY, ceilY + 0.3, g.backWallZ - 1.2, trayZ + 0.3, lid);
+    add('invisTopR', slotX1, outerHalfW, g.topY, ceilY + 0.3, g.backWallZ - 1.2, trayZ + 0.3, lid);
+    add('invisTopFront', slotX0, slotX1, g.topY, ceilY + 0.3, glassZ1, trayZ + 0.3, lid);
+    add('invisTop', slotX0, slotX1, ceilY, ceilY + 0.3, g.backWallZ - 1.2, glassZ1, lid);
+  } else {
+    add('invisTop', -outerHalfW, outerHalfW, g.topY, g.topY + 0.3, g.backWallZ - 1.2, trayZ + 0.3, lid);
+  }
 
   // ---- 弹珠板前玻璃 ----
-  add('glass', -W, W, g.glassBottomY, g.topY, glassZ0, glassZ1, { mat: 'glass', friction: 0.05 });
+  if (hasBoard) add('glass', -W, W, g.glassBottomY, g.topY, glassZ0, glassZ1, { mat: 'glass', friction: 0.05 });
 
   // ---- 板底导出斜面 ----
-  {
+  if (hasBoard) {
     const k = g.kicker;
     const a = Math.atan2(k.dy, k.dz);
     const len = Math.hypot(k.dy, k.dz);
@@ -223,7 +230,7 @@ export function buildLayout(cfg) {
 
   // ---- 钉子 ----
   const pegs = [];
-  for (const row of g.pegRows) {
+  for (const row of hasBoard ? g.pegRows : []) {
     for (const x of row.xs) pegs.push({ x, y: row.y, z: channelZ, r: g.pegR });
   }
 
@@ -231,6 +238,7 @@ export function buildLayout(cfg) {
     boxes,
     hulls,
     pegs,
+    hasBoard, // 有没有钉板（没有的话 pegs 是空的，也没有玻璃 / 篮筐 / 雨刷）
     channelZ,
     ceilY, // 出币口暗槽的顶（钉板里硬币能到的最高处）
     glassZ0,
@@ -272,11 +280,13 @@ export function buildLayout(cfg) {
     },
     outerHalfW, // 机器最宽处的半宽（前角实心块的外侧面）
     // 篮筐的水平滑轨（纯视觉件，没有碰撞体）
-    basketRail: {
-      y: g.basket.y,
-      z: channelZ,
-      halfLen: g.basket.amp + g.basket.halfOpen + g.basket.rimR,
-    },
+    basketRail: hasBoard
+      ? {
+          y: g.basket.y,
+          z: channelZ,
+          halfLen: g.basket.amp + g.basket.halfOpen + g.basket.rimR,
+        }
+      : null,
     pusher: {
       h: [W + 0.3, 0.75, 3.5],
       y: g.shelfTopY - 0.75,

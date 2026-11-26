@@ -52,6 +52,10 @@ const count = (v) => Math.max(0, Math.round(num(v)));
 export class Ui {
   constructor() {
     this.holding = false;
+    // 玩家的指针 / 方向键状态，给需要「操控」的关卡机关用（main.js 每帧转给 sim.ext.setInput）：
+    //   x / y   指针在画面上的位置，-1 ~ 1（左 → 右，下 → 上）；active = 指针在画面内动过
+    //   left / right  ← → 或 A D 键是否按着
+    this.input = { x: 0, y: 0, active: false, left: false, right: false };
     this.layout = 'col';
     this._resize = [];
     this._view = null;
@@ -110,6 +114,24 @@ export class Ui {
     // 点 / 轻触一下画面投一枚；拖动是旋转视角、双指是缩放，都不算
     const canvas = $('scene');
     let down = null;
+
+    // 指针位置和方向键（见 this.input）
+    const input = this.input;
+    canvas.addEventListener('pointermove', (e) => {
+      const r = canvas.getBoundingClientRect();
+      input.x = ((e.clientX - r.left) / Math.max(1, r.width)) * 2 - 1;
+      input.y = 1 - ((e.clientY - r.top) / Math.max(1, r.height)) * 2;
+      input.active = true;
+    });
+    const arrow = (e, on) => {
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') input.left = on;
+      else if (e.code === 'ArrowRight' || e.code === 'KeyD') input.right = on;
+    };
+    window.addEventListener('keydown', (e) => arrow(e, true));
+    window.addEventListener('keyup', (e) => arrow(e, false));
+    window.addEventListener('blur', () => {
+      input.left = input.right = false;
+    });
     canvas.addEventListener('pointerdown', (e) => {
       onUnlock();
       if (e.pointerType === 'touch') this._setTouch(true);
