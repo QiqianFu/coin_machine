@@ -166,6 +166,22 @@ export function buildWheelLayout(cfg) {
     diamonds.push({ angle: a, r, cx, cz, points: pts, h: H, len: ap.diamondLen, w: ap.diamondW });
   }
 
+  // 隔片：侧面看是个梯形，内段（内壁 → 谷底）顶面平的，外段顶面一路斜下来，到转子外沿正好和格子底齐平。
+  // 不能做成一直到外沿都一样高的板子：那样它的外端面会高出斜坡脚，像水车叶片一样把停在坡脚的球一直带着转，
+  // 还会把球夹在叶片和坡脚之间挤飞（实测 5 球齐发时出现过 120 的速度）
+  const fretPoints = [];
+  {
+    const h = ro.fretT / 2;
+    const prof = [
+      [ro.inR, -0.2],
+      [ro.inR, ro.fretTopY],
+      [ro.valleyR, ro.fretTopY],
+      [ro.outR - 0.01, floor(ro.outR - 0.01) + 0.005],
+      [ro.outR - 0.01, -0.2],
+    ];
+    for (const [r, y] of prof) fretPoints.push(r, y, -h, r, y, h);
+  }
+
   return {
     N,
     pitch,
@@ -179,7 +195,7 @@ export function buildWheelLayout(cfg) {
       turretBaseY: ro.turretBaseY,
       fretTopY: ro.fretTopY,
       fretT: ro.fretT,
-      fretOutR: ro.fretOutR,
+      fretPoints, // 一片隔片的凸包顶点（放在方位角 0 处，切向是 z），第 k 片绕 y 转 −(k + 0.5)·pitch
       profile: rotorProfile,
       mesh: lathe(rotorProfile, 148, rotorSides),
     },
@@ -254,20 +270,13 @@ export class CasinoWheel {
       this.rotor,
     );
     const ro = L.rotor;
-    // 隔片只伸到 fretOutR（比转子外沿短一截）：外沿那一圈是光滑的斜面。
-    // 隔片要是一直伸到外沿，它的端面会高出斜坡脚，像水车的叶片一样把停在坡脚的球一直带着转，
-    // 还会把球夹在叶片和坡脚之间挤飞（实测 5 球齐发时出现过 120 的速度）
-    const len = ro.fretOutR - ro.inR;
-    const fretBottom = -0.2;
+    const fp = new Float32Array(ro.fretPoints);
     for (let k = 0; k < L.N; k++) {
-      // 隔片在两个格子中间：第 k 格的中心在 k·pitch，隔片在 (k + 0.5)·pitch
+      // 隔片在两个格子中间：第 k 格的中心在 k·pitch，隔片在 (k + 0.5)·pitch。
+      // 凸包是放在方位角 0 处建的；绕 y 转 θ 会把方位角减去 θ，所以转 −a
       const a = (k + 0.5) * L.pitch;
-      const rc = (ro.inR + ro.fretOutR) / 2;
-      const hy = (ro.fretTopY - fretBottom) / 2;
       this.world.createCollider(
-        R.ColliderDesc.cuboid(len / 2, hy, ro.fretT / 2)
-          .setTranslation(rc * Math.cos(a), fretBottom + hy, rc * Math.sin(a))
-          // 局部 +x 转到径向 (cos a, sin a)：绕 y 转 -a
+        R.ColliderDesc.convexHull(fp)
           .setRotation(quatY(-a))
           .setFriction(c.fretFriction)
           .setRestitution(c.fretRestitution),

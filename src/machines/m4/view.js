@@ -403,15 +403,15 @@ export class M4View {
     const knob = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 12), this.spinnerMat);
     knob.position.y = ro.turretH + 0.12;
     rotor.add(knob);
-    // 隔片（和物理一样的位置）
-    const len = ro.fretOutR - ro.inR;
-    const fretH = ro.fretTopY + 0.2;
-    const frets = new THREE.InstancedMesh(new THREE.BoxGeometry(len, fretH, ro.fretT), M.chrome, W.N);
+    // 隔片（和物理一样的凸包、一样的位置）
+    const fp = ro.fretPoints;
+    const fv = [];
+    for (let i = 0; i < fp.length; i += 3) fv.push(new THREE.Vector3(fp[i], fp[i + 1], fp[i + 2]));
+    const frets = new THREE.InstancedMesh(new ConvexGeometry(fv), M.chrome, W.N);
+    const Y = new THREE.Vector3(0, 1, 0);
     for (let k = 0; k < W.N; k++) {
-      const a = (k + 0.5) * W.pitch;
-      const rc = (ro.inR + ro.fretOutR) / 2;
-      this._q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -a);
-      this._m4.compose(new THREE.Vector3(rc * Math.cos(a), -0.2 + fretH / 2, rc * Math.sin(a)), this._q, this._s);
+      this._q.setFromAxisAngle(Y, -(k + 0.5) * W.pitch);
+      this._m4.compose(new THREE.Vector3(), this._q, this._s);
       frets.setMatrixAt(k, this._m4);
     }
     rotor.add(frets);

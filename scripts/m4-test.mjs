@@ -86,6 +86,15 @@ function testBurst(rounds) {
       w.step(DT);
       t += DT;
       for (const b of balls) if (b.state === 'roll') maxR = Math.max(maxR, Math.hypot(b.x, b.z));
+      if (process.env.DEBUG && t > 14 && Math.round(t / DT) % 60 === 0) {
+        for (const b of balls) {
+          if (b.state !== 'roll') continue;
+          const v = b.body.linvel();
+          const rvx = v.x - w.omega * b.z;
+          const rvz = v.z + w.omega * b.x;
+          console.log(`    第 ${r} 批 ${t.toFixed(1)}s 球 ${b.id}：r ${Math.hypot(b.x, b.z).toFixed(2)} y ${b.y.toFixed(3)} 速度 ${Math.hypot(v.x, v.z).toFixed(2)} 相对转子 ${Math.hypot(rvx, rvz, v.y).toFixed(2)} 格 ${w.pocketAt(b.x, b.z)}`);
+        }
+      }
     }
     times.push(t);
     for (const b of balls) counts[b.index]++;

@@ -104,7 +104,6 @@ export default {
       turretH: 1.3,
       fretTopY: 0.3,
       fretT: 0.05,
-      fretOutR: 3.74, // 隔片的外端（比外沿 outR 短，外沿一圈是光滑斜面，见 wheel.js）
       settleSlack: 0.06, // 判定落格：球心低于 球半径 + 这个值
       omega: 0.9, // 平时的转速（弧度/秒）；和球反着转
       superOmega: 1.6, // 超级阶段的转速
