@@ -568,7 +568,7 @@ export class Ui {
     const pts = view.framePoints;
     if (Array.isArray(pts) && typeof view.project === 'function') {
       for (const p of pts) {
-        const q = view.project(-Math.abs(p.x), p.y, p.z);
+        const q = view.project(p.x, p.y, p.z);
         if (Number.isFinite(q.x)) left = Math.min(left, q.x);
         if (Number.isFinite(q.y)) top = Math.min(top, q.y);
       }

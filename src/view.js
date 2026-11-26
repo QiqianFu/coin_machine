@@ -59,8 +59,11 @@ export class View {
     this.controls.enablePan = false;
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.08;
-    this.controls.minAzimuthAngle = -0.7;
-    this.controls.maxAzimuthAngle = 0.7;
+    // cfg.camera.yaw：默认从哪个方位看机器（绕竖直轴，0 = 正前方，π/2 = 从机器右侧看过去）。
+    // 侧着摆的机器（第四关：推板在画面里左右推、出币口朝左）用它
+    this.yaw = (cfg.camera && cfg.camera.yaw) || 0;
+    this.controls.minAzimuthAngle = this.yaw - 0.7;
+    this.controls.maxAzimuthAngle = this.yaw + 0.7;
     this.controls.minPolarAngle = 0.55;
     this.controls.maxPolarAngle = 1.45;
     this.controls.target.set(0, 6.4, 0.5);
@@ -218,10 +221,17 @@ export class View {
 
     // ---- 与物理共用的盒子 ----
     this.guardMeshes = [];
+    // cfg.look（可选，异形机身用）：
+    //   acrylic: [盒子 id, ...]  这些墙画成透明亚克力（比如侧着看的机器，挡在镜头前的那面侧墙）
+    //   hide: [盒子 id, ...]     这些盒子不画（碰撞体还在）
+    //   marquee: false           不要顶上的招牌和跑马灯（关卡自己另做）
+    const look = this.cfg.look || {};
+    const asAcrylic = new Set(look.acrylic || []);
+    const hidden = new Set(look.hide || []);
     for (const b of L.boxes) {
-      if (!b.visible) continue;
+      if (!b.visible || hidden.has(b.id)) continue;
       // 前角实心块和腰上的限高挡板都画成透明亚克力，这样看得见后面的漏币口
-      const cheek = b.id.startsWith('cheek') || b.mat === 'fence';
+      const cheek = b.id.startsWith('cheek') || b.mat === 'fence' || asAcrylic.has(b.id);
       const mat = cheek ? M.acrylic : b.mat === 'board' ? M.shell : M[b.mat] || M.wall;
       const geo = new THREE.BoxGeometry(b.h[0] * 2, b.h[1] * 2, b.h[2] * 2);
       const m = new THREE.Mesh(geo, mat);
@@ -355,6 +365,28 @@ export class View {
     addBox(-W, W, g.topY - 0.06, g.topY, L.glassZ1 + 0.02, L.glassZ1 + 0.26, M.payout, false); // 罩子下沿的灯条
     const mqH = 2.3;
     const mqZ = g.backWallZ - 0.4;
+    this.bulbMats = [0, 1].map(() => new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }));
+    this.marqueeTop = capY1;
+    if (look.marquee !== false) this._buildMarquee(addBox, BACK, capY1, mqH, mqZ);
+
+    // 取景用的包围点：招牌顶、前角、出币槽前沿（稍微往下留一点前挡板）
+    this.framePoints = [];
+    for (const s of [-1, 1]) {
+      this.framePoints.push(
+        new THREE.Vector3(s * BACK, this.marqueeTop + 0.15, mqZ),
+        new THREE.Vector3(s * BACK, this.marqueeTop + 0.15, g.backWallZ - 1.5),
+        new THREE.Vector3(s * OUT, g.sideH, FRONT),
+        new THREE.Vector3(s * OUT, g.sideH, bed.frontZ),
+        new THREE.Vector3(s * OUT, -2.5, FRONT),
+      );
+    }
+  }
+
+  // 顶上的招牌 + 四周的跑马灯
+  _buildMarquee(addBox, BACK, capY1, mqH, mqZ) {
+    const scene = this.scene;
+    const g = this.cfg.geo;
+    const M = this.mats;
     {
       const sign = new THREE.MeshStandardMaterial({
         map: marqueeTexture('COIN PUSHER', `LEVEL ${this.cfg.id} · ${this.cfg.name}`),
@@ -378,7 +410,6 @@ export class View {
       }
       for (const y of [capY1 + 0.82, capY1 + 1.48]) pts.push([-BACK + 0.22, y, z], [BACK - 0.22, y, z]);
       const geo = new THREE.SphereGeometry(0.085, 10, 8);
-      this.bulbMats = [0, 1].map(() => new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }));
       const groups = [[], []];
       pts.forEach((p, i) => groups[(Math.floor(i / 2) + (i % 2)) % 2].push(p));
       const m4 = new THREE.Matrix4();
@@ -387,18 +418,6 @@ export class View {
         list.forEach((p, i) => inst.setMatrixAt(i, m4.makeTranslation(p[0], p[1], p[2])));
         scene.add(inst);
       });
-    }
-
-    // 取景用的包围点：招牌顶、前角、出币槽前沿（稍微往下留一点前挡板）
-    this.framePoints = [];
-    for (const s of [-1, 1]) {
-      this.framePoints.push(
-        new THREE.Vector3(s * BACK, this.marqueeTop + 0.15, mqZ),
-        new THREE.Vector3(s * BACK, this.marqueeTop + 0.15, g.backWallZ - 1.5),
-        new THREE.Vector3(s * OUT, g.sideH, FRONT),
-        new THREE.Vector3(s * OUT, g.sideH, bed.frontZ),
-        new THREE.Vector3(s * OUT, -2.5, FRONT),
-      );
     }
   }
 
@@ -905,9 +924,12 @@ export class View {
     const cam = this.camera;
     const tan = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
     const pitch = THREE.MathUtils.degToRad(29);
-    const dir = new THREE.Vector3(0, Math.sin(pitch), Math.cos(pitch));
-    const up = new THREE.Vector3(0, Math.cos(pitch), -Math.sin(pitch));
-    const right = new THREE.Vector3(1, 0, 0);
+    // 相机在目标点的 yaw 方位、仰角 pitch 处。dir 指向相机，up / right 是画面的上 / 右
+    const sy = Math.sin(this.yaw);
+    const cy = Math.cos(this.yaw);
+    const dir = new THREE.Vector3(Math.cos(pitch) * sy, Math.sin(pitch), Math.cos(pitch) * cy);
+    const up = new THREE.Vector3(-Math.sin(pitch) * sy, Math.cos(pitch), -Math.sin(pitch) * cy);
+    const right = new THREE.Vector3(cy, 0, -sy);
     const target = this.controls.target.set(0, 6.4, 0.5);
     const v = new THREE.Vector3();
     let dist = 45;
@@ -940,10 +962,17 @@ export class View {
     this.controls.update();
     cam.updateMatrixWorld();
 
-    const p = this.framePoints[0];
-    const a = this.project(-Math.abs(p.x), p.y, p.z);
-    const b = this.project(Math.abs(p.x), p.y, p.z);
-    return { left: a.x, right: b.x, top: a.y };
+    // 机器在画面上的范围（所有参考点的包围框）
+    let left = Infinity;
+    let rightPx = -Infinity;
+    let topPx = Infinity;
+    for (const p of this.framePoints) {
+      const q = this.project(p.x, p.y, p.z);
+      left = Math.min(left, q.x);
+      rightPx = Math.max(rightPx, q.x);
+      topPx = Math.min(topPx, q.y);
+    }
+    return { left, right: rightPx, top: topPx };
   }
 
   // 画质：dpr 是渲染分辨率倍数的上限，shadows 是实时阴影开关（见 perf.js）
