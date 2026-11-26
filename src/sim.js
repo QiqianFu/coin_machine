@@ -1,5 +1,6 @@
 // 推币机物理模拟。不依赖渲染，可以在 Node 里无头运行（见 scripts/sim-test.mjs）。
 import { buildLayout } from './layout.js';
+import { Roulette } from './roulette.js';
 
 const TAU = Math.PI * 2;
 const QX90 = { x: Math.SQRT1_2, y: 0, z: 0, w: Math.SQRT1_2 }; // 圆柱轴从 y 转到 z
@@ -104,6 +105,9 @@ export class Sim {
     this._buildMovers();
     this._updateMovers(0);
     this._prevPusherZ = this.pusherZ;
+
+    // 第二关起：机器旁边的转盘塔。它有自己独立的物理世界（见 roulette.js），这里只负责带着它一起步进
+    this.roulette = cfg.roulette ? new Roulette(RAPIER, cfg.roulette, rng) : null;
   }
 
   // ---------- 搭建 ----------
@@ -559,6 +563,7 @@ export class Sim {
     if (restOn) this._restWake();
     else if (this.restCount > 0) this.wakeAll(); // 运行中途把锁存关掉：先把已经锁定的全放开
     this.world.step();
+    if (this.roulette) this.roulette.step(dt);
 
     const bk = g.basket;
     const gravDv = this.gravity * dt * 1.6;
