@@ -1,0 +1,1145 @@
+// 程序生成的贴图（不依赖任何外部图片资源）。
+// 图案全部是原创的抽象元素：星星、箭头、折线、硬币、小球。
+import * as THREE from 'three';
+
+const FONT_CJK = '"PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Helvetica Neue", sans-serif';
+const FONT_EN = '"Arial Black", "Helvetica Neue", Impact, sans-serif';
+
+const CYAN = '#35e6ff';
+const MAGENTA = '#ff3fb4';
+const GOLDC = '#ffd24a';
+
+function canvas(w, h) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  return [c, c.getContext('2d')];
+}
+
+function tex(c, { repeat, srgb = true } = {}) {
+  const t = new THREE.CanvasTexture(c);
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  if (repeat) {
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(repeat[0], repeat[1]);
+  }
+  t.anisotropy = 8;
+  return t;
+}
+
+// 固定种子的随机数：贴图每次生成都一样
+function seeded(seed) {
+  let s = seed;
+  return () => (s = (s * 16807) % 2147483647) / 2147483647;
+}
+
+function star(ctx, cx, cy, r, inner = 0.45, points = 5) {
+  ctx.beginPath();
+  for (let i = 0; i < points * 2; i++) {
+    const a = (i * Math.PI) / points - Math.PI / 2;
+    const rr = i % 2 ? r * inner : r;
+    ctx.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
+  }
+  ctx.closePath();
+}
+
+// 霓虹灯管：一层带辉光的彩色粗线 + 一层发白的细芯
+function neon(ctx, color, width, path, glow = 3) {
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = color;
+  ctx.shadowColor = color;
+  ctx.shadowBlur = width * glow;
+  ctx.lineWidth = width;
+  ctx.beginPath();
+  path(ctx);
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+  ctx.lineWidth = Math.max(1, width * 0.3);
+  ctx.beginPath();
+  path(ctx);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function polyline(pts) {
+  return (ctx) => {
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+  };
+}
+
+// 拉丝金属底：一堆很淡的平行细线
+function brushed(ctx, w, h, base, { lines = 500, vertical = false, seed = 11, strength = 0.05 } = {}) {
+  const rnd = seeded(seed);
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, w, h);
+  for (let i = 0; i < lines; i++) {
+    const v = rnd() > 0.5 ? 255 : 0;
+    ctx.fillStyle = `rgba(${v},${v},${v},${rnd() * strength})`;
+    if (vertical) ctx.fillRect(rnd() * w, 0, 1 + rnd(), h);
+    else ctx.fillRect(0, rnd() * h, w, 1 + rnd());
+  }
+}
+
+// ---------- 硬币 ----------
+
+// 硬币正反面：颜色贴图（灰度，靠材质颜色上色）+ 凹凸贴图。kind: 'star' 金币 | 'gem' 红宝石币
+export function coinFaceTextures(kind = 'star') {
+  const S = 256;
+  const [c, x] = canvas(S, S);
+  const [b, y] = canvas(S, S);
+  const m = S / 2;
+
+  x.fillStyle = '#d8d8d8';
+  x.fillRect(0, 0, S, S);
+  y.fillStyle = '#606060';
+  y.fillRect(0, 0, S, S);
+
+  // 外圈凸边
+  x.lineWidth = 16;
+  x.strokeStyle = '#ffffff';
+  x.beginPath();
+  x.arc(m, m, m - 8, 0, Math.PI * 2);
+  x.stroke();
+  y.lineWidth = 18;
+  y.strokeStyle = '#ffffff';
+  y.beginPath();
+  y.arc(m, m, m - 9, 0, Math.PI * 2);
+  y.stroke();
+
+  // 内圈点珠
+  for (let i = 0; i < 28; i++) {
+    const a = (i / 28) * Math.PI * 2;
+    const px = m + Math.cos(a) * (m - 30);
+    const py = m + Math.sin(a) * (m - 30);
+    x.fillStyle = '#f4f4f4';
+    x.beginPath();
+    x.arc(px, py, 4, 0, Math.PI * 2);
+    x.fill();
+    y.fillStyle = '#d0d0d0';
+    y.beginPath();
+    y.arc(px, py, 4.5, 0, Math.PI * 2);
+    y.fill();
+  }
+
+  if (kind === 'gem') {
+    // 中央的切面宝石
+    const gem = (ctx) => {
+      ctx.beginPath();
+      ctx.moveTo(m - 38, m - 46);
+      ctx.lineTo(m + 38, m - 46);
+      ctx.lineTo(m + 70, m - 10);
+      ctx.lineTo(m, m + 66);
+      ctx.lineTo(m - 70, m - 10);
+      ctx.closePath();
+    };
+    x.fillStyle = '#ffffff';
+    gem(x);
+    x.fill();
+    x.strokeStyle = '#a0a0a0';
+    x.lineWidth = 3;
+    x.stroke();
+    x.beginPath();
+    x.moveTo(m - 70, m - 10);
+    x.lineTo(m + 70, m - 10);
+    x.moveTo(m - 38, m - 46);
+    x.lineTo(m - 22, m - 10);
+    x.lineTo(m, m + 66);
+    x.lineTo(m + 22, m - 10);
+    x.lineTo(m + 38, m - 46);
+    x.stroke();
+    y.fillStyle = '#f0f0f0';
+    gem(y);
+    y.fill();
+  } else {
+    // 中央星形
+    x.fillStyle = '#ffffff';
+    star(x, m, m + 4, 62);
+    x.fill();
+    x.strokeStyle = '#b8b8b8';
+    x.lineWidth = 3;
+    x.stroke();
+    y.fillStyle = '#f0f0f0';
+    star(y, m, m + 4, 62);
+    y.fill();
+  }
+
+  return { map: tex(c), bump: tex(b, { srgb: false }) };
+}
+
+// 硬币侧面的滚花
+export function coinEdgeBump() {
+  const [c, x] = canvas(64, 8);
+  for (let i = 0; i < 64; i += 4) {
+    x.fillStyle = i % 8 ? '#404040' : '#d0d0d0';
+    x.fillRect(i, 0, 4, 8);
+  }
+  return tex(c, { repeat: [10, 1], srgb: false });
+}
+
+// ---------- 金属件 ----------
+
+// 第二层台面：拉丝不锈钢
+export function steelTexture() {
+  const S = 256;
+  const [c, x] = canvas(S, S);
+  brushed(x, S, S, '#b9c0ca', { lines: 600, strength: 0.06 });
+  return tex(c, { repeat: [1, 1] });
+}
+
+// 推板顶面：拉丝不锈钢 + 蚀刻的前进箭头
+export function shelfTexture() {
+  const S = 256;
+  const [c, x] = canvas(S, S);
+  brushed(x, S, S, '#b4bbc6', { lines: 600, vertical: true, strength: 0.06 });
+  x.strokeStyle = 'rgba(40, 48, 66, 0.35)';
+  x.lineWidth = 10;
+  x.lineJoin = 'miter';
+  for (const oy of [40, 168]) {
+    x.beginPath();
+    x.moveTo(64, oy);
+    x.lineTo(128, oy + 44);
+    x.lineTo(192, oy);
+    x.stroke();
+  }
+  return tex(c, { repeat: [4, 3.5] });
+}
+
+// 推板前脸：横向拉丝 + 底部一条细警示纹
+export function pusherFrontTexture() {
+  const W = 512;
+  const H = 64;
+  const [c, x] = canvas(W, H);
+  brushed(x, W, H, '#c2c8d2', { lines: 160, strength: 0.08, seed: 5 });
+  x.fillStyle = 'rgba(255,255,255,0.18)';
+  x.fillRect(0, 0, W, 4);
+  // 警示纹
+  x.save();
+  x.beginPath();
+  x.rect(0, H - 12, W, 12);
+  x.clip();
+  x.fillStyle = '#f2c230';
+  x.fillRect(0, H - 12, W, 12);
+  x.fillStyle = '#1c1c22';
+  for (let i = -H; i < W + H; i += 32) {
+    x.beginPath();
+    x.moveTo(i, H);
+    x.lineTo(i + 16, H);
+    x.lineTo(i + 28, H - 12);
+    x.lineTo(i + 12, H - 12);
+    x.closePath();
+    x.fill();
+  }
+  x.restore();
+  return tex(c, { repeat: [2, 1] });
+}
+
+// ---------- 钉板后面的屏幕 ----------
+
+// 屏幕背景。geom: { w, h } 屏幕的世界尺寸，{ cx, cy } 转盘中心在贴图里的相对位置（0~1，y 向下），
+// r 转盘半径占屏幕宽度的比例。mode: 'normal' 霓虹紫蓝 | 'super' 红金
+export function screenTexture(mode, geom) {
+  const W = 512;
+  const H = Math.round((W * geom.h) / geom.w);
+  const [c, x] = canvas(W, H);
+  const cx = geom.cx * W;
+  const cy = geom.cy * H;
+  const R = geom.r * W;
+  const rnd = seeded(mode === 'super' ? 23 : 7);
+  const sup = mode === 'super';
+
+  const g = x.createLinearGradient(0, 0, 0, H);
+  if (sup) {
+    g.addColorStop(0, '#4a0a1c');
+    g.addColorStop(0.5, '#2c0612');
+    g.addColorStop(1, '#3a1204');
+  } else {
+    g.addColorStop(0, '#22124f');
+    g.addColorStop(0.5, '#141a52');
+    g.addColorStop(1, '#0a1238');
+  }
+  x.fillStyle = g;
+  x.fillRect(0, 0, W, H);
+
+  // 从转盘中心放射出去的光带
+  x.save();
+  x.translate(cx, cy);
+  const rays = sup ? 24 : 16;
+  for (let i = 0; i < rays; i++) {
+    if (i % 2) continue;
+    const a0 = (i / rays) * Math.PI * 2;
+    const a1 = ((i + 1) / rays) * Math.PI * 2;
+    x.fillStyle = sup ? 'rgba(255, 190, 60, 0.10)' : 'rgba(120, 140, 255, 0.05)';
+    x.beginPath();
+    x.moveTo(0, 0);
+    x.lineTo(Math.cos(a0) * 1200, Math.sin(a0) * 1200);
+    x.lineTo(Math.cos(a1) * 1200, Math.sin(a1) * 1200);
+    x.closePath();
+    x.fill();
+  }
+  x.restore();
+
+  // 霓虹折线：贴着四边走，中间留给转盘
+  const A = sup ? GOLDC : MAGENTA;
+  const B = sup ? '#ff6a3c' : CYAN;
+  const m = 26;
+  neon(x, A, 5, polyline([[m, H * 0.36], [m, m + 40], [m + 40, m], [W * 0.3, m]]));
+  neon(x, B, 5, polyline([[W - m, H * 0.36], [W - m, m + 40], [W - m - 40, m], [W * 0.7, m]]));
+  neon(x, B, 5, polyline([[m, H * 0.66], [m, H - m - 40], [m + 40, H - m], [W * 0.36, H - m]]));
+  neon(x, A, 5, polyline([[W - m, H * 0.66], [W - m, H - m - 40], [W - m - 40, H - m], [W * 0.64, H - m]]));
+  // 两侧的折线闪电
+  neon(x, B, 4, polyline([[m + 30, H * 0.4], [m + 62, H * 0.45], [m + 30, H * 0.5], [m + 62, H * 0.55], [m + 30, H * 0.6]]));
+  neon(x, A, 4, polyline([[W - m - 30, H * 0.4], [W - m - 62, H * 0.45], [W - m - 30, H * 0.5], [W - m - 62, H * 0.55], [W - m - 30, H * 0.6]]));
+  // 底部指向出口的大箭头
+  for (let i = 0; i < 3; i++) {
+    const y0 = cy + R + 46 + i * 34;
+    if (y0 + 30 > H - m - 10) break;
+    neon(x, i % 2 ? A : B, 4, polyline([[cx - 70 + i * 12, y0], [cx, y0 + 26], [cx + 70 - i * 12, y0]]));
+  }
+
+  // 顶部标题（两个雨刮器之间）
+  x.save();
+  x.textAlign = 'center';
+  x.textBaseline = 'middle';
+  x.font = `900 34px ${FONT_EN}`;
+  x.shadowColor = sup ? '#ff7a1a' : MAGENTA;
+  x.shadowBlur = 16;
+  x.fillStyle = sup ? '#ffe9a0' : '#ffe0f4';
+  x.fillText(sup ? 'SUPER' : 'LUCKY', cx, m + 44);
+  x.shadowColor = sup ? GOLDC : CYAN;
+  x.fillStyle = sup ? '#fff3c4' : '#d8fbff';
+  x.fillText('SPIN', cx, m + 82);
+  x.restore();
+
+  // 星星
+  for (let i = 0; i < (sup ? 60 : 36); i++) {
+    const px = rnd() * W;
+    const py = rnd() * H;
+    if (Math.hypot(px - cx, py - cy) < R + 12) continue;
+    const r = 2 + rnd() * (sup ? 7 : 5);
+    x.fillStyle = sup
+      ? `rgba(255, ${200 + rnd() * 55}, ${90 + rnd() * 80}, ${0.35 + rnd() * 0.5})`
+      : `rgba(${180 + rnd() * 75}, ${200 + rnd() * 55}, 255, ${0.25 + rnd() * 0.45})`;
+    star(x, px, py, r, 0.3, 4);
+    x.fill();
+  }
+
+  // 转盘背后的暗圈 + 一圈光环
+  const rg = x.createRadialGradient(cx, cy, R * 0.9, cx, cy, R * 1.25);
+  rg.addColorStop(0, 'rgba(0,0,0,0.55)');
+  rg.addColorStop(1, 'rgba(0,0,0,0)');
+  x.fillStyle = rg;
+  x.beginPath();
+  x.arc(cx, cy, R * 1.25, 0, Math.PI * 2);
+  x.fill();
+  neon(x, sup ? GOLDC : CYAN, 3, (ctx) => ctx.arc(cx, cy, R + 14, 0, Math.PI * 2), 4);
+
+  // 四周压暗
+  const vg = x.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, H * 0.75);
+  vg.addColorStop(0, 'rgba(0,0,0,0)');
+  vg.addColorStop(1, 'rgba(0,0,0,0.45)');
+  x.fillStyle = vg;
+  x.fillRect(0, 0, W, H);
+
+  return tex(c);
+}
+
+// 屏幕上往下流动的箭头纹（叠加层，靠改 offset 滚动）
+export function screenScrollTexture() {
+  const S = 128;
+  const [c, x] = canvas(S, S);
+  x.fillStyle = '#000';
+  x.fillRect(0, 0, S, S);
+  x.strokeStyle = '#fff';
+  x.lineWidth = 5;
+  x.lineJoin = 'miter';
+  x.beginPath();
+  x.moveTo(34, 44);
+  x.lineTo(64, 74);
+  x.lineTo(94, 44);
+  x.stroke();
+  x.fillStyle = '#fff';
+  x.fillRect(62, 108, 4, 4);
+  return tex(c, { repeat: [5, 7] });
+}
+
+// 柔和的圆形光晕（叠加用）
+export function glowTexture() {
+  const S = 128;
+  const [c, x] = canvas(S, S);
+  const g = x.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+  g.addColorStop(0, 'rgba(255,255,255,0)');
+  g.addColorStop(0.62, 'rgba(255,255,255,0)');
+  g.addColorStop(0.8, 'rgba(255,255,255,0.9)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g;
+  x.fillRect(0, 0, S, S);
+  return tex(c);
+}
+
+// 一头亮一头淡出的光束（瞄准提示）
+export function beamTexture() {
+  const [c, x] = canvas(8, 64);
+  const g = x.createLinearGradient(0, 0, 0, 64);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g;
+  x.fillRect(0, 0, 8, 64);
+  return tex(c);
+}
+
+// 篮筐的网兜：透明底上的菱形网格
+export function netTexture() {
+  const S = 128;
+  const [c, x] = canvas(S, S);
+  x.strokeStyle = 'rgba(255,255,255,0.95)';
+  x.lineWidth = 5;
+  const step = S / 4;
+  for (let i = -S; i <= S * 2; i += step) {
+    x.beginPath();
+    x.moveTo(i, 0);
+    x.lineTo(i + S * 0.6, S);
+    x.moveTo(i, 0);
+    x.lineTo(i - S * 0.6, S);
+    x.stroke();
+  }
+  x.lineWidth = 8;
+  x.beginPath();
+  x.moveTo(0, S - 4);
+  x.lineTo(S, S - 4);
+  x.stroke();
+  return tex(c);
+}
+
+// ---------- 转盘 ----------
+
+function coinIcon(ctx, x, y, r) {
+  const g = ctx.createRadialGradient(x - r * 0.3, y - r * 0.3, r * 0.1, x, y, r);
+  g.addColorStop(0, '#fff0a8');
+  g.addColorStop(1, '#e39a16');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.lineWidth = r * 0.14;
+  ctx.strokeStyle = '#7a4a00';
+  ctx.stroke();
+  ctx.fillStyle = '#fff6c8';
+  star(ctx, x, y + r * 0.04, r * 0.55);
+  ctx.fill();
+}
+
+// 红 / 蓝小球：亮面的实心球
+function ballIcon(ctx, x, y, r, color) {
+  const red = color === 'red';
+  const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.38, r * 0.08, x, y, r);
+  g.addColorStop(0, red ? '#ffd0d4' : '#d4ecff');
+  g.addColorStop(0.35, red ? '#ff3a4c' : '#3a94ff');
+  g.addColorStop(1, red ? '#8a0618' : '#0a2c9a');
+  ctx.save();
+  ctx.shadowColor = red ? '#ff4a5a' : '#4aa8ff';
+  ctx.shadowBlur = r * 0.5;
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  ctx.lineWidth = r * 0.1;
+  ctx.strokeStyle = red ? '#4a0010' : '#04144a';
+  ctx.stroke();
+  // 高光
+  ctx.fillStyle = 'rgba(255,255,255,0.85)';
+  ctx.beginPath();
+  ctx.ellipse(x - r * 0.36, y - r * 0.42, r * 0.24, r * 0.15, -0.6, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function starIcon(ctx, x, y, r) {
+  ctx.save();
+  ctx.shadowColor = '#fff';
+  ctx.shadowBlur = r * 0.5;
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, '#ffffff');
+  g.addColorStop(1, '#ffe27a');
+  ctx.fillStyle = g;
+  star(ctx, x, y, r, 0.48);
+  ctx.fill();
+  ctx.restore();
+  ctx.lineWidth = r * 0.1;
+  ctx.strokeStyle = '#8a4a00';
+  star(ctx, x, y, r, 0.48);
+  ctx.stroke();
+}
+
+function crownIcon(ctx, x, y, r) {
+  const g = ctx.createLinearGradient(x, y - r, x, y + r);
+  g.addColorStop(0, '#fff6c0');
+  g.addColorStop(1, '#f0a818');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.moveTo(x - r, y + r * 0.65);
+  ctx.lineTo(x - r, y - r * 0.35);
+  ctx.lineTo(x - r * 0.5, y + r * 0.1);
+  ctx.lineTo(x, y - r * 0.75);
+  ctx.lineTo(x + r * 0.5, y + r * 0.1);
+  ctx.lineTo(x + r, y - r * 0.35);
+  ctx.lineTo(x + r, y + r * 0.65);
+  ctx.closePath();
+  ctx.fill();
+  ctx.lineWidth = r * 0.12;
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#7a3a00';
+  ctx.stroke();
+  ctx.fillStyle = '#ff4a6a';
+  for (const dx of [-0.5, 0, 0.5]) {
+    ctx.beginPath();
+    ctx.arc(x + dx * r, y + r * 0.35, r * 0.13, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawIcon(ctx, kind, x, y, r) {
+  switch (kind) {
+    case 'coins':
+      coinIcon(ctx, x - r * 0.58, y + r * 0.3, r * 0.66);
+      coinIcon(ctx, x + r * 0.58, y + r * 0.3, r * 0.66);
+      coinIcon(ctx, x, y - r * 0.3, r * 0.72);
+      break;
+    case 'ballRed':
+      ballIcon(ctx, x, y, r * 1.05, 'red');
+      break;
+    case 'ballBlue':
+      ballIcon(ctx, x, y, r * 1.05, 'blue');
+      break;
+    case 'star':
+      starIcon(ctx, x, y, r * 1.1);
+      break;
+    case 'crown':
+      crownIcon(ctx, x, y, r);
+      break;
+    default:
+      coinIcon(ctx, x, y, r);
+  }
+}
+
+// 每格的底色：按奖励类型区分，普通格深浅交替。亮度压得比较低，免得盖过前面的钉子和硬币
+function segmentTone(seg, i, mode) {
+  const r = seg.reward || {};
+  if (seg.jackpot) return ['#ffe27a', '#e08a10'];
+  if (r.super) return ['#ffd84a', '#d07a08'];
+  if (r.ball === 'red') return ['#8c1232', '#520a1e'];
+  if (r.ball === 'blue') return ['#0c6c96', '#06405c'];
+  if (mode === 'super') return i % 2 ? ['#8a1c1c', '#5a0e10'] : ['#7a3a08', '#4e2204'];
+  return i % 2 ? ['#2b2585', '#1a1658'] : ['#16408a', '#0e2a5e'];
+}
+
+// 转盘盘面：只画一次，转动靠旋转网格。segments 的顺序 = 从正上方开始顺时针
+export function wheelTexture(segments, mode = 'normal') {
+  const S = 1024;
+  const [c, x] = canvas(S, S);
+  const R = S / 2;
+  const n = segments.length;
+  const seg = (Math.PI * 2) / n;
+  const Rw = R - 34; // 扇区外沿
+  const sup = mode === 'super';
+
+  x.translate(R, R);
+
+  // 外圈
+  x.fillStyle = sup ? '#2a0a06' : '#0c0a24';
+  x.beginPath();
+  x.arc(0, 0, R - 2, 0, Math.PI * 2);
+  x.fill();
+
+  segments.forEach((s, i) => {
+    x.save();
+    x.rotate(i * seg); // 这一格的中线转到正上方来画
+    const tone = segmentTone(s, i, mode);
+    const g = x.createRadialGradient(0, 0, R * 0.15, 0, 0, Rw);
+    g.addColorStop(0, tone[1]);
+    g.addColorStop(1, tone[0]);
+    x.fillStyle = g;
+    x.beginPath();
+    x.moveTo(0, 0);
+    x.arc(0, 0, Rw, -Math.PI / 2 - seg / 2, -Math.PI / 2 + seg / 2);
+    x.closePath();
+    x.fill();
+
+    const bright = s.jackpot || (s.reward && s.reward.super);
+    if (bright) {
+      // 特殊格：放射条纹
+      x.save();
+      x.clip();
+      x.fillStyle = 'rgba(255,255,255,0.22)';
+      for (let k = -3; k <= 3; k += 2) {
+        x.beginPath();
+        x.moveTo(0, 0);
+        x.lineTo(Math.sin((k * seg) / 8) * Rw * 1.1, -Math.cos((k * seg) / 8) * Rw * 1.1);
+        x.lineTo(Math.sin(((k + 1) * seg) / 8) * Rw * 1.1, -Math.cos(((k + 1) * seg) / 8) * Rw * 1.1);
+        x.closePath();
+        x.fill();
+      }
+      x.restore();
+    }
+
+    // 文字（靠外）+ 图标（靠里）
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    let size = 86;
+    x.font = `900 ${size}px ${FONT_CJK}`;
+    const maxW = Rw * 0.82 * seg * 0.86;
+    const tw = x.measureText(s.text).width;
+    if (tw > maxW) {
+      size = Math.floor((size * maxW) / tw);
+      x.font = `900 ${size}px ${FONT_CJK}`;
+    }
+    x.lineJoin = 'round';
+    x.lineWidth = 12;
+    x.strokeStyle = bright ? '#5a2a00' : 'rgba(0,0,0,0.6)';
+    x.strokeText(s.text, 0, -Rw * 0.76);
+    x.fillStyle = bright ? '#fffbe0' : '#ffffff';
+    x.fillText(s.text, 0, -Rw * 0.76);
+    drawIcon(x, s.icon, 0, -Rw * 0.47, 50);
+    x.restore();
+  });
+
+  // 格线 + 外沿的小钉（指针划过时「哒」一下的地方）
+  for (let i = 0; i < n; i++) {
+    x.save();
+    x.rotate(i * seg + seg / 2);
+    x.strokeStyle = sup ? 'rgba(255, 220, 130, 0.85)' : 'rgba(150, 235, 255, 0.8)';
+    x.lineWidth = 4;
+    x.beginPath();
+    x.moveTo(0, -R * 0.16);
+    x.lineTo(0, -Rw);
+    x.stroke();
+    x.fillStyle = sup ? '#fff0b0' : '#e8fbff';
+    x.beginPath();
+    x.arc(0, -(Rw + 15), 9, 0, Math.PI * 2);
+    x.fill();
+    x.restore();
+  }
+
+  // 外沿描边
+  x.lineWidth = 6;
+  x.strokeStyle = sup ? GOLDC : MAGENTA;
+  x.beginPath();
+  x.arc(0, 0, R - 6, 0, Math.PI * 2);
+  x.stroke();
+  x.lineWidth = 3;
+  x.strokeStyle = sup ? '#ff7a3c' : CYAN;
+  x.beginPath();
+  x.arc(0, 0, Rw, 0, Math.PI * 2);
+  x.stroke();
+
+  return tex(c);
+}
+
+// 转盘中心的轴盖（不跟着转）
+export function hubTexture() {
+  const S = 128;
+  const [c, x] = canvas(S, S);
+  const m = S / 2;
+  const g = x.createRadialGradient(m - 14, m - 14, 4, m, m, m);
+  g.addColorStop(0, '#3a3a5a');
+  g.addColorStop(1, '#0c0c1c');
+  x.fillStyle = g;
+  x.fillRect(0, 0, S, S);
+  x.lineWidth = 8;
+  x.strokeStyle = GOLDC;
+  x.beginPath();
+  x.arc(m, m, m - 8, 0, Math.PI * 2);
+  x.stroke();
+  x.fillStyle = GOLDC;
+  star(x, m, m + 2, 30);
+  x.fill();
+  return tex(c);
+}
+
+// 横幅的配色：[底色上, 底色下, 描边, 文字]
+const BANNER_STYLES = {
+  normal: ['rgba(26, 18, 80, 0.94)', 'rgba(10, 10, 44, 0.94)', CYAN, '#ffffff'],
+  super: ['rgba(110, 30, 0, 0.94)', 'rgba(60, 6, 10, 0.94)', GOLDC, '#ffe9a0'],
+  red: ['rgba(120, 8, 26, 0.94)', 'rgba(56, 4, 14, 0.94)', '#ff5a6a', '#ffe4e6'],
+  blue: ['rgba(8, 44, 120, 0.94)', 'rgba(4, 18, 62, 0.94)', '#5ac8ff', '#e2f6ff'],
+};
+
+// 屏幕上的结果横幅：每出一次结果重画一次（不是每帧）。style: normal | super | red | blue
+export function makeBanner() {
+  const W = 768;
+  const H = 176;
+  const [c, x] = canvas(W, H);
+  const texture = tex(c);
+  const draw = (text, style = 'normal') => {
+    const [top, bottom, stroke, fill] = BANNER_STYLES[style] || BANNER_STYLES.normal;
+    x.clearRect(0, 0, W, H);
+    const r = 40;
+    x.beginPath();
+    x.roundRect(10, 10, W - 20, H - 20, r);
+    const g = x.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, top);
+    g.addColorStop(1, bottom);
+    x.fillStyle = g;
+    x.fill();
+    x.lineWidth = 8;
+    x.strokeStyle = stroke;
+    x.stroke();
+
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    let size = 96;
+    x.font = `900 ${size}px ${FONT_CJK}`;
+    const tw = x.measureText(text).width;
+    if (tw > W - 90) {
+      size = Math.floor((size * (W - 90)) / tw);
+      x.font = `900 ${size}px ${FONT_CJK}`;
+    }
+    x.lineJoin = 'round';
+    x.lineWidth = 10;
+    x.strokeStyle = 'rgba(0,0,0,0.7)';
+    x.strokeText(text, W / 2, H / 2 + 4);
+    x.fillStyle = fill;
+    x.fillText(text, W / 2, H / 2 + 4);
+    texture.needsUpdate = true;
+  };
+  return { texture, draw, aspect: W / H };
+}
+
+// 「出币中」的底牌：左边一枚硬币 + 「出币」两个字，右边留给数字（数字用 digitAtlasTexture 的贴片拼，不重画）。
+// 和横幅同样的尺寸，摆在同一个位置。返回 { texture, aspect, digitsX }，digitsX 是数字区中心的相对位置（0~1）
+export function payoutPlateTexture() {
+  const W = 768;
+  const H = 176;
+  const [c, x] = canvas(W, H);
+  x.beginPath();
+  x.roundRect(10, 10, W - 20, H - 20, 40);
+  const g = x.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, 'rgba(70, 40, 0, 0.94)');
+  g.addColorStop(1, 'rgba(30, 14, 0, 0.94)');
+  x.fillStyle = g;
+  x.fill();
+  x.lineWidth = 8;
+  x.strokeStyle = GOLDC;
+  x.stroke();
+  coinIcon(x, 92, H / 2, 50);
+  x.textAlign = 'left';
+  x.textBaseline = 'middle';
+  x.font = `900 76px ${FONT_CJK}`;
+  x.lineJoin = 'round';
+  x.lineWidth = 10;
+  x.strokeStyle = 'rgba(0,0,0,0.7)';
+  x.strokeText('出币', 160, H / 2 + 4);
+  x.fillStyle = '#ffe9a0';
+  x.fillText('出币', 160, H / 2 + 4);
+  return { texture: tex(c), aspect: W / H, digitsX: 0.7 };
+}
+
+// 数字贴图集：0~9、+、× 各占一格，白字黑边（颜色靠材质的 color 上）。
+// 屏幕上会变的数字（剩余出币数、狂热累计）都用它的贴片拼，改数字只改贴片的 UV，不重画 canvas。
+export const DIGIT_GLYPHS = '0123456789+×';
+export function digitAtlasTexture() {
+  const CW = 96;
+  const CH = 128;
+  const n = DIGIT_GLYPHS.length;
+  const [c, x] = canvas(CW * n, CH);
+  x.textAlign = 'center';
+  x.textBaseline = 'middle';
+  x.font = `900 118px ${FONT_EN}`;
+  x.lineJoin = 'round';
+  for (let i = 0; i < n; i++) {
+    const ch = DIGIT_GLYPHS[i];
+    const cx = CW * i + CW / 2;
+    x.save();
+    x.beginPath();
+    x.rect(CW * i, 0, CW, CH);
+    x.clip();
+    x.lineWidth = 14;
+    x.strokeStyle = 'rgba(0,0,0,0.85)';
+    x.strokeText(ch, cx, CH / 2 + 6);
+    x.fillStyle = '#ffffff';
+    x.fillText(ch, cx, CH / 2 + 6);
+    x.restore();
+  }
+  return { texture: tex(c), count: n, aspect: CW / CH };
+}
+
+// 上下两头淡出的横向光带（叠加用）：狂热的「篮筐通道」、老虎机的中线
+export function bandTexture() {
+  const [c, x] = canvas(8, 64);
+  const g = x.createLinearGradient(0, 0, 0, 64);
+  g.addColorStop(0, 'rgba(255,255,255,0)');
+  g.addColorStop(0.5, 'rgba(255,255,255,1)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g;
+  x.fillRect(0, 0, 8, 64);
+  return tex(c);
+}
+
+// ---------- 特殊状态的屏幕 ----------
+//
+// geom 和 screenTexture 的一样，另外带 { x0, y1 }（屏幕左上角的世界坐标），用来把世界坐标换成贴图像素：
+// 文字都摆在两排钉子之间（rows 是每排钉子的 y），免得被钉子挡住。
+
+function screenCanvas(geom) {
+  const W = 512;
+  const H = Math.round((W * geom.h) / geom.w);
+  const [c, x] = canvas(W, H);
+  const k = W / geom.w; // 每个世界单位多少像素
+  return { c, x, W, H, k, px: (wx) => (wx - geom.x0) * k, py: (wy) => (geom.y1 - wy) * k };
+}
+
+// 带辉光的粗体字，中心在 (px, py)；太宽就缩小
+function glowText(x, text, px, py, size, fill, glow, font = FONT_CJK, maxW = Infinity) {
+  x.save();
+  x.textAlign = 'center';
+  x.textBaseline = 'middle';
+  x.font = `900 ${size}px ${font}`;
+  const tw = x.measureText(text).width;
+  if (tw > maxW) x.font = `900 ${Math.floor((size * maxW) / tw)}px ${font}`;
+  x.lineJoin = 'round';
+  x.lineWidth = Math.max(4, size * 0.16);
+  x.strokeStyle = 'rgba(0,0,0,0.75)';
+  x.strokeText(text, px, py);
+  x.shadowColor = glow;
+  x.shadowBlur = size * 0.4;
+  x.fillStyle = fill;
+  x.fillText(text, px, py);
+  x.restore();
+}
+
+function vignette(x, W, H) {
+  const vg = x.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, H * 0.75);
+  vg.addColorStop(0, 'rgba(0,0,0,0)');
+  vg.addColorStop(1, 'rgba(0,0,0,0.5)');
+  x.fillStyle = vg;
+  x.fillRect(0, 0, W, H);
+}
+
+// 红色狂热的背景：以篮筐滑轨为中心的靶心 + 横贯屏幕的「篮筐通道」。
+// lay: { titleY, laneY, laneH, infoY, info2Y }（世界坐标），red: 配置里的 red 一节
+export function feverScreenTexture(geom, lay, red) {
+  const { c, x, W, H, k, px, py } = screenCanvas(geom);
+  const cx = geom.cx * W;
+  const cy = geom.cy * H;
+  const rnd = seeded(41);
+
+  const g = x.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#4a0612');
+  g.addColorStop(0.5, '#2a040c');
+  g.addColorStop(1, '#3c0a06');
+  x.fillStyle = g;
+  x.fillRect(0, 0, W, H);
+
+  // 放射光带
+  x.save();
+  x.translate(cx, cy);
+  for (let i = 0; i < 20; i += 2) {
+    const a0 = (i / 20) * Math.PI * 2;
+    const a1 = ((i + 1) / 20) * Math.PI * 2;
+    x.fillStyle = 'rgba(255, 70, 60, 0.09)';
+    x.beginPath();
+    x.moveTo(0, 0);
+    x.lineTo(Math.cos(a0) * 1200, Math.sin(a0) * 1200);
+    x.lineTo(Math.cos(a1) * 1200, Math.sin(a1) * 1200);
+    x.closePath();
+    x.fill();
+  }
+  x.restore();
+
+  // 靶心的同心环
+  [3.1, 2.2, 1.3].forEach((r, i) => {
+    x.fillStyle = i % 2 ? 'rgba(255, 60, 60, 0.10)' : 'rgba(0, 0, 0, 0.28)';
+    x.beginPath();
+    x.arc(cx, cy, r * k, 0, Math.PI * 2);
+    x.fill();
+    neon(x, i % 2 ? '#ff9a3c' : '#ff3a4c', 4, (ctx) => ctx.arc(cx, cy, r * k, 0, Math.PI * 2), 3);
+  });
+
+  // 篮筐通道：一条横贯的亮带，上下两条警示边
+  const ly = py(lay.laneY);
+  const lh = lay.laneH * k;
+  const lg = x.createLinearGradient(0, ly - lh / 2, 0, ly + lh / 2);
+  lg.addColorStop(0, 'rgba(255, 60, 60, 0)');
+  lg.addColorStop(0.5, 'rgba(255, 80, 60, 0.30)');
+  lg.addColorStop(1, 'rgba(255, 60, 60, 0)');
+  x.fillStyle = lg;
+  x.fillRect(0, ly - lh / 2, W, lh);
+  for (const sy of [ly - lh / 2, ly + lh / 2]) {
+    x.save();
+    x.beginPath();
+    x.rect(0, sy - 5, W, 10);
+    x.clip();
+    x.fillStyle = '#ffb020';
+    x.fillRect(0, sy - 5, W, 10);
+    x.fillStyle = '#2a0408';
+    for (let i = -20; i < W + 20; i += 28) {
+      x.beginPath();
+      x.moveTo(i, sy + 5);
+      x.lineTo(i + 14, sy + 5);
+      x.lineTo(i + 24, sy - 5);
+      x.lineTo(i + 10, sy - 5);
+      x.closePath();
+      x.fill();
+    }
+    x.restore();
+  }
+
+  // 四角的霓虹折线
+  const m = 26;
+  neon(x, '#ff3a4c', 5, polyline([[m, H * 0.3], [m, m + 40], [m + 40, m], [W * 0.3, m]]));
+  neon(x, '#ff9a3c', 5, polyline([[W - m, H * 0.3], [W - m, m + 40], [W - m - 40, m], [W * 0.7, m]]));
+  neon(x, '#ff9a3c', 5, polyline([[m, H * 0.74], [m, H - m - 40], [m + 40, H - m], [W * 0.36, H - m]]));
+  neon(x, '#ff3a4c', 5, polyline([[W - m, H * 0.74], [W - m, H - m - 40], [W - m - 40, H - m], [W * 0.64, H - m]]));
+
+  // 火星
+  for (let i = 0; i < 46; i++) {
+    const sx = rnd() * W;
+    const sy = rnd() * H;
+    x.fillStyle = `rgba(255, ${120 + rnd() * 120}, ${60 + rnd() * 60}, ${0.3 + rnd() * 0.5})`;
+    star(x, sx, sy, 2 + rnd() * 6, 0.3, 4);
+    x.fill();
+  }
+
+  // 文字
+  x.save();
+  x.textAlign = 'center';
+  x.textBaseline = 'middle';
+  x.font = `900 40px ${FONT_EN}`;
+  x.shadowColor = '#ff5a1a';
+  x.shadowBlur = 16;
+  x.fillStyle = '#ffe0c0';
+  x.fillText('FEVER', cx, m + 62);
+  x.restore();
+  glowText(x, red.name, cx, py(lay.titleY), 46, '#fff0e8', '#ff3a4c', FONT_CJK, W * 0.8);
+  glowText(x, `进筐每枚 +${red.perBasket}`, cx, py(lay.infoY) + 4, 36, '#ffe9a0', '#ff7a1a', FONT_CJK, W * 0.8);
+  glowText(x, '免费连射 · 护栏升起', cx, py(lay.info2Y), 32, '#ffd0d0', '#ff3a4c', FONT_CJK, W * 0.8);
+
+  vignette(x, W, H);
+  return tex(c);
+}
+
+// 狂热屏幕上慢慢转的一圈虚线（叠加层，靠旋转网格）
+export function dashRingTexture() {
+  const S = 256;
+  const [c, x] = canvas(S, S);
+  x.translate(S / 2, S / 2);
+  x.strokeStyle = '#fff';
+  x.lineWidth = 7;
+  const n = 24;
+  for (let i = 0; i < n; i++) {
+    const a0 = (i / n) * Math.PI * 2;
+    x.beginPath();
+    x.arc(0, 0, S / 2 - 8, a0, a0 + (Math.PI * 2) / n / 2);
+    x.stroke();
+  }
+  return tex(c);
+}
+
+// 蓝色老虎机的背景。lay: { titleY, infoY, info2Y, win: { x0, x1, y0, y1 }（转轮窗口）, lineY（中线）}，blue: 配置里的 blue 一节
+export function slotScreenTexture(geom, lay, blue) {
+  const { c, x, W, H, px, py } = screenCanvas(geom);
+  const cx = geom.cx * W;
+  const rnd = seeded(57);
+
+  const g = x.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#06205a');
+  g.addColorStop(0.5, '#04123c');
+  g.addColorStop(1, '#042a4a');
+  x.fillStyle = g;
+  x.fillRect(0, 0, W, H);
+
+  // 斜向的光带
+  x.save();
+  x.rotate(-0.5);
+  for (let i = -6; i < 16; i += 2) {
+    x.fillStyle = 'rgba(80, 170, 255, 0.06)';
+    x.fillRect(-400, i * 70, 1600, 70);
+  }
+  x.restore();
+
+  // 转轮窗口的外框（窗口里面留黑，转轮的网格盖在上面）
+  const w = lay.win;
+  const fx = px(w.x0) - 12;
+  const fy = py(w.y1) - 12;
+  const fw = px(w.x1) - px(w.x0) + 24;
+  const fh = py(w.y0) - py(w.y1) + 24;
+  x.fillStyle = 'rgba(0, 4, 20, 0.85)';
+  x.beginPath();
+  x.roundRect(fx, fy, fw, fh, 18);
+  x.fill();
+  neon(x, '#5ac8ff', 6, (ctx) => ctx.roundRect(fx, fy, fw, fh, 18), 3);
+  // 中线两头的箭头
+  const ly = py(lay.lineY);
+  x.fillStyle = '#ffe27a';
+  for (const [ax, dir] of [[fx - 4, 1], [fx + fw + 4, -1]]) {
+    x.beginPath();
+    x.moveTo(ax, ly);
+    x.lineTo(ax - dir * 20, ly - 15);
+    x.lineTo(ax - dir * 20, ly + 15);
+    x.closePath();
+    x.fill();
+  }
+
+  // 四角的霓虹折线
+  const m = 26;
+  neon(x, '#5ac8ff', 5, polyline([[m, H * 0.3], [m, m + 40], [m + 40, m], [W * 0.3, m]]));
+  neon(x, '#7a8cff', 5, polyline([[W - m, H * 0.3], [W - m, m + 40], [W - m - 40, m], [W * 0.7, m]]));
+  neon(x, '#7a8cff', 5, polyline([[m, H * 0.74], [m, H - m - 40], [m + 40, H - m], [W * 0.36, H - m]]));
+  neon(x, '#5ac8ff', 5, polyline([[W - m, H * 0.74], [W - m, H - m - 40], [W - m - 40, H - m], [W * 0.64, H - m]]));
+
+  // 星星
+  for (let i = 0; i < 50; i++) {
+    const sx = rnd() * W;
+    const sy = rnd() * H;
+    if (sx > fx && sx < fx + fw && sy > fy && sy < fy + fh) continue;
+    x.fillStyle = `rgba(${150 + rnd() * 100}, ${210 + rnd() * 45}, 255, ${0.25 + rnd() * 0.5})`;
+    star(x, sx, sy, 2 + rnd() * 6, 0.3, 4);
+    x.fill();
+  }
+
+  // 文字
+  x.save();
+  x.textAlign = 'center';
+  x.textBaseline = 'middle';
+  x.font = `900 40px ${FONT_EN}`;
+  x.shadowColor = '#3a9cff';
+  x.shadowBlur = 16;
+  x.fillStyle = '#d8f0ff';
+  x.fillText('SLOT', cx, m + 62);
+  x.restore();
+  glowText(x, blue.name, cx, py(lay.titleY), 46, '#eaf8ff', '#3a9cff', FONT_CJK, W * 0.8);
+  glowText(x, '三个数相加 = 出币数', cx, py(lay.infoY) + 4, 34, '#ffe9a0', '#3a9cff', FONT_CJK, W * 0.84);
+  glowText(x, `三个一样 再 ×${blue.tripleMult}`, cx, py(lay.info2Y), 34, '#cfeaff', '#5ac8ff', FONT_CJK, W * 0.8);
+
+  vignette(x, W, H);
+  return tex(c);
+}
+
+// 老虎机的转轮带：values 从上到下排，每格一个数字。只画一次，滚动靠改贴图的 offset。
+// 贴图里第 k 格的中心在 v = (k + 0.5) / n（k 越大越靠上），所以 offset 增大 = 画面往下滚
+export function reelTexture(values) {
+  const CW = 160;
+  const CH = 128;
+  const n = values.length;
+  const [c, x] = canvas(CW, CH * n);
+  const max = Math.max(...values);
+  values.forEach((v, k) => {
+    const y0 = (n - 1 - k) * CH; // 第 k 格画在从下往上数第 k 个位置
+    const top = v === max;
+    const g = x.createLinearGradient(0, y0, 0, y0 + CH);
+    if (top) {
+      g.addColorStop(0, '#6a4a04');
+      g.addColorStop(0.5, '#b88a10');
+      g.addColorStop(1, '#6a4a04');
+    } else {
+      g.addColorStop(0, k % 2 ? '#0a2a66' : '#0c1c52');
+      g.addColorStop(0.5, k % 2 ? '#1a4a9a' : '#1c3486');
+      g.addColorStop(1, k % 2 ? '#0a2a66' : '#0c1c52');
+    }
+    x.fillStyle = g;
+    x.fillRect(0, y0, CW, CH);
+    x.fillStyle = 'rgba(0,0,0,0.55)';
+    x.fillRect(0, y0, CW, 3);
+    x.fillRect(0, y0 + CH - 3, CW, 3);
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    x.font = `900 104px ${FONT_EN}`;
+    x.lineJoin = 'round';
+    x.lineWidth = 12;
+    x.strokeStyle = 'rgba(0,0,0,0.8)';
+    x.strokeText(String(v), CW / 2, y0 + CH / 2 + 6);
+    x.fillStyle = top ? '#fff6c8' : '#ffffff';
+    x.fillText(String(v), CW / 2, y0 + CH / 2 + 6);
+  });
+  const t = tex(c);
+  t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
+// 盖在转轮窗口上的明暗：上下两头压暗（像圆筒），转轮之间的竖缝
+export function reelShadeTexture(reels = 3) {
+  const W = 256;
+  const H = 128;
+  const [c, x] = canvas(W, H);
+  const g = x.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, 'rgba(0,4,20,0.92)');
+  g.addColorStop(0.3, 'rgba(0,4,20,0)');
+  g.addColorStop(0.7, 'rgba(0,4,20,0)');
+  g.addColorStop(1, 'rgba(0,4,20,0.92)');
+  x.fillStyle = g;
+  x.fillRect(0, 0, W, H);
+  x.fillStyle = 'rgba(0,4,20,1)';
+  for (let i = 1; i < reels; i++) x.fillRect((W * i) / reels - 5, 0, 10, H);
+  return tex(c);
+}
+
+// ---------- 机身装饰 ----------
+
+// 顶部招牌：黑底霓虹字
+export function marqueeTexture(title, sub) {
+  const W = 1024;
+  const H = 256;
+  const [c, x] = canvas(W, H);
+  const g = x.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#120a2c');
+  g.addColorStop(1, '#070614');
+  x.fillStyle = g;
+  x.fillRect(0, 0, W, H);
+
+  neon(x, MAGENTA, 6, (ctx) => ctx.roundRect(40, 26, W - 80, H - 52, 30));
+  // 两边的小星星
+  for (const sx of [110, W - 110]) {
+    x.save();
+    x.shadowColor = GOLDC;
+    x.shadowBlur = 18;
+    x.fillStyle = '#fff1b8';
+    star(x, sx, H / 2, 30);
+    x.fill();
+    x.restore();
+  }
+
+  x.textAlign = 'center';
+  x.textBaseline = 'middle';
+  x.save();
+  x.font = `900 104px ${FONT_EN}`;
+  x.shadowColor = CYAN;
+  x.shadowBlur = 26;
+  x.lineWidth = 5;
+  x.strokeStyle = CYAN;
+  x.strokeText(title, W / 2, 102);
+  x.shadowBlur = 10;
+  x.fillStyle = '#eafcff';
+  x.fillText(title, W / 2, 102);
+  x.restore();
+
+  x.save();
+  x.font = `700 40px ${FONT_CJK}`;
+  x.shadowColor = MAGENTA;
+  x.shadowBlur = 14;
+  x.fillStyle = '#ffd3ee';
+  x.fillText(sub, W / 2, 196);
+  x.restore();
+  return tex(c);
+}
+
+// 出币槽前挡板
+export function apronTexture() {
+  const W = 1024;
+  const H = 256;
+  const [c, x] = canvas(W, H);
+  x.fillStyle = '#0a0a16';
+  x.fillRect(0, 0, W, H);
+  neon(x, CYAN, 5, polyline([[30, 40], [W - 30, 40]]));
+  neon(x, MAGENTA, 4, polyline([[30, H - 30], [W * 0.3, H - 30], [W * 0.34, H - 70], [W * 0.66, H - 70], [W * 0.7, H - 30], [W - 30, H - 30]]));
+  x.textAlign = 'center';
+  x.textBaseline = 'middle';
+  x.font = `900 78px ${FONT_EN}`;
+  x.shadowColor = '#ff9a1a';
+  x.shadowBlur = 22;
+  x.fillStyle = '#ffe9a0';
+  x.fillText('▼  PAYOUT  ▼', W / 2, 114);
+  return tex(c);
+}

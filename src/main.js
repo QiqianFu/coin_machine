@@ -1,0 +1,401 @@
+// 游戏入口：把物理（sim）、规则（rules）、画面（view）、界面（ui）、音效（sfx）接在一起。
+// 奖励规则（转盘、特殊状态、出币口排队）在 rules.js，这里只把它的事件变成音效 / 火花 / 提示；
+// 界面相关的 DOM 操作都在 ui.js，这里只通过 ui 的接口调用。
+import RAPIER from '@dimforge/rapier3d-compat';
+import { Sim } from './sim.js';
+import { View } from './view.js';
+import { Ui } from './ui.js';
+import { Rules } from './rules.js';
+import { Sfx } from './audio.js';
+import { PERF_PRESETS, loadPerfMode, savePerfMode } from './perf.js';
+import level1 from './levels/level1.js';
+import level1Init from './levels/level1.init.js';
+import level1Wheel from './levels/level1.wheel.js';
+
+// 以后的关卡往这里加
+const LEVELS = [{ cfg: level1, init: level1Init, wheel: level1Wheel }];
+
+const ui = new Ui();
+
+async function boot() {
+  await RAPIER.init();
+  const { cfg, init, wheel } = LEVELS[0];
+
+  const sim = new Sim(RAPIER, cfg);
+  if (init) {
+    // 开局用预先模拟好的固定台面
+    sim.loadSnapshot(init);
+  } else {
+    sim.prefill();
+    sim.warmup(2);
+  }
+  // 开局默认有 1 个红球和 1 个蓝球，落在第二层的随机位置
+  for (const color of cfg.rules.startBalls || []) sim.spawnBall(color, 'bed');
+  sim.warmup(1.2);
+
+  const view = new View(document.getElementById('scene'), sim, cfg, wheel);
+  const sfx = new Sfx();
+  const game = new Game(cfg, wheel, sim, view, sfx, ui);
+  window.__game = game; // 方便在控制台里调试
+
+  ui.ready();
+  ui.onResize(() => view.resize());
+  ui.frameCamera(view);
+
+  let last = performance.now();
+  const loop = (now) => {
+    requestAnimationFrame(loop);
+    // 帧率上限（见 perf.js）：还没到下一帧的时间就跳过，这一轮什么都不算
+    const elapsed = now - last;
+    if (elapsed < game.frameInterval - 1.5) return;
+    last = now;
+    game.frame(Math.min(elapsed / 1000, 0.1));
+  };
+  requestAnimationFrame(loop);
+}
+
+class Game {
+  constructor(cfg, wheelCfg, sim, view, sfx, ui) {
+    this.cfg = cfg;
+    this.wheelCfg = wheelCfg;
+    this.sim = sim;
+    this.view = view;
+    this.sfx = sfx;
+    this.ui = ui;
+    // 余额、小球、转盘、特殊状态、出币口排队都在规则模块里；这里只负责把它的事件变成音效 / 火花 / 提示
+    this.rules = new Rules(cfg, wheelCfg, sim);
+
+    this.over = false;
+    this.acc = 0;
+    this.physMs = 0;
+    this.fps = 60;
+    this.perfT = 0;
+
+    ui.bindInput({ onPress: () => this.tryDrop(), onUnlock: () => sfx.unlock() });
+    this.frameInterval = 1000 / 60;
+    this.setPerf(loadPerfMode());
+    ui.bindPanel({
+      sim,
+      sfx,
+      onResetCamera: () => ui.frameCamera(view),
+      perf: { presets: PERF_PRESETS, mode: this.perfMode, onChange: (m) => this.setPerf(m) },
+    });
+    ui.setLevel({ id: cfg.id, name: cfg.name, subtitle: cfg.subtitle, goal: cfg.rules.goal });
+    this._renderHud();
+  }
+
+  // 方便在控制台里看
+  get balance() {
+    return this.rules.balance;
+  }
+  get won() {
+    return this.rules.won;
+  }
+  get balls() {
+    return this.rules.balls;
+  }
+  get wheel() {
+    return this.rules.wheel;
+  }
+
+  // ---------- 规则 → 表现 ----------
+
+  // 玩家投一枚：登记到出币口的队列里，真正出币（和扣币）在 rules.step() 里，见 'drop' 事件
+  tryDrop() {
+    if (this.over) return false;
+    return this.rules.playerDrop();
+  }
+
+  // 出币滑道末端此刻的位置（出币的火花喷在这里）
+  _chuteTip() {
+    const w = this.sim.wipers[0];
+    return { x: w.x + Math.sin(w.angle) * w.len, y: w.y - Math.cos(w.angle) * w.len, z: this.sim.layout.glassZ1 + 0.1 };
+  }
+
+  _handleEvents() {
+    const { rules, sfx, view, ui } = this;
+    const frontZ = this.cfg.geo.bedFrontZ;
+    const screenZ = this.sim.layout.glassZ1 + 0.3;
+    const basketY = this.cfg.geo.basket.y;
+    let ticked = false;
+
+    for (const e of rules.events) {
+      switch (e.type) {
+        case 'drop': {
+          view.kickWiper(0);
+          if (e.who === 'player') {
+            sfx.drop();
+          } else {
+            // 奖励 / 狂热的硬币：出口喷一点火花，欠得越多喷得越多
+            const tip = this._chuteTip();
+            const fever = e.who === 'fever';
+            view.burst(tip.x, tip.y, tip.z, fever ? 6 : e.left >= 20 ? 6 : 3, fever ? 0xff5060 : 0xffd060, 2.5);
+            if (fever) sfx.feverShot();
+            else sfx.payout(e.left);
+          }
+          break;
+        }
+        case 'basket': {
+          if (e.effect === 'spin') {
+            // 穿过篮筐：后面的屏幕开始抽奖（连续进筐会排队依次转）
+            sfx.basket();
+            view.flashBasket();
+            view.burst(e.x, e.y, e.z + 0.4, 22, 0xff9a3c, 5);
+            this._float('进筐！', e.x, e.y + 0.9, e.z + 0.3, 'basket');
+          } else if (e.effect === 'fever') {
+            sfx.feverHit();
+            view.flashBasket();
+            view.burst(e.x, e.y, e.z + 0.4, 34, 0xff4050, 6);
+            this._float(`进筐 +${e.pay}`, e.x, e.y + 0.9, e.z + 0.3, 'basket');
+          } else {
+            // 奖励硬币进筐不算，只溅一点火星
+            view.burst(e.x, e.y, e.z + 0.4, 4, 0x8a8a9a, 2);
+          }
+          break;
+        }
+        case 'win': {
+          sfx.win(e.value);
+          view.burst(e.x, 0.2, frontZ + 0.2, 8, 0xffd060);
+          this._float(`+${e.value}`, e.x, 0.6, frontZ + 0.3, '');
+          ui.pop();
+          break;
+        }
+        case 'ball': {
+          // 小球从出币口掉出来：收集一个
+          const red = e.color === 'red';
+          sfx.win(5);
+          view.burst(e.x, 0.2, frontZ + 0.2, 30, red ? 0xff5060 : 0x50a0ff);
+          this._float(red ? '红球 +1' : '蓝球 +1', e.x, 0.6, frontZ + 0.3, red ? 'big red' : 'big blue');
+          if (e.ready) ui.toast(red ? '红球集齐！' : '蓝球集齐！', 'super');
+          break;
+        }
+        case 'lost':
+          sfx.lost();
+          this._float('漏掉', e.x, 1.0, e.z, 'lost');
+          break;
+        case 'tick':
+          ticked = true;
+          break;
+        case 'spinStart':
+          sfx.spinStart(e.mode === 'super');
+          break;
+        case 'wheelMode':
+          if (e.mode === 'super') sfx.superEnter();
+          break;
+        case 'result': {
+          const r = e.seg.reward;
+          const sup = e.mode === 'super';
+          if (r.super) {
+            // 这一格本身不发东西，状态机会自动接着转超级转盘
+            ui.toast('超级转盘！', 'super');
+            sfx.prize('super');
+          } else {
+            ui.toast(e.seg.label, sup ? 'super' : '');
+            sfx.prize(e.seg.jackpot ? 'jackpot' : sup ? 'big' : 'normal');
+            // 超级奖：指针那里喷一把金色火花
+            if (sup) view.burst(0, basketY + 3.3, screenZ, e.seg.jackpot ? 80 : 40, 0xffc23a, 6);
+          }
+          break;
+        }
+        case 'payout':
+          // 大奖：出币口先喷一大把，后面每出一枚还有小火花（见 'drop'）
+          if (e.big) {
+            const tip = this._chuteTip();
+            view.burst(tip.x, tip.y, tip.z, 50, 0xffd060, 6);
+            sfx.payoutBig();
+          }
+          break;
+        case 'ballReward':
+          sfx.ballReward();
+          break;
+        case 'special': {
+          const red = e.name === 'red';
+          const c = this.wheelCfg[e.name];
+          if (e.phase === 'start') {
+            ui.toast(
+              red
+                ? `${c.name}！免费连射 ${c.shots} 枚，进筐每枚 +${c.perBasket}`
+                : `${c.name}！免费转 ${c.spins} 次`,
+              'super',
+            );
+            sfx.specialEnter(e.name);
+            view.burst(0, basketY, screenZ, 70, red ? 0xff4050 : 0x40a0ff, 7);
+          } else if (e.phase === 'summary') {
+            ui.toast(`${c.name}结束：共 ${e.total} 枚`, 'super');
+            sfx.specialEnd();
+          }
+          break;
+        }
+        case 'reelStop':
+          sfx.reelStop(e.reel);
+          break;
+        case 'slotResult':
+          sfx.prize(e.triple ? 'jackpot' : 'normal');
+          if (e.triple) view.burst(0, basketY + 0.6, screenZ, 70, 0x60c0ff, 7);
+          break;
+        case 'guard':
+          sfx.guard(e.on);
+          break;
+        case 'cleared':
+          sfx.fanfare();
+          ui.showOverlay({
+            title: `第 ${this.cfg.id} 关完成！`,
+            text: `累计赢得 ${rules.won} 枚，共投入 ${rules.dropped} 枚。\n第 2 关的机器还在组装中，敬请期待。`,
+            primary: ['继续玩这一关', () => ui.hideOverlay()],
+            secondary: ['重新开始', () => location.reload()],
+          });
+          break;
+      }
+    }
+    rules.events.length = 0;
+    if (ticked) sfx.tick();
+    this._renderHud();
+  }
+
+  _checkGameOver() {
+    // 过关弹窗还开着时不叠加；关掉后继续玩，币用完照样要结算
+    if (this.over || this.ui.overlayOpen) return;
+    // 没币了，而且转盘转完了、奖励出完了、特殊状态结束了、台面上也好一会儿没有硬币掉下来（见 rules.broke）
+    if (!this.rules.broke) return;
+    this.over = true;
+    this.ui.showOverlay({
+      title: '硬币用完了',
+      text: `这一局赢得 ${this.rules.won} / ${this.cfg.rules.goal} 枚。\n试试瞄准移动的篮筐，穿过去就能转一次转盘。`,
+      primary: ['再来一局', () => location.reload()],
+      secondary: [
+        '借 20 枚继续',
+        () => {
+          this.rules.balance += 20;
+          this.rules.lastActivity = this.sim.time;
+          this.over = false;
+          this.ui.hideOverlay();
+          this._renderHud();
+        },
+      ],
+    });
+  }
+
+  // ---------- 每帧 ----------
+
+  frame(dt) {
+    const sim = this.sim;
+    this.acc += dt;
+    const t0 = performance.now();
+    let n = 0;
+    while (this.acc >= sim.dt && n < 6) {
+      if (this.ui.holding) this.tryDrop();
+      this.rules.step(); // 出币口排队 → 物理走一步 → 结算 → 转盘 / 特殊状态
+      this.acc -= sim.dt;
+      n++;
+    }
+    if (n === 6) this.acc = 0; // 掉帧太多就丢弃积压，避免越追越慢
+    const ms = performance.now() - t0;
+    this.physMs += (ms - this.physMs) * 0.08;
+    this.fps += (1 / Math.max(dt, 1e-3) - this.fps) * 0.05;
+
+    this._handleEvents();
+    this._checkGameOver();
+    this._animateCoins(dt);
+
+    // 第二个参数给显示器和机身灯光读状态：传整个规则对象（它有 superBlend）
+    this.view.update(dt, this.rules);
+
+    this.perfT += dt;
+    if (this.perfT > 0.3) {
+      this.perfT = 0;
+      this._renderPerf();
+    }
+  }
+
+  // 撞击 → 音效 + 果冻形变（弹簧振子）
+  _animateCoins(dt) {
+    const jelly = Math.min(1, Math.max(0, (this.sim.restitution - 0.12) / 0.45));
+    let loud = 0;
+    for (const c of this.sim.coins) {
+      if (c.impact > 1.5) {
+        if (c.impact > loud) loud = c.impact;
+        c.squashV -= Math.min(c.impact, 16) * 1.1 * jelly;
+      }
+      c.impact = 0;
+      if (c.squash !== 0 || c.squashV !== 0) {
+        c.squashV += (-700 * c.squash - 16 * c.squashV) * dt;
+        c.squash += c.squashV * dt;
+        if (c.squash < -0.55) c.squash = -0.55;
+        else if (c.squash > 0.45) c.squash = 0.45;
+        if (Math.abs(c.squash) < 0.002 && Math.abs(c.squashV) < 0.05) c.squash = c.squashV = 0;
+      }
+    }
+    if (loud > 0) this.sfx.clink(loud);
+  }
+
+  // ---------- 性能档位 ----------
+
+  // 切换性能档位（high / mid / low，见 perf.js）：帧率上限、渲染分辨率、阴影、物理频率
+  setPerf(mode) {
+    const p = PERF_PRESETS[mode];
+    if (!p) return;
+    this.perfMode = mode;
+    this.frameInterval = 1000 / p.fps;
+    this.view.setQuality({ dpr: p.dpr, shadows: p.shadows });
+    this.sim.setHz(p.physicsHz);
+    savePerfMode(mode);
+  }
+
+  // ---------- 调试入口（控制台里用）----------
+
+  // __game.debugSpin()              排一次普通转盘（结果随机，和进筐完全一样）
+  // __game.debugSpin('normal', 2)   普通转盘，指定停在第 2 格（从 0 数，顺序见 levels/level1.wheel.js）
+  // __game.debugSpin('super')       跳过普通转盘，直接进超级模式转一次（结果随机）
+  // __game.debugSpin('super', 7)    超级转盘，指定停在第 7 格（×100）
+  // 连续调用会排队。返回当前排队数
+  debugSpin(mode = 'normal', index = null) {
+    return this.rules.debugSpin(mode, index);
+  }
+
+  // __game.debugSpecial('red')             直接进红色狂热（不动小球计数；要等转盘空下来才进场）
+  // __game.debugSpecial('blue')            直接进蓝色老虎机
+  // __game.debugSpecial('blue', [5, 5, 5]) 老虎机第一次指定三个转轮停在第几格（这里是三个 8 → 三连）
+  debugSpecial(color, force = null) {
+    return this.rules.debugSpecial(color, force);
+  }
+
+  // __game.debugBalls('red', 3)     直接加小球计数（和小球从出币口掉出来一样，凑齐就进特殊状态）
+  debugBalls(color, n = 1) {
+    return this.rules.debugBalls(color, n);
+  }
+
+  // __game.debugPay(100)            直接从出币口出 100 枚奖励硬币
+  debugPay(n) {
+    return this.rules.debugPay(n);
+  }
+
+  // ---------- 界面 ----------
+
+  _renderHud() {
+    // 字段见 rules.hud()：balance, won, goal, guardLeft, spinsPending, balls, ballGoal, special, specialLeft, payoutPending
+    this.ui.renderHud(this.rules.hud());
+  }
+
+  _renderPerf() {
+    let awake = 0;
+    // 已静止的硬币被临时锁成固定刚体，引擎不认为它「睡着」，要用 sim 自己的判定
+    for (const c of this.sim.coins) if (!this.sim.isAtRest(c)) awake++;
+    const info = this.view.renderer.info.render;
+    this.ui.setPerf(
+      `硬币 ${this.sim.coins.length} 枚（活动 ${awake}）\n` +
+        `物理 ${this.physMs.toFixed(1)} ms/帧 · ${Math.round(this.fps)} FPS\n` +
+        `绘制 ${info.calls} 次 · ${Math.round(info.triangles / 1000)}k 三角形`,
+    );
+  }
+
+  // 世界坐标处冒一个浮动文字
+  _float(text, x, y, z, cls = '') {
+    const p = this.view.project(x, y, z);
+    this.ui.float(text, p.x, p.y, cls);
+  }
+}
+
+boot().catch((err) => {
+  console.error(err);
+  ui.fail(err.message);
+});

@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#07060f" />
+    <title>推币机 · 第 1 关</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+
+    <!-- 加载画面 -->
+    <div id="loading">
+      <div class="loader" aria-hidden="true"><i></i></div>
+      <p id="loading-text">正在预热机器…</p>
+    </div>
+
+    <!-- HUD：宽屏竖排在左上角，窄屏压成顶上两行（由 ui.js 给 body 设 data-layout="col | bar"） -->
+    <header id="hud" hidden>
+      <section class="hud-card" id="hud-main">
+        <div class="hud-level">
+          <span class="lv" id="hud-level">第 1 关</span>
+          <span class="name" id="hud-name"></span>
+          <span class="sub" id="hud-sub"></span>
+        </div>
+        <div class="hud-balance">
+          <span class="label">持有硬币</span>
+          <span class="value"><i class="coin" aria-hidden="true"></i><b id="hud-balance">0</b></span>
+        </div>
+        <div class="hud-goal" id="hud-goal-box">
+          <span class="label">过关进度</span>
+          <span class="nums"><b id="hud-won">0</b><i>/</i><span id="hud-goal">0</span></span>
+          <div class="bar"><i id="hud-bar"></i></div>
+        </div>
+      </section>
+
+      <!-- 小球收集槽：圆点由 ui.js 按 ballGoal 生成 -->
+      <section class="hud-card" id="hud-balls">
+        <span class="label">小球</span>
+        <span class="slots red" id="hud-ball-red" role="img" aria-label="红球 0 / 3"></span>
+        <span class="slots blue" id="hud-ball-blue" role="img" aria-label="蓝球 0 / 3"></span>
+      </section>
+
+      <!-- 临时状态：有才显示 -->
+      <div id="hud-chips">
+        <div class="chip special" id="hud-special" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="currentColor" d="M12 2.5l2.9 6.1 6.6.9-4.8 4.6 1.2 6.6L12 17.5l-5.9 3.2 1.2-6.6L2.5 9.5l6.6-.9z" />
+          </svg>
+          <span id="hud-special-name"></span>
+          <b id="hud-special-left" hidden></b>
+        </div>
+        <div class="chip guard" id="hud-buff" hidden title="护栏">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 3l7 3v5.5c0 4.4-2.9 8-7 9.5-4.1-1.5-7-5.1-7-9.5V6z" />
+          </svg>
+          <span class="txt">护栏</span>
+          <b><span id="hud-buff-t">0</span>s</b>
+        </div>
+        <div class="chip spins" id="hud-spins" hidden title="转盘排队">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <circle cx="12" cy="12" r="8.6" />
+              <path d="M12 3.4v17.2M3.4 12h17.2M5.9 5.9l12.2 12.2M18.1 5.9L5.9 18.1" />
+            </g>
+          </svg>
+          <span class="txt">转盘排队</span>
+          <b>×<span id="hud-spins-n">0</span></b>
+        </div>
+        <div class="chip payout" id="hud-payout" hidden title="奖励出币中">
+          <i class="coin" aria-hidden="true"></i>
+          <span class="txt">奖励出币中</span>
+          <b>×<span id="hud-payout-n">0</span></b>
+        </div>
+      </div>
+    </header>
+
+    <div id="floats"></div>
+    <div id="toasts"></div>
+
+    <!-- 投币提示：很淡的一行，投过币就淡出 -->
+    <div id="hint" hidden>
+      <span class="by-key"><kbd>空格</kbd>投币，按住连投<i>·</i>也可以点一下画面</span>
+      <span class="by-touch">点一下画面投币<i>·</i>拖动旋转视角</span>
+    </div>
+
+    <!-- 右上角：设置图标（无边框）+ 物理调节面板（默认收起） -->
+    <button id="panel-toggle" type="button" hidden aria-label="物理调节" aria-controls="panel" aria-expanded="false" title="物理调节">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3" />
+          <path
+            d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"
+          />
+        </g>
+      </svg>
+    </button>
+    <aside id="panel" hidden>
+      <h2>物理调节</h2>
+
+      <label>
+        <span>弹性 <b id="v-rest"></b></span>
+        <input id="s-rest" type="range" min="0" max="0.7" step="0.01" />
+      </label>
+      <div class="presets">
+        <button type="button" data-rest="0.04">真实硬币</button>
+        <button type="button" data-rest="0.25">街机</button>
+        <button type="button" data-rest="0.6">果冻</button>
+      </div>
+
+      <label>
+        <span>摩擦 <b id="v-fric"></b></span>
+        <input id="s-fric" type="range" min="0.05" max="0.8" step="0.01" />
+      </label>
+
+      <label>
+        <span>推板速度 <b id="v-push"></b></span>
+        <input id="s-push" type="range" min="0.4" max="2" step="0.05" />
+      </label>
+
+      <div class="row">
+        <button type="button" id="btn-sound" class="on" aria-pressed="true">音效：开</button>
+        <button type="button" id="btn-camera">重置视角</button>
+      </div>
+
+      <h2>性能</h2>
+      <div class="presets">
+        <button type="button" data-perf="high">高画质</button>
+        <button type="button" data-perf="mid">均衡</button>
+        <button type="button" data-perf="low">省电</button>
+      </div>
+      <p class="hint" id="perf-desc"></p>
+
+      <p class="perf" id="perf"></p>
+      <p class="hint">空格投一枚，按住连投；点 / 轻触一下画面也能投币。</p>
+      <p class="hint">拖动画面旋转视角，滚轮 / 双指缩放。</p>
+    </aside>
+
+    <!-- 过关 / 币用完 -->
+    <div id="overlay" hidden>
+      <div class="card" role="dialog" aria-modal="true" aria-labelledby="ov-title">
+        <h1 id="ov-title"></h1>
+        <p id="ov-text"></p>
+        <div class="row">
+          <button type="button" id="ov-primary"></button>
+          <button type="button" id="ov-secondary" class="ghost"></button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

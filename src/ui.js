@@ -1,0 +1,576 @@
+// 界面层：只管 DOM —— HUD、提示条、浮动文字、弹窗、调节面板、输入。
+// 游戏规则在 main.js，物理在 sim.js，3D 画面在 view.js；这里不碰它们的内部状态。
+//
+// ===== 对外接口（main.js 依赖这些，改内部实现时请保持不变）=====
+//   ui.holding                      是否正按住投币（空格按住 = 连投）
+//   ui.bindInput({ onPress, onUnlock })
+//        onPress()   按下的瞬间（空格 / 点一下画面）。可以返回 false 表示这一下没投出去（界面只用它决定要不要收起投币提示）
+//        onUnlock()  任何一次用户交互（浏览器要求交互后才能出声）
+//        页面上没有投币按钮：空格投币（按住连投），或者点 / 轻触一下画面；拖动画面是旋转视角，不算投币。
+//        弹窗开着的时候空格不投币。
+//   ui.bindPanel({ sim, sfx, onResetCamera, perf })   调节面板（弹性 / 摩擦 / 推板速度 / 音效 / 重置视角 / 性能档位）
+//        perf 可选：{ presets, mode, onChange(mode) }，对应面板里的「性能」三个按钮
+//        面板默认收起，点右上角的图标展开 / 收起，Esc 也能收起
+//   ui.setLevel({ id, name, subtitle, goal })
+//   ui.renderHud(state)             可以每帧调用（内部只在数值变化时才动 DOM）；所有字段都可以缺省
+//        balance       持有硬币
+//        won / goal    过关进度（goal 缺省时用 setLevel 给的）
+//        guardLeft     护栏剩余秒数（0 = 没有）
+//        spinsPending  还在排队的转盘次数
+//        balls         { red, blue } 已经收集到的红 / 蓝小球数
+//        ballGoal      集齐几个触发特殊状态（默认 3，决定收集槽画几个圆点）
+//        special       当前特殊状态的名字（没有就是 null），例如 '超级转盘'
+//        specialLeft   可选：特殊状态的剩余量。数字 = 秒数或次数（向上取整显示），字符串 = 原样显示
+//        specialUnit   可选：specialLeft 的单位，例如 's' / '次'。缺省时：带小数的数字按秒显示（12s），整数按次数显示（剩 12）
+//        specialColor  可选：特殊状态小条的颜色 'red' / 'blue' / 'gold'。缺省时按名字里的「红」「蓝」猜，猜不到用金色
+//        payoutPending 可选：还没从出币口出来的奖励硬币数（> 0 时显示「奖励出币中 ×N」）
+//   ui.pop()                        余额数字弹一下
+//   ui.setPerf(text)                调节面板里的性能读数
+//   ui.toast(text, cls?)            屏幕上方的提示条。cls：'super'（金色大奖）
+//   ui.float(text, x, y, cls?)      浮动文字，x / y 是屏幕像素。cls：'lost' / 'big' / 'basket'，可再叠加 'red' / 'blue' 上色
+//   ui.showOverlay({ title, text, primary: [label, fn], secondary: [label, fn] }) / ui.hideOverlay() / ui.overlayOpen
+//        secondary 可以不传（只显示一个按钮）
+//   ui.ready()                      加载完成：隐藏 loading，显示 HUD
+//   ui.fail(message)                加载失败
+//   ui.frameCamera(view)            按当前界面占位重新取景（窗口大小变化时也会自动调用）
+//   ui.onResize(fn)
+//   ui.layout                       只读：当前 HUD 布局，'col'（竖排在左上角）或 'bar'（顶上两行）
+
+const $ = (id) => document.getElementById(id);
+
+const COL_WIDTH = 208; // 竖排 HUD 的宽度，要和 style.css 里的 --hud-w 一致
+const HINT_AGAIN = 45000; // 这么久没投币，再把投币提示淡淡地亮出来
+const HINT_ROOM = 32; // 底部留给投币提示的一条（像素）：取景框的下沿是出币口，贴着屏幕边会和提示叠在一起
+const CHIP_ROW = 34; // 顶栏布局里一行临时状态小条的高度（含行距）
+const MAX_TOASTS = 3;
+const MAX_FLOATS = 40;
+
+const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const count = (v) => Math.max(0, Math.round(num(v)));
+
+export class Ui {
+  constructor() {
+    this.holding = false;
+    this.layout = 'col';
+    this._resize = [];
+    this._view = null;
+    this._hud = {}; // 上一次画到 HUD 上的值，用来跳过没变化的字段
+    this._goal = 0;
+
+    this._setLayout(this._pickLayout());
+    this._setTouch(detectTouch());
+
+    window.addEventListener('resize', () => {
+      for (const fn of this._resize) fn();
+      if (this._view) this.frameCamera(this._view);
+      else this._setLayout(this._pickLayout());
+    });
+  }
+
+  onResize(fn) {
+    this._resize.push(fn);
+  }
+
+  // ---------- 输入 ----------
+
+  bindInput({ onPress, onUnlock }) {
+    const release = () => {
+      this.holding = false;
+    };
+    const press = () => {
+      // onPress 返回 false = 没投出去（没币 / 冷却中 / 出口被占），提示先留着
+      if (onPress() !== false) this._noteDrop();
+    };
+    window.addEventListener('blur', release);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) release();
+    });
+
+    // 空格：按一下投一枚，按住连投
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Escape') {
+        this._setPanel(false);
+        return;
+      }
+      if (e.code !== 'Space' || e.metaKey || e.ctrlKey || e.altKey) return;
+      e.preventDefault();
+      if (e.repeat || this.overlayOpen) return; // 弹窗开着：不投币，也别误触弹窗上的按钮
+      this._setTouch(false);
+      onUnlock();
+      this.holding = true;
+      press();
+    });
+    window.addEventListener('keyup', (e) => {
+      if (e.code !== 'Space') return;
+      if (this.overlayOpen) e.preventDefault();
+      release();
+    });
+
+    // 点 / 轻触一下画面投一枚；拖动是旋转视角、双指是缩放，都不算
+    const canvas = $('scene');
+    let down = null;
+    canvas.addEventListener('pointerdown', (e) => {
+      onUnlock();
+      if (e.pointerType === 'touch') this._setTouch(true);
+      if (down || (e.pointerType === 'mouse' && e.button !== 0)) {
+        down = null; // 第二根手指 / 右键：这次不算点击
+        return;
+      }
+      down = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() };
+    });
+    canvas.addEventListener('pointerup', (e) => {
+      if (!down || down.id !== e.pointerId) return;
+      const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
+      const slop = e.pointerType === 'touch' ? 10 : 6; // 手指比鼠标抖
+      const quick = performance.now() - down.t < 400;
+      down = null;
+      if (moved < slop && quick) press();
+    });
+    canvas.addEventListener('pointercancel', () => {
+      down = null;
+    });
+  }
+
+  // ---------- 调节面板 ----------
+
+  bindPanel({ sim, sfx, onResetCamera, perf }) {
+    const rest = $('s-rest');
+    const fric = $('s-fric');
+    const push = $('s-push');
+    const presets = [...document.querySelectorAll('.presets button[data-rest]')];
+
+    // 性能档位：画质换 CPU 占用（档位表在 perf.js）
+    if (perf) {
+      const btns = [...document.querySelectorAll('.presets button[data-perf]')];
+      const show = (mode) => {
+        for (const b of btns) b.classList.toggle('on', b.dataset.perf === mode);
+        const p = perf.presets[mode];
+        const desc = $('perf-desc');
+        if (p && desc) {
+          desc.textContent = `${p.fps} 帧 · 分辨率 ×${Math.min(window.devicePixelRatio || 1, p.dpr).toFixed(2)} · 阴影${p.shadows ? '开' : '关'} · 物理 ${p.physicsHz}Hz`;
+        }
+      };
+      for (const b of btns) {
+        if (perf.presets[b.dataset.perf]) b.textContent = perf.presets[b.dataset.perf].label;
+        b.addEventListener('click', () => {
+          perf.onChange(b.dataset.perf);
+          show(b.dataset.perf);
+        });
+      }
+      show(perf.mode);
+    }
+
+    // 滑块左边已经划过的那一段的长度，给 CSS 画进度用
+    const fill = (el) => {
+      const min = Number(el.min) || 0;
+      const max = Number(el.max) || 1;
+      el.style.setProperty('--p', `${(((Number(el.value) - min) / (max - min)) * 100).toFixed(1)}%`);
+    };
+
+    const setRest = (v) => {
+      sim.setRestitution(v);
+      rest.value = v;
+      fill(rest);
+      $('v-rest').textContent = v.toFixed(2);
+      for (const b of presets) b.classList.toggle('on', Math.abs(Number(b.dataset.rest) - v) < 0.005);
+    };
+    rest.addEventListener('input', () => setRest(Number(rest.value)));
+    for (const b of presets) b.addEventListener('click', () => setRest(Number(b.dataset.rest)));
+    setRest(sim.restitution);
+
+    const setFric = (v) => {
+      sim.setFriction(v);
+      fric.value = v;
+      fill(fric);
+      $('v-fric').textContent = v.toFixed(2);
+    };
+    fric.addEventListener('input', () => setFric(Number(fric.value)));
+    setFric(sim.friction);
+
+    const setPush = (v) => {
+      sim.pusherSpeed = v;
+      push.value = v;
+      fill(push);
+      $('v-push').textContent = `×${v.toFixed(2)}`;
+    };
+    push.addEventListener('input', () => setPush(Number(push.value)));
+    setPush(1);
+
+    const sound = $('btn-sound');
+    const showSound = () => {
+      sound.textContent = sfx.enabled ? '音效：开' : '音效：关';
+      sound.classList.toggle('on', !!sfx.enabled);
+      sound.setAttribute('aria-pressed', sfx.enabled ? 'true' : 'false');
+    };
+    sound.addEventListener('click', () => {
+      sfx.unlock();
+      sfx.enabled = !sfx.enabled;
+      showSound();
+    });
+    showSound();
+
+    $('btn-camera').addEventListener('click', onResetCamera);
+    $('panel-toggle').addEventListener('click', () => this._setPanel($('panel').hidden));
+  }
+
+  _setPanel(open) {
+    const panel = $('panel');
+    const toggle = $('panel-toggle');
+    if (!panel || !toggle || panel.hidden === !open) return;
+    panel.hidden = !open;
+    toggle.classList.toggle('open', open);
+    toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+
+  // ---------- HUD ----------
+
+  setLevel({ id, name, subtitle, goal }) {
+    $('hud-level').textContent = `第 ${id} 关`;
+    $('hud-name').textContent = name || '';
+    $('hud-sub').textContent = subtitle || '';
+    this._goal = num(goal);
+    $('hud-goal').textContent = this._goal;
+    this._hud.goal = undefined; // 下次 renderHud 重画进度
+  }
+
+  // 每帧都可能被调用：只有数值变了才动 DOM
+  renderHud(s = {}) {
+    const c = this._hud;
+    const first = c.balance === undefined;
+
+    // 持有硬币
+    const balance = count(s.balance);
+    if (balance !== c.balance) {
+      const el = $('hud-balance');
+      el.textContent = balance;
+      el.parentElement.classList.toggle('empty', balance === 0);
+      if (!first && balance < c.balance) this._noteDrop(); // 余额减少 = 刚投了一枚（按住连投时也算）
+      c.balance = balance;
+      if (balance === 0) this._showHint(false); // 没币可投，别再提示
+    }
+
+    // 过关进度
+    const won = count(s.won);
+    const goal = count(s.goal) || this._goal;
+    if (won !== c.won || goal !== c.goal) {
+      $('hud-won').textContent = won;
+      $('hud-goal').textContent = goal;
+      const ratio = goal > 0 ? Math.min(1, won / goal) : 0;
+      $('hud-bar').style.width = `${(ratio * 100).toFixed(1)}%`;
+      $('hud-goal-box').classList.toggle('done', goal > 0 && won >= goal);
+      c.won = won;
+      c.goal = goal;
+    }
+
+    // 小球收集槽
+    const balls = s.balls || {};
+    const ballGoal = Math.min(8, Math.max(1, count(s.ballGoal ?? 3)));
+    this._renderBalls('red', '红球', count(balls.red), ballGoal);
+    this._renderBalls('blue', '蓝球', count(balls.blue), ballGoal);
+
+    // 特殊状态
+    const special = s.special ? String(s.special) : '';
+    if (special !== c.special) {
+      const el = $('hud-special');
+      $('hud-special-name').textContent = special;
+      if (special && !el.hidden) {
+        // 从一个特殊状态直接换成另一个：重播一次出现动画
+        el.hidden = true;
+        void el.offsetWidth;
+      }
+      el.hidden = !special;
+      c.special = special;
+    }
+    const tint = special ? s.specialColor || (special.includes('红') ? 'red' : special.includes('蓝') ? 'blue' : 'gold') : '';
+    if (tint !== c.tint) {
+      const el = $('hud-special');
+      el.classList.toggle('red', tint === 'red');
+      el.classList.toggle('blue', tint === 'blue');
+      c.tint = tint;
+    }
+    let left = '';
+    if (special && s.specialLeft != null && s.specialLeft !== '') {
+      if (typeof s.specialLeft === 'number') {
+        const n = Math.max(0, Math.ceil(s.specialLeft));
+        if (s.specialUnit != null) left = `${n}${s.specialUnit}`;
+        else left = Number.isInteger(s.specialLeft) ? `剩 ${n}` : `${n}s`;
+      } else {
+        left = String(s.specialLeft);
+      }
+    }
+    if (left !== c.specialLeft) {
+      const el = $('hud-special-left');
+      el.textContent = left;
+      el.hidden = !left;
+      c.specialLeft = left;
+    }
+
+    // 护栏
+    const guard = Math.max(0, Math.ceil(num(s.guardLeft)));
+    if (guard !== c.guard) {
+      const el = $('hud-buff');
+      el.hidden = guard <= 0;
+      el.classList.toggle('low', guard > 0 && guard <= 3); // 快没了：闪一闪
+      $('hud-buff-t').textContent = guard;
+      c.guard = guard;
+    }
+
+    // 转盘排队
+    const spins = count(s.spinsPending);
+    if (spins !== c.spins) {
+      $('hud-spins').hidden = spins <= 0;
+      $('hud-spins-n').textContent = spins;
+      c.spins = spins;
+    }
+
+    // 奖励出币中
+    const payout = count(s.payoutPending);
+    if (payout !== c.payout) {
+      $('hud-payout').hidden = payout <= 0;
+      $('hud-payout-n').textContent = payout;
+      c.payout = payout;
+    }
+  }
+
+  // 一种颜色的收集槽：goal 个圆点，前 n 个点亮
+  _renderBalls(color, label, n, goal) {
+    const c = this._hud;
+    const key = `ball_${color}`;
+    const sig = `${n}/${goal}`;
+    if (c[key] === sig) return;
+    const el = $(`hud-ball-${color}`);
+    if (!el) return;
+    const animate = c[key] !== undefined; // 第一次画（开局 / 读档）不播动画
+    if (el.childElementCount !== goal) {
+      el.textContent = '';
+      for (let i = 0; i < goal; i++) {
+        const dot = document.createElement('i');
+        // 点亮动画播完就摘掉，好让「集齐」的呼吸动画接上
+        dot.addEventListener('animationend', (e) => {
+          if (e.animationName === 'dot-pop') dot.classList.remove('pop');
+        });
+        el.appendChild(dot);
+      }
+    }
+    [...el.children].forEach((dot, i) => {
+      const on = i < n;
+      if (on && !dot.classList.contains('on') && animate) {
+        dot.classList.remove('pop');
+        void dot.offsetWidth;
+        dot.classList.add('pop');
+      }
+      if (!on) dot.classList.remove('pop');
+      dot.classList.toggle('on', on);
+    });
+    el.classList.toggle('full', n >= goal);
+    el.setAttribute('aria-label', `${label} ${Math.min(n, goal)} / ${goal}`);
+    c[key] = sig;
+  }
+
+  pop() {
+    const now = performance.now();
+    if (now - (this._popAt || 0) < 90) return; // 一口气掉下来好几枚：弹一次就够
+    this._popAt = now;
+    const v = $('hud-balance').parentElement;
+    v.classList.remove('pop');
+    void v.offsetWidth; // 连续得币时重新起播
+    v.classList.add('pop');
+  }
+
+  setPerf(text) {
+    $('perf').textContent = text;
+  }
+
+  // ---------- 投币提示 ----------
+
+  // 触屏上提示写「点一下画面」，有键盘的写「空格」
+  _setTouch(touch) {
+    document.body.classList.toggle('touch', !!touch);
+  }
+
+  _showHint(show) {
+    const el = $('hint');
+    if (!el) return;
+    if (show && (this.overlayOpen || this._hud.balance === 0)) return; // 这时候投不了，别提示
+    el.classList.toggle('show', show);
+  }
+
+  // 玩家已经会投币了：收起提示；很久没再投，再淡淡地提醒一次
+  _noteDrop() {
+    this._showHint(false);
+    clearTimeout(this._hintT);
+    this._hintT = setTimeout(() => this._showHint(true), HINT_AGAIN);
+  }
+
+  // ---------- 提示 ----------
+
+  toast(text, cls = '') {
+    const box = $('toasts');
+    if (this.layout === 'bar') {
+      // 顶栏布局：排在 HUD 下面（临时状态小条多的时候 HUD 会多出一行）
+      const bottom = $('hud').getBoundingClientRect().bottom;
+      if (bottom > 0) document.documentElement.style.setProperty('--toast-top', `${Math.round(bottom + 8)}px`);
+    }
+    const el = document.createElement('div');
+    el.className = `toast ${cls}`;
+    el.textContent = text;
+    box.appendChild(el);
+    while (box.childElementCount > MAX_TOASTS) box.firstElementChild.remove();
+    setTimeout(() => el.remove(), 2400);
+  }
+
+  float(text, x, y, cls = '') {
+    const box = $('floats');
+    const el = document.createElement('div');
+    el.className = `float ${cls}`;
+    el.textContent = text;
+    el.style.left = `${x}px`;
+    el.style.top = `${y}px`;
+    box.appendChild(el);
+    while (box.childElementCount > MAX_FLOATS) box.firstElementChild.remove();
+    setTimeout(() => el.remove(), 1000);
+  }
+
+  // ---------- 弹窗 ----------
+
+  get overlayOpen() {
+    return !$('overlay').hidden;
+  }
+
+  showOverlay({ title, text, primary, secondary } = {}) {
+    this.holding = false;
+    this._showHint(false);
+    $('ov-title').textContent = title || '';
+    $('ov-text').textContent = text || '';
+    const set = (id, pair) => {
+      const b = $(id);
+      b.hidden = !pair;
+      b.textContent = pair ? pair[0] : '';
+      b.onclick = pair ? pair[1] : null;
+    };
+    set('ov-primary', primary);
+    set('ov-secondary', secondary);
+    $('overlay').hidden = false;
+  }
+
+  hideOverlay() {
+    $('overlay').hidden = true;
+  }
+
+  // ---------- 加载 / 取景 ----------
+
+  ready() {
+    const loading = $('loading');
+    loading.classList.add('out'); // 淡出，期间不挡点击
+    setTimeout(() => {
+      loading.hidden = true;
+    }, 400);
+    for (const id of ['hud', 'panel-toggle', 'hint']) {
+      const el = $(id);
+      if (el) el.hidden = false;
+    }
+    this._setPanel(false); // 调节面板默认收起，任何屏幕宽度都一样
+    setTimeout(() => this._showHint(true), 700);
+  }
+
+  fail(message) {
+    $('loading').classList.add('failed');
+    $('loading-text').textContent = `加载失败：${message}`;
+  }
+
+  // 两边的空地放得下竖排 HUD 就用竖排（'col'），否则压成顶上两行（'bar'）。
+  // 取景框（招牌顶 ~ 出币口）的宽高比大约 0.61，这里按 0.62 估，两边各要留出 HUD 宽度 + 一点余量；
+  // frameCamera 里还会按实际取景结果再核一次
+  _pickLayout() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    return w - 0.62 * h >= 2 * (COL_WIDTH + 27) && h >= 340 ? 'col' : 'bar';
+  }
+
+  _setLayout(mode) {
+    this.layout = mode;
+    document.body.dataset.layout = mode;
+  }
+
+  // HUD 常驻部分（关卡 / 硬币 / 进度 / 小球）在屏幕上占的范围。
+  // 护栏、排队这些临时出现的小条不算，免得取景忽大忽小
+  _hudRect() {
+    let right = 0;
+    let bottom = 0;
+    for (const id of ['hud-main', 'hud-balls']) {
+      const el = $(id);
+      if (!el) continue;
+      const r = el.getBoundingClientRect();
+      right = Math.max(right, r.right);
+      bottom = Math.max(bottom, r.bottom);
+    }
+    return { right, bottom };
+  }
+
+  // 刘海 / 底部横条占掉的像素
+  _safeArea() {
+    if (!this._probe) {
+      const p = document.createElement('div');
+      p.style.cssText =
+        'position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;' +
+        'padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)';
+      document.body.appendChild(p);
+      this._probe = p;
+    }
+    const cs = getComputedStyle(this._probe);
+    return { top: parseFloat(cs.paddingTop) || 0, bottom: parseFloat(cs.paddingBottom) || 0 };
+  }
+
+  // 机器在屏幕上的左上角。view.frame 返回的是招牌顶的位置；机器底座比招牌宽，
+  // 能拿到取景用的参考点就用它们算出真正的包围框
+  _machineBox(view, fit) {
+    let left = fit && Number.isFinite(fit.left) ? fit.left : 0;
+    let top = fit && Number.isFinite(fit.top) ? fit.top : 0;
+    const pts = view.framePoints;
+    if (Array.isArray(pts) && typeof view.project === 'function') {
+      for (const p of pts) {
+        const q = view.project(-Math.abs(p.x), p.y, p.z);
+        if (Number.isFinite(q.x)) left = Math.min(left, q.x);
+        if (Number.isFinite(q.y)) top = Math.min(top, q.y);
+      }
+    }
+    return { left, top };
+  }
+
+  // 取景：底部没有按钮了，只留投币提示那一小条和安全区；HUD 竖排时在机器旁边，不用让；
+  // 压成顶栏时如果压到机器，就把机器往下让
+  frameCamera(view) {
+    this._view = view;
+    const bottom = this._safeArea().bottom + HINT_ROOM;
+    let mode = this._pickLayout();
+    this._setLayout(mode);
+    let box = this._machineBox(view, view.frame({ bottom }));
+
+    if (mode === 'col' && this._hudRect().right > box.left - 8) {
+      // 机器比估计的宽，竖排会压到它：改用顶栏
+      mode = 'bar';
+      this._setLayout(mode);
+    }
+    if (mode === 'bar') {
+      const hud = this._hudRect();
+      const top = hud.bottom + 2;
+      box = this._machineBox(view, view.frame({ top, bottom }));
+      // 机器是被宽度卡住的（手机竖屏）：上下还有空，把顶上的空让给第三行小条，机器不会因此变小
+      const spare = 2 * (box.top - top - 10);
+      if (spare > 4) view.frame({ top: top + Math.min(spare, CHIP_ROW), bottom });
+      // 提示条排在 HUD 下面（toast() 里还会按当时的 HUD 高度再量一次）
+      document.documentElement.style.setProperty('--toast-top', `${Math.round(hud.bottom + 8)}px`);
+    } else {
+      // 竖排：提示条贴着屏幕顶（CSS 默认值）
+      document.documentElement.style.removeProperty('--toast-top');
+    }
+  }
+}
+
+// 主要靠触屏操作的设备？（有鼠标 / 触控板的触屏笔记本算键盘设备）
+function detectTouch() {
+  const mq = (q) => typeof matchMedia === 'function' && matchMedia(q).matches;
+  if (mq('(pointer: coarse)')) return true;
+  if ((navigator.maxTouchPoints || 0) > 0 && !mq('(any-pointer: fine)')) return true;
+  return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+}

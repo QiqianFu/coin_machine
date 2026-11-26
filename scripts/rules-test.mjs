@@ -1,0 +1,325 @@
+// 规则模块的无头检查（不跑物理，几秒钟跑完）：node scripts/rules-test.mjs
+//
+//  1. 转盘诚实性：大量抽样，各格频率是否均匀；结果是不是「指针实际指着的那一格」；普通盘恰好 1 格超级。
+//  2. 老虎机诚实性：每个转轮各格频率是否均匀、三个转轮是否独立（三连的频率对不对）、结果是不是中线上的那一格。
+//  3. 规则状态机：用一个假的 sim（只有时间和事件，没有物理）跑各种场景——
+//     奖励硬币全部从出币口出来、间隔不小于 outlet.gap、和玩家连投互不饿死；奖励硬币进筐不触发；
+//     集齐小球进特殊状态、计数清零；特殊状态和转盘排队互不打架；「硬币用完」的判定。
+//  4. 按配置算出来的理论数值：每次转盘 / 超级转盘 / 红 / 蓝各值多少枚。
+import { Wheel } from '../src/wheel.js';
+import { Slot } from '../src/slot.js';
+import { Rules } from '../src/rules.js';
+import level from '../src/levels/level1.js';
+import cfg from '../src/levels/level1.wheel.js';
+
+let failed = 0;
+const check = (ok, msg) => {
+  console.log(`${ok ? '  ✓' : '  ✗ 失败：'} ${msg}`);
+  if (!ok) failed++;
+};
+const makeRng = (seed) => () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+const TAU = Math.PI * 2;
+const mod = (a, n) => ((a % n) + n) % n;
+// 卡方的 99.9% 分位数近似（自由度 k）：均匀的话几乎不会超过
+const chiLimit = (k) => k + 3.09 * Math.sqrt(2 * k) + 4;
+
+// ---------- 1. 转盘 ----------
+console.log('转盘');
+{
+  check(cfg.normal.filter((s) => s.reward.super).length === 1, '普通转盘恰好 1 格超级转盘');
+  check(cfg.super.every((s) => s.reward.coins >= 10), `超级转盘每格都不少于 ×10（${cfg.super.map((s) => s.reward.coins).join(' / ')}）`);
+  const N = 80000;
+  // 第三组：队列里一直排着 8 次（触发「排队多了加快」），加快只该改时长，不该改概率
+  for (const [mode, backlog] of [['normal', 1], ['super', 1], ['normal', 8]]) {
+    const wheel = new Wheel(cfg, makeRng(mode === 'normal' ? backlog : 2));
+    const n = cfg[mode].length;
+    const seg = TAU / n;
+    const counts = new Array(n).fill(0);
+    let mismatch = 0;
+    let nearEdge = 0;
+    let done = 0;
+    let guard = 0;
+    let spinTime = 0;
+    for (let i = 0; i < backlog; i++) wheel.enqueue({ mode });
+    while (done < N && guard++ < N * 400) {
+      wheel.update(0.05);
+      if (wheel.state === 'spin') spinTime += 0.05;
+      for (const e of wheel.events) {
+        if (e.type !== 'result' || e.mode !== mode) continue;
+        done++;
+        counts[e.index]++;
+        // 独立验算：盘面第 i 格画在「没转时正上方顺时针第 i 格」，转盘逆时针转了 angle，
+        // 指针（正上方）落在第 i 格的条件是 angle 落在 [(i - 0.5), (i + 0.5)) × 每格弧度 里
+        const a = mod(wheel.angle, TAU);
+        const i = mod(Math.floor(a / seg + 0.5), n);
+        if (i !== e.index || e.seg !== cfg[mode][e.index]) mismatch++;
+        const off = Math.abs(mod(a - e.index * seg + Math.PI, TAU) - Math.PI) / seg; // 离格子中心多远（0 ~ 0.5）
+        if (off > 0.5 - 0.11) nearEdge++;
+        wheel.enqueue({ mode });
+      }
+      wheel.events.length = 0;
+    }
+    const exp = N / n;
+    const chi = counts.reduce((s, c) => s + ((c - exp) * (c - exp)) / exp, 0);
+    const name = (mode === 'normal' ? '普通盘' : '超级盘') + (backlog > 1 ? `（排队 ${backlog} 次，平均每次转 ${(spinTime / N).toFixed(2)} 秒）` : `（平均每次转 ${(spinTime / N).toFixed(2)} 秒）`);
+    check(done === N, `${name}：转了 ${done} 次`);
+    check(mismatch === 0, `${name}：结果都是指针实际指着的那一格（不一致 ${mismatch} 次）`);
+    check(nearEdge === 0, `${name}：没有停在格线附近（离格线不足 11% 格宽的有 ${nearEdge} 次）`);
+    check(chi < chiLimit(n - 1), `${name}：各格等概率（频率 ${counts.map((c) => ((c / N) * 100).toFixed(2)).join(' / ')} %，卡方 ${chi.toFixed(1)}，上限 ${chiLimit(n - 1).toFixed(1)}）`);
+  }
+}
+
+// ---------- 2. 老虎机 ----------
+console.log('老虎机');
+{
+  const strip = cfg.blue.reel;
+  const n = strip.length;
+  const slot = new Slot(cfg.blue, makeRng(3));
+  const N = 120000;
+  const counts = [0, 1, 2].map(() => new Array(n).fill(0));
+  let triples = 0;
+  let mismatch = 0;
+  let sumTotal = 0;
+  for (let k = 0; k < N; k++) {
+    slot.start();
+    let guard = 0;
+    while (slot.state !== 'idle' && guard++ < 10000) slot.update(0.25);
+    const r = slot.result;
+    r.indices.forEach((ix, i) => {
+      counts[i][ix]++;
+      const at = mod(Math.round(slot.reels[i].pos), n);
+      if (at !== ix || r.values[i] !== strip[ix] || slot.reels[i].pos !== Math.round(slot.reels[i].pos)) mismatch++;
+    });
+    if (r.triple) triples++;
+    if (r.triple !== r.values.every((v) => v === r.values[0]) || r.sum !== r.values[0] + r.values[1] + r.values[2]) mismatch++;
+    sumTotal += r.sum * (r.triple ? cfg.blue.tripleMult : 1);
+    slot.events.length = 0;
+  }
+  check(mismatch === 0, `结果都是中线上实际停着的那一格，和 / 三连的判断正确（不一致 ${mismatch} 次）`);
+  counts.forEach((c, i) => {
+    const exp = N / n;
+    const chi = c.reduce((s, v) => s + ((v - exp) * (v - exp)) / exp, 0);
+    check(chi < chiLimit(n - 1), `第 ${i + 1} 个转轮各格等概率（卡方 ${chi.toFixed(1)}，上限 ${chiLimit(n - 1).toFixed(1)}）`);
+  });
+  // 三连的理论概率 = Σ (这个数字在带子上的格数 / 总格数)^3
+  const freq = {};
+  for (const v of strip) freq[v] = (freq[v] || 0) + 1;
+  const pTriple = Object.values(freq).reduce((s, c) => s + Math.pow(c / n, 3), 0);
+  const sd = Math.sqrt(pTriple * (1 - pTriple) / N);
+  check(Math.abs(triples / N - pTriple) < 4 * sd, `三个转轮互相独立：三连频率 ${((triples / N) * 100).toFixed(2)}%，理论 ${(pTriple * 100).toFixed(2)}%`);
+  console.log(`    每转一次平均出 ${(sumTotal / N).toFixed(2)} 枚`);
+}
+
+// ---------- 3. 规则状态机（假的 sim）----------
+console.log('规则状态机');
+
+// 只有时间和事件的假 sim。basketP：玩家 / 连射的硬币出口后 0.8 秒进筐的概率；每枚硬币 2 秒后从正面掉出来
+function fakeSim({ basketP = 0, winP = 1, rng = makeRng(9) } = {}) {
+  const sim = {
+    dt: 1 / 120,
+    time: 0,
+    coins: [],
+    events: [],
+    guardsOn: false,
+    drops: [],
+    balls: [],
+    _later: [],
+    dropCoin() {
+      const coin = { id: this.drops.length + 1, kind: 'coin', type: 'gold', value: 1 };
+      this.drops.push({ t: this.time, coin });
+      if (rng() < basketP) this._later.push({ at: this.time + 0.8, e: { type: 'basket', coin, x: 0, y: 8, z: 0 } });
+      if (rng() < winP) this._later.push({ at: this.time + 2, e: { type: 'win', coin, x: 0, y: 0, z: 6 } });
+      return coin;
+    },
+    spawnBall(color) {
+      this.balls.push(color);
+    },
+    setGuards(on) {
+      this.guardsOn = on;
+    },
+    step() {
+      this.time += this.dt;
+      this._later = this._later.filter((l) => (l.at <= this.time ? (this.events.push(l.e), false) : true));
+    },
+    winBall(color) {
+      this.events.push({ type: 'win', coin: { kind: 'ball', type: color, value: 0 }, x: 0, y: 0, z: 6 });
+    },
+  };
+  return sim;
+}
+const run = (rules, seconds, each) => {
+  const n = Math.round(seconds / rules.sim.dt);
+  for (let i = 0; i < n; i++) {
+    if (each) each();
+    rules.step();
+  }
+};
+
+{
+  // 奖励出币：全部从出币口出来，间隔不小于 outlet.gap；玩家按住连投时双方都不被饿死
+  const sim = fakeSim({ winP: 0 });
+  const rules = new Rules({ ...level, rules: { ...level.rules, startCoins: 1000 } }, cfg, sim, makeRng(4));
+  rules.debugPay(100);
+  run(rules, 40, () => rules.playerDrop());
+  const bonus = sim.drops.filter((d) => d.coin.src === 'bonus');
+  const player = sim.drops.filter((d) => d.coin.src === 'player');
+  let minGap = Infinity;
+  for (let i = 1; i < sim.drops.length; i++) minGap = Math.min(minGap, sim.drops[i].t - sim.drops[i - 1].t);
+  const maxWait = (list, until) => {
+    let w = 0;
+    for (let i = 1; i < list.length && list[i].t <= until; i++) w = Math.max(w, list[i].t - list[i - 1].t);
+    return w;
+  };
+  const end = bonus[bonus.length - 1].t;
+  check(bonus.length === 100 && rules.payoutPending === 0, `×100 的奖励全部从出币口出来（${bonus.length} 枚），用时 ${(end - bonus[0].t).toFixed(1)} 秒（玩家同时按住连投）`);
+  check(minGap >= cfg.outlet.gap - 1e-6, `出币口相邻两枚的间隔不小于 ${cfg.outlet.gap} 秒（最小 ${minGap.toFixed(3)}）`);
+  check(maxWait(player, end) < 0.5 && maxWait(bonus, end) < 0.5, `出奖励期间谁也没被饿死：玩家最长等 ${maxWait(player, end).toFixed(2)} 秒，奖励最长等 ${maxWait(bonus, end).toFixed(2)} 秒`);
+  check(rules.balance === 1000 - player.length, `奖励出币不扣玩家的币（投了 ${player.length} 枚，余额 ${rules.balance}）`);
+
+  // 没人投币时 ×100 要多久
+  const sim2 = fakeSim({ winP: 0 });
+  const r2 = new Rules(level, cfg, sim2, makeRng(4));
+  r2.debugPay(100);
+  run(r2, 40);
+  check(sim2.drops.length === 100, `没人投币时 ×100 出完用时 ${(sim2.drops[99].t - sim2.drops[0].t).toFixed(1)} 秒`);
+}
+
+{
+  // 进筐：玩家的硬币排一次转盘；奖励硬币不触发
+  const sim = fakeSim();
+  const rules = new Rules(level, cfg, sim, makeRng(5));
+  sim.events.push({ type: 'basket', coin: { src: 'player' }, x: 0, y: 0, z: 0 });
+  sim.events.push({ type: 'basket', coin: { src: 'bonus' }, x: 0, y: 0, z: 0 });
+  rules.step();
+  check(rules.stats.baskets.spin === 1 && rules.stats.baskets.none === 1 && rules.wheel.busy, '玩家的硬币进筐排一次转盘，奖励硬币进筐不触发');
+  run(rules, 12);
+  const total = rules.stats.results.normal.reduce((a, b) => a + b, 0);
+  check(total === 1 && !rules.wheel.busy, '只转了 1 次');
+}
+
+{
+  // 普通盘每一格的奖励都发对；转到超级格接着转超级盘
+  const sim = fakeSim({ winP: 0 });
+  const rules = new Rules(level, cfg, sim, makeRng(6));
+  let ok = true;
+  cfg.normal.forEach((seg, i) => {
+    const before = { pay: sim.drops.length, balls: sim.balls.length, sup: rules.stats.specials.super };
+    rules.debugSpin('normal', i);
+    run(rules, 40);
+    const r = seg.reward;
+    const got = { pay: sim.drops.length - before.pay, balls: sim.balls.slice(before.balls), sup: rules.stats.specials.super - before.sup };
+    if (r.coins && (got.pay !== r.coins || got.balls.length)) ok = false;
+    if (r.ball && (got.pay !== 0 || got.balls.length !== 1 || got.balls[0] !== r.ball)) ok = false;
+    if (r.super && (got.sup !== 1 || got.pay < 10 || rules.wheel.mode !== 'normal')) ok = false;
+  });
+  check(ok, '普通盘 8 格逐格指定：×N 出 N 枚、红 / 蓝球掉对应的球、超级格接着转一次超级盘再回到普通盘');
+}
+
+{
+  // 小球：集齐 3 个进特殊状态，计数清零，可以再集；特殊状态要等转盘空下来
+  const sim = fakeSim({ winP: 0 });
+  const rules = new Rules(level, cfg, sim, makeRng(7));
+  sim.winBall('red');
+  sim.winBall('red');
+  rules.step();
+  check(rules.balls.red === 2 && rules.mode === 'wheel', '2 个红球：还没触发');
+  rules.debugSpin('normal', 0); // 转盘正在转的时候凑齐
+  run(rules, 0.5);
+  sim.winBall('red');
+  sim.winBall('red'); // 多出来的 1 个留到下一轮
+  rules.step();
+  check(rules.mode === 'wheel' && rules.wheel.state === 'spin' && rules.hud().balls.red === 4, '转盘在转的时候凑齐：先不进场（计数显示 4）');
+  let seen = [];
+  run(rules, 40, () => {
+    for (const e of rules.events) if (e.type === 'special') seen.push(`${e.name}:${e.phase}`);
+    rules.events.length = 0;
+  });
+  check(seen.join(' ') === 'red:start red:run red:summary red:end', `转盘停下后进红色狂热，走完 进场 → 进行 → 结算 → 结束（${seen.join(' ')}）`);
+  check(rules.balls.red === 1 && rules.mode === 'wheel', '进场时扣掉 3 个，剩 1 个留着再集');
+  const fever = sim.drops.filter((d) => d.coin.src === 'fever');
+  check(fever.length === cfg.red.shots, `狂热免费连射 ${fever.length} 枚`);
+  check(!sim.guardsOn && rules.guardLeft === 0, '狂热结束后护栏按时降下');
+
+  // 狂热期间进筐：直接出币，不转盘
+  rules.debugSpecial('red');
+  run(rules, cfg.red.intro + 1);
+  const spinsBefore = rules.stats.baskets.spin;
+  const pendBefore = rules.stats.granted.red;
+  sim.events.push({ type: 'basket', coin: { src: 'player' }, x: 0, y: 0, z: 0 });
+  sim.events.push({ type: 'basket', coin: { src: 'fever' }, x: 0, y: 0, z: 0 });
+  sim.events.push({ type: 'basket', coin: { src: 'bonus' }, x: 0, y: 0, z: 0 });
+  rules.step();
+  check(
+    sim.guardsOn && rules.stats.baskets.spin === spinsBefore && rules.stats.granted.red - pendBefore === 2 * cfg.red.perBasket,
+    `狂热期间护栏升着；玩家和连射的硬币进筐各直接出 ${cfg.red.perBasket} 枚，不转盘；奖励硬币不算`,
+  );
+  run(rules, 40);
+
+  // 蓝色：集齐进老虎机；期间进筐的转盘排队，结束后接着转
+  sim.winBall('blue');
+  sim.winBall('blue');
+  sim.winBall('blue');
+  const blueBefore = rules.stats.granted.blue;
+  run(rules, cfg.blue.intro + 0.5);
+  check(rules.mode === 'blue' && rules.balls.blue === 0 && rules.hud().special === cfg.blue.name, '3 个蓝球：进蓝色老虎机，计数清零');
+  sim.events.push({ type: 'basket', coin: { src: 'player' }, x: 0, y: 0, z: 0 });
+  rules.step();
+  check(rules.wheel.pending === 1 && rules.wheel.state === 'idle', '老虎机期间进筐：转盘次数排队等着');
+  const n0 = rules.stats.results.normal.reduce((a, b) => a + b, 0);
+  run(rules, 60);
+  check(rules.stats.slotSpins === cfg.blue.spins, `老虎机转了 ${rules.stats.slotSpins} 次，共出 ${rules.stats.granted.blue - blueBefore} 枚`);
+  check(rules.mode === 'wheel' && rules.stats.results.normal.reduce((a, b) => a + b, 0) === n0 + 1, '老虎机结束后回到转盘，把排队的那一次转掉');
+
+  // 调试入口指定三连
+  const before = rules.stats.granted.blue;
+  rules.debugSpecial('blue', [5, 5, 5]);
+  run(rules, cfg.blue.intro + cfg.blue.spin + cfg.blue.reelGap * 2 + 0.5);
+  const v = cfg.blue.reel[5];
+  check(rules.stats.granted.blue - before === v * 3 * cfg.blue.tripleMult, `指定三个 ${v}：三连，出 ${v}×3×${cfg.blue.tripleMult} = ${rules.stats.granted.blue - before} 枚`);
+  run(rules, 60);
+}
+
+{
+  // 硬币用完的判定：转盘没转完 / 奖励没出完 / 特殊状态进行中都不算
+  const sim = fakeSim({ winP: 0 });
+  const rules = new Rules({ ...level, rules: { ...level.rules, startCoins: 1 } }, cfg, sim, makeRng(8));
+  rules.playerDrop();
+  rules.step();
+  check(rules.balance === 0 && !rules.broke, '最后一枚刚投出去：不算用完');
+  rules.debugSpin('super', 7); // ×100
+  rules.debugSpecial('red');
+  rules.debugSpecial('blue');
+  let early = false;
+  let busyUntil = 0;
+  run(rules, 120, () => {
+    if (rules.busy) busyUntil = sim.time;
+    if (rules.broke && sim.time < busyUntil + cfg.overDelay - 0.1) early = true;
+  });
+  check(!early && rules.broke, `超级转盘 + 红 + 蓝 + 出币全部结束后再过 ${cfg.overDelay} 秒才判「硬币用完」（全部结束于 ${busyUntil.toFixed(0)} 秒）`);
+  check(sim.drops.filter((d) => d.coin.src === 'bonus').length === rules.stats.granted.super + rules.stats.granted.red + rules.stats.granted.blue, '期间记下的奖励全部出完');
+}
+
+// ---------- 4. 理论数值 ----------
+console.log('按配置算的理论数值（枚）');
+{
+  const avgCoins = (segs) => segs.reduce((s, x) => s + (x.reward.coins || 0), 0) / segs.length;
+  const strip = cfg.blue.reel;
+  const n = strip.length;
+  let slotEv = 0;
+  for (const a of strip) for (const b of strip) for (const c of strip) slotEv += (a + b + c) * (a === b && b === c ? cfg.blue.tripleMult : 1);
+  slotEv /= n * n * n;
+  const p = 0.114; // 进筐率（实测，见 economy.mjs 的输出）
+  const superEv = avgCoins(cfg.super);
+  const blueEv = slotEv * cfg.blue.spins;
+  const redEv = cfg.red.shots * (1 + p * cfg.red.perBasket);
+  const balls = (c) => cfg.normal.filter((s) => s.reward.ball === c).length / cfg.normal.length;
+  const spinEv = avgCoins(cfg.normal) + superEv / cfg.normal.length + (balls('red') * redEv + balls('blue') * blueEv) / cfg.ballGoal;
+  console.log(`    超级转盘一次：平均 ${superEv.toFixed(1)}（${Math.min(...cfg.super.map((s) => s.reward.coins))} ~ ${Math.max(...cfg.super.map((s) => s.reward.coins))}）`);
+  console.log(`    红色狂热一次：连射 ${cfg.red.shots} 枚 + 进筐约 ${(cfg.red.shots * p * cfg.red.perBasket).toFixed(1)} 枚 ≈ ${redEv.toFixed(1)}（不算玩家自己多投的、不算护栏）`);
+  console.log(`    蓝色老虎机一次：${cfg.blue.spins} 次 × ${slotEv.toFixed(2)} ≈ ${blueEv.toFixed(1)}`);
+  console.log(`    普通转盘一次：直接硬币 ${avgCoins(cfg.normal).toFixed(2)} + 超级 ${(superEv / cfg.normal.length).toFixed(2)} + 小球折算 ${((balls('red') * redEv + balls('blue') * blueEv) / cfg.ballGoal).toFixed(2)} ≈ ${spinEv.toFixed(2)}`);
+  console.log(`    进筐率按 ${(p * 100).toFixed(1)}% 算：每投 1 枚大约带来 ${(p * spinEv).toFixed(2)} 枚奖励硬币进场`);
+}
+
+console.log(failed ? `\n有 ${failed} 项没通过` : '\n全部通过');
+process.exit(failed ? 1 : 0);
