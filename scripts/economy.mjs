@@ -290,7 +290,8 @@ async function main() {
   const dF = tot((r) => r.drops.fever);
   console.log(`\n台面：正面出币 ${wins}，侧漏 ${lost}（正面占 ${pct(wins, wins + lost)}）；场上硬币 开局 ${r0.coins0} → 结束时平均 ${f0(avg(rows.map((r) => r.coinsEnd)))}，峰值 ${Math.max(...rows.map((r) => r.maxCoins))}`);
   console.log(`出币口：玩家 ${dP} 枚，奖励 ${dB} 枚，狂热连射 ${dF} 枚（每投 1 枚玩家币，另有 ${((dB + dF) / dP).toFixed(2)} 枚奖励币进场）`);
-  console.log(`进筐：玩家 / 连射的硬币 ${baskSpin + baskFever} 次（进筐率 ${pct(baskSpin + baskFever, dP + dF)}），其中转盘 ${baskSpin}、狂热直接出币 ${baskFever}；奖励币进筐 ${baskNone} 次（不触发）`);
+  // 从出币口出来的硬币（玩家投的、连射的、奖励出的）进筐都算
+  console.log(`进筐：${baskSpin + baskFever} 次（占出币口出币总数的 ${pct(baskSpin + baskFever, dP + dF + dB)}），其中抽奖 ${baskSpin}、狂热直接出币 ${baskFever}`);
   console.log(`钉板里同时最多 ${Math.max(...rows.map((r) => r.maxBoard))} 枚，待出的奖励最多攒到 ${Math.max(...rows.map((r) => r.maxPending))} 枚，卡币轻推 ${tot((r) => r.nudges)} 次，玩家投币被挤着等超过 0.5 秒 ${tot((r) => r.starved)} 次`);
 
   console.log(`转盘排队：最多同时排 ${Math.max(...rows.map((r) => r.maxQueue))} 次，结束时还排着 ${tot((r) => r.queueEnd)} 次（${n} 局合计）`);

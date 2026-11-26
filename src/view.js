@@ -8,7 +8,6 @@ import {
   steelTexture,
   shelfTexture,
   pusherFrontTexture,
-  beamTexture,
   netTexture,
   marqueeTexture,
   apronTexture,
@@ -39,7 +38,6 @@ export class View {
     this.guardAnim = 0;
     this.themeBlend = 0; // 0 平时 → 1 红 / 蓝特殊状态
     this.themeColor = new THREE.Color(0xff3040);
-    this.nextArm = -1; // 交替投币时下一枚从哪个摆臂出（-1 = 两边一样亮）
 
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -549,7 +547,8 @@ export class View {
     }
   }
 
-  // 顶部的出币滑道：两根并排的「雨刷」绕同一个支点来回扫，硬币从它们中间滑出来
+  // 顶部的两根雨刷（像汽车雨刮器：各有各的轴心，同步摆）+ 正中间的出币口。
+  // 摆臂是实体（碰撞体在 sim 里）：硬币从出币口掉出来，落在斜着的那根摆臂上滚下去
   _buildWipers() {
     const scene = this.scene;
     const g = this.cfg.geo;
@@ -557,101 +556,81 @@ export class View {
     const M = this.mats;
     const wp = g.wipers;
     const R = this.cfg.coin.radius;
-    const beamMap = beamTexture();
+    const zArm = L.glassZ1 + 0.05; // 摆臂贴在玻璃外面
     this.wiperArms = [];
 
-    this.sim.wipers.forEach((w, i) => {
-      // 屏幕上的扫过痕迹：一个淡淡的扇形 + 末端的弧线
-      const a0 = -Math.PI / 2 - wp.swing;
-      const fan = new THREE.Mesh(
-        new THREE.RingGeometry(0.3, w.len, 40, 1, a0, wp.swing * 2),
-        new THREE.MeshBasicMaterial({
-          color: 0xbfe8ff,
-          transparent: true,
-          opacity: 0.11,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-          toneMapped: false,
-        }),
-      );
-      const arc = new THREE.Mesh(
-        new THREE.RingGeometry(w.len - 0.025, w.len + 0.025, 40, 1, a0, wp.swing * 2),
-        new THREE.MeshBasicMaterial({ color: 0xbfe8ff, transparent: true, opacity: 0.4, depthWrite: false, toneMapped: false }),
-      );
-      fan.position.set(w.x, w.y, this.screen.frontZ + 0.001);
-      arc.position.set(w.x, w.y, this.screen.frontZ + 0.0015);
-      scene.add(fan, arc);
-
-      // 支点：从背板穿过玻璃的转轴 + 玻璃外面的轴帽
+    this.sim.wipers.forEach((w) => {
+      // 轴心：从背板穿过玻璃的转轴 + 玻璃外面的轴座和螺母
       const zFront = L.glassZ1 + 0.16;
-      const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, zFront - g.backWallZ, 12), M.chrome);
+      const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, zFront - g.backWallZ, 12), M.chrome);
       axle.rotation.x = Math.PI / 2;
       axle.position.set(w.x, w.y, (zFront + g.backWallZ) / 2);
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.1, 20), M.wall);
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, 0.1, 20), M.wall);
       cap.rotation.x = Math.PI / 2;
       cap.position.set(w.x, w.y, zFront);
-      const nut = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.14, 6), M.gold);
+      const nut = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.14, 6), M.gold);
       nut.rotation.x = Math.PI / 2;
       nut.position.set(w.x, w.y, zFront + 0.03);
       scene.add(axle, cap, nut);
 
-      // 滑道（局部坐标里朝 -y，rotation.z = sim 给的偏角）：
-      // 两根并排的雨刷，中间的间隙刚好一枚硬币宽，硬币顺着中间滑出来
+      // 摆臂（局部坐标里朝 -y，rotation.z = sim 给的偏角）：一根雨刷 = 黑胶条 + 压在上面的镀铬骨架和卡扣
       const arm = new THREE.Group();
-      const half = (wp.gap ?? R * 2 + 0.06) / 2;
-      const bladeLen = w.len + R * 0.6;
-      const rod = new THREE.Group();
-      const blade = new THREE.Group();
-      for (const sgn of [-1, 1]) {
-        // 胶条：贴着玻璃的那一条黑边
-        const rubber = new THREE.Mesh(new THREE.BoxGeometry(0.11, bladeLen, 0.03), M.rubber);
-        rubber.position.set(sgn * (half + 0.055), -bladeLen / 2, 0);
-        // 压在胶条上的镀铬骨架和几个卡扣
-        const spine = new THREE.Mesh(new THREE.BoxGeometry(0.05, bladeLen - 0.08, 0.05), M.chrome);
-        spine.position.set(sgn * (half + 0.075), -bladeLen / 2, 0.035);
-        blade.add(rubber);
-        rod.add(spine);
-        for (let k = 0; k < 4; k++) {
-          const clip = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 0.04), M.chrome);
-          clip.position.set(sgn * (half + 0.06), -bladeLen * (0.12 + 0.25 * k), 0.02);
-          rod.add(clip);
-        }
+      const len = w.len;
+      const rubber = new THREE.Mesh(new THREE.BoxGeometry(wp.thick, len, g.channelGap + 0.3), M.rubber);
+      rubber.position.set(0, -len / 2, -0.12); // 胶条穿过玻璃一直伸到钉板里：硬币就是在它上面滚的
+      const spine = new THREE.Mesh(new THREE.BoxGeometry(0.05, len - 0.1, 0.05), M.chrome);
+      spine.position.set(0, -len / 2, 0.05);
+      arm.add(rubber, spine);
+      for (let k = 0; k < 4; k++) {
+        const clip = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 0.05), M.chrome);
+        clip.position.set(0, -len * (0.14 + 0.25 * k), 0.04);
+        arm.add(clip);
       }
-      // 支点处把两根摆臂连起来的横梁
-      const yoke = new THREE.Mesh(new THREE.BoxGeometry(half * 2 + 0.3, 0.16, 0.06), M.chrome);
-      yoke.position.set(0, 0, 0.03);
-      rod.add(yoke);
-      // 出口：两根摆臂末端的金色端头（投币时会张一下）
-      const ring = new THREE.Group();
-      for (const sgn of [-1, 1]) {
-        const tip = new THREE.Mesh(new THREE.SphereGeometry(0.085, 14, 10), M.gold);
-        tip.position.set(sgn * (half + 0.06), 0, 0.02);
-        ring.add(tip);
-      }
-      ring.position.set(0, -bladeLen, 0);
-      // 瞄准提示：沿摆臂方向的一小段光束
-      const beamMat = new THREE.MeshBasicMaterial({
-        map: beamMap,
-        color: 0xfff2a0,
-        transparent: true,
-        opacity: 0.5,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-        toneMapped: false,
-      });
-      const beam = new THREE.Mesh(new THREE.PlaneGeometry(0.09, 1.7), beamMat);
-      beam.position.set(0, -bladeLen - 0.12 - 0.85, 0.02);
-      beam.renderOrder = 7;
-      arm.add(rod, blade, ring, beam);
-      arm.position.set(w.x, w.y, L.glassZ1 + 0.05);
+      // 轴心处的摇臂座、末端的金色端头
+      const hubArm = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.34, 0.06), M.chrome);
+      hubArm.position.set(0, -0.12, 0.05);
+      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.075, 14, 10), M.gold);
+      tip.position.set(0, -len, 0.03);
+      arm.add(hubArm, tip);
+      arm.position.set(w.x, w.y, zArm);
       scene.add(arm);
-      this.wiperArms.push({ arm, ring, beamMat, kick: 0 });
+      this.wiperArms.push({ arm });
     });
+
+    // 出币口：顶罩正中间往下伸出来的一个小口子，硬币从它后面掉出来（刚出现的那一瞬间被它挡着）
+    {
+      const inlet = this.sim.inlet;
+      const half = R + 0.14;
+      const y0 = inlet.y - R - 0.06; // 口子的下沿，正好盖住刚出现的硬币
+      const z0 = L.glassZ1 + 0.01;
+      const grp = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.BoxGeometry(half * 2, g.topY - y0, 0.2), M.wall);
+      body.position.set(0, (g.topY + y0) / 2, 0.1);
+      body.castShadow = true;
+      // 下沿一圈金边 + 一条暖色的灯，投币时闪一下
+      const lip = new THREE.Mesh(new THREE.BoxGeometry(half * 2 + 0.08, 0.07, 0.24), M.gold);
+      lip.position.set(0, y0, 0.1);
+      this.inletMat = new THREE.MeshBasicMaterial({ color: 0xffc23a, toneMapped: false });
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(half * 1.5, 0.05, 0.02), this.inletMat);
+      lamp.position.set(0, y0 + 0.14, 0.205);
+      // 口子正面一个朝下的箭头
+      const sh = new THREE.Shape();
+      sh.moveTo(-0.17, 0.1);
+      sh.lineTo(0.17, 0.1);
+      sh.lineTo(0, -0.12);
+      sh.closePath();
+      const arrow = new THREE.Mesh(new THREE.ShapeGeometry(sh), this.inletMat);
+      arrow.position.set(0, (g.topY + y0) / 2 + 0.08, 0.205);
+      grp.add(body, lip, lamp, arrow);
+      grp.position.set(inlet.x, 0, z0);
+      scene.add(grp);
+      this.inletKick = 0;
+    }
   }
 
-  // 投币时让对应摆臂的出币环弹一下
-  kickWiper(i) {
-    if (this.wiperArms[i]) this.wiperArms[i].kick = 1;
+  // 投币时让出币口的灯闪一下
+  kickWiper() {
+    this.inletKick = 1;
   }
 
   // ---------- 硬币（实例化渲染）----------
@@ -838,15 +817,10 @@ export class View {
     this.pusherMesh.position.set(0, L.pusher.y, sim.pusherZ - L.pusher.h[2]);
     this.basketGroup.position.x = sim.basketX;
 
-    // 雨刮器
-    for (let i = 0; i < this.wiperArms.length; i++) {
-      const w = this.wiperArms[i];
-      w.arm.rotation.z = sim.wipers[i].angle;
-      w.kick = Math.max(0, w.kick - dt * 7);
-      w.ring.scale.set(1 + 0.25 * w.kick, 1, 1);
-      const on = this.nextArm < 0 || this.nextArm === i;
-      w.beamMat.opacity = (on ? 0.6 : 0.22) + 0.4 * w.kick;
-    }
+    // 雨刷 + 出币口的灯
+    for (let i = 0; i < this.wiperArms.length; i++) this.wiperArms[i].arm.rotation.z = sim.wipers[i].angle;
+    this.inletKick = Math.max(0, this.inletKick - dt * 6);
+    this.inletMat.color.setRGB(1, 0.76, 0.23).multiplyScalar(0.55 + 0.45 * Math.sin(t * 3) ** 2 + 1.2 * this.inletKick);
 
     // 篮筐进球闪光
     this.basketFlash = Math.max(0, this.basketFlash - dt * 1.8);

@@ -28,7 +28,8 @@ for (let sd = 1; sd <= nSeeds; sd++) {
   const count = { win: 0, lost: 0 };
   const step = () => {
     if (sim.time >= next) {
-      sim.dropCoin(n++ % 2);
+      sim.dropCoin();
+      n++;
       next = sim.time + 0.5 * (0.6 + rng() * 0.8);
     }
     sim.step();

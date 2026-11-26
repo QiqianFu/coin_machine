@@ -55,7 +55,7 @@ function generate() {
   const dropUntil = sim.time + seconds;
   while (sim.time < dropUntil) {
     if (sim.time >= next) {
-      sim.dropCoin(dropped++ % 2); // 左右雨刮器交替
+      if (sim.dropCoin()) dropped++;
       next = sim.time + 0.3 + rng() * 0.4;
     }
     sim.step();

@@ -159,7 +159,7 @@ const run = (rules, seconds, each) => {
   // 奖励出币：全部从出币口出来，间隔不小于 outlet.gap；玩家按住连投时双方都不被饿死
   const sim = fakeSim({ winP: 0 });
   const rules = new Rules({ ...level, rules: { ...level.rules, startCoins: 1000 } }, cfg, sim, makeRng(4));
-  rules.debugPay(100);
+  rules.debugPay(100, true); // 第二个参数：强制从出币口出（正常 100 枚会直接入账）
   run(rules, 40, () => rules.playerDrop());
   const bonus = sim.drops.filter((d) => d.coin.src === 'bonus');
   const player = sim.drops.filter((d) => d.coin.src === 'player');
@@ -179,22 +179,32 @@ const run = (rules, seconds, each) => {
   // 没人投币时 ×100 要多久
   const sim2 = fakeSim({ winP: 0 });
   const r2 = new Rules(level, cfg, sim2, makeRng(4));
-  r2.debugPay(100);
+  r2.debugPay(100, true);
   run(r2, 40);
   check(sim2.drops.length === 100, `没人投币时 ×100 出完用时 ${(sim2.drops[99].t - sim2.drops[0].t).toFixed(1)} 秒`);
+
+  // 大奖直接入账：不出币，余额和过关进度当场加上
+  const sim3 = fakeSim({ winP: 0 });
+  const r3 = new Rules(level, cfg, sim3, makeRng(4));
+  const b0 = r3.balance;
+  const big = cfg.payout.creditFrom;
+  r3.debugPay(big);
+  r3.debugPay(big - 1);
+  run(r3, 20);
+  check(
+    r3.balance === b0 + big && r3.won === big && sim3.drops.length === big - 1,
+    `一次 ${big} 枚直接入账（余额和进度各 +${big}），${big - 1} 枚的从出币口出`,
+  );
 }
 
 {
-  // 进筐：玩家的硬币排一次转盘；奖励硬币不触发
+  // 进筐：玩家的硬币和奖励硬币都排一次转盘
   const sim = fakeSim();
   const rules = new Rules(level, cfg, sim, makeRng(5));
   sim.events.push({ type: 'basket', coin: { src: 'player' }, x: 0, y: 0, z: 0 });
   sim.events.push({ type: 'basket', coin: { src: 'bonus' }, x: 0, y: 0, z: 0 });
   rules.step();
-  check(rules.stats.baskets.spin === 1 && rules.stats.baskets.none === 1 && rules.wheel.busy, '玩家的硬币进筐排一次转盘，奖励硬币进筐不触发');
-  run(rules, 12);
-  const total = rules.stats.results.normal.reduce((a, b) => a + b, 0);
-  check(total === 1 && !rules.wheel.busy, '只转了 1 次');
+  check(rules.stats.baskets.spin === 2 && rules.stats.baskets.none === 0 && rules.wheel.busy, '玩家的硬币和奖励硬币进筐各排一次转盘');
 }
 
 {
@@ -203,16 +213,17 @@ const run = (rules, seconds, each) => {
   const rules = new Rules(level, cfg, sim, makeRng(6));
   let ok = true;
   cfg.normal.forEach((seg, i) => {
-    const before = { pay: sim.drops.length, balls: sim.balls.length, sup: rules.stats.specials.super };
+    const before = { pay: sim.drops.length, balls: sim.balls.length, sup: rules.stats.specials.super, credit: rules.stats.credited };
     rules.debugSpin('normal', i);
     run(rules, 40);
     const r = seg.reward;
     const got = { pay: sim.drops.length - before.pay, balls: sim.balls.slice(before.balls), sup: rules.stats.specials.super - before.sup };
     if (r.coins && (got.pay !== r.coins || got.balls.length)) ok = false;
     if (r.ball && (got.pay !== 0 || got.balls.length !== 1 || got.balls[0] !== r.ball)) ok = false;
-    if (r.super && (got.sup !== 1 || got.pay < 10 || rules.wheel.mode !== 'normal')) ok = false;
+    // 超级盘的奖不出币，直接入账
+    if (r.super && (got.sup !== 1 || got.pay !== 0 || rules.stats.credited - before.credit < 10 || rules.wheel.mode !== 'normal')) ok = false;
   });
-  check(ok, '普通盘 8 格逐格指定：×N 出 N 枚、红 / 蓝球掉对应的球、超级格接着转一次超级盘再回到普通盘');
+  check(ok, '普通盘 8 格逐格指定：×N 出 N 枚、红 / 蓝球掉对应的球、超级格接着转一次超级盘（奖励直接入账）再回到普通盘');
 }
 
 {
@@ -250,8 +261,8 @@ const run = (rules, seconds, each) => {
   sim.events.push({ type: 'basket', coin: { src: 'bonus' }, x: 0, y: 0, z: 0 });
   rules.step();
   check(
-    sim.guardsOn && rules.stats.baskets.spin === spinsBefore && rules.stats.granted.red - pendBefore === 2 * cfg.red.perBasket,
-    `狂热期间护栏升着；玩家和连射的硬币进筐各直接出 ${cfg.red.perBasket} 枚，不转盘；奖励硬币不算`,
+    sim.guardsOn && rules.stats.baskets.spin === spinsBefore && rules.stats.granted.red - pendBefore === 3 * cfg.red.perBasket,
+    `狂热期间护栏升着；玩家、连射、奖励的硬币进筐各直接出 ${cfg.red.perBasket} 枚，不转盘`,
   );
   run(rules, 40);
 
@@ -286,7 +297,7 @@ const run = (rules, seconds, each) => {
   rules.playerDrop();
   rules.step();
   check(rules.balance === 0 && !rules.broke, '最后一枚刚投出去：不算用完');
-  rules.debugSpin('super', 7); // ×100
+  rules.debugSpin('normal', 4); // ×10：从出币口出（大奖会直接入账，那样就不算「用完」了）
   rules.debugSpecial('red');
   rules.debugSpecial('blue');
   let early = false;
@@ -295,8 +306,12 @@ const run = (rules, seconds, each) => {
     if (rules.busy) busyUntil = sim.time;
     if (rules.broke && sim.time < busyUntil + cfg.overDelay - 0.1) early = true;
   });
-  check(!early && rules.broke, `超级转盘 + 红 + 蓝 + 出币全部结束后再过 ${cfg.overDelay} 秒才判「硬币用完」（全部结束于 ${busyUntil.toFixed(0)} 秒）`);
-  check(sim.drops.filter((d) => d.coin.src === 'bonus').length === rules.stats.granted.super + rules.stats.granted.red + rules.stats.granted.blue, '期间记下的奖励全部出完');
+  check(!early && rules.broke, `转盘 + 红 + 蓝 + 出币全部结束后再过 ${cfg.overDelay} 秒才判「硬币用完」（全部结束于 ${busyUntil.toFixed(0)} 秒）`);
+  const g = rules.stats.granted;
+  check(
+    sim.drops.filter((d) => d.coin.src === 'bonus').length + rules.stats.credited === g.wheel + g.super + g.red + g.blue && rules.payoutPending === 0,
+    `期间的奖励全部发完（其中直接入账 ${rules.stats.credited} 枚）`,
+  );
 }
 
 // ---------- 4. 理论数值 ----------

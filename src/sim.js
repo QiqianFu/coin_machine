@@ -73,9 +73,14 @@ export class Sim {
     this.pusherPhase = -Math.PI / 2; // 从缩回状态开始
     this.pusherZ = 0;
     this.basketX = 0;
-    // 顶部两个雨刮器（0 左 1 右）：固定支点的摆臂。angle 是相对「竖直向下」的偏角，朝 +x 为正，每步更新
+    // 顶部两根雨刷（0 左 1 右）：各自绕自己的轴心摆的实体摆臂。angle 是相对「竖直向下」的偏角，朝 +x 为正，每步更新
     const wp = cfg.geo.wipers;
-    this.wipers = wp.pivots.map((pv) => ({ x: pv.x, y: pv.y, len: wp.len, angle: 0 }));
+    this.wipers = wp.pivots.map((pv) => ({ x: pv.x, y: pv.y, len: wp.len, angle: 0, body: null }));
+    // 出币口：机器最顶上、两个轴心正中间。硬币在这里出现，往下掉到摆臂上
+    this.inlet = {
+      x: wp.pivots.reduce((a, pv) => a + pv.x, 0) / wp.pivots.length,
+      y: cfg.geo.topY - cfg.coin.radius - 0.02,
+    };
     this.guardsOn = false;
     this.guardLift = 0; // 护栏升起程度：0 完全降下，1 完全升起（每步更新，渲染直接用它定高度）
     this._guardT = 0; // 升降进度（线性，0..1）；guardLift 是它缓动后的值
@@ -184,6 +189,22 @@ export class Sim {
     );
     this._frictionColliders.push(pc);
 
+    // 雨刷：每根一个运动学刚体，原点在轴心，摆臂是一根从轴心往下伸的细长条。
+    // 硬币在钉板里摩擦是 0、合成规则是 Max，所以硬币-摆臂的摩擦 = 摆臂自己的系数：硬币在摆臂上是滚的
+    const wp = g.wipers;
+    for (const w of this.wipers) {
+      w.body = this.world.createRigidBody(
+        R.RigidBodyDesc.kinematicPositionBased().setTranslation(w.x, w.y, L.channelZ).setRotation(quatZ(w.angle)),
+      );
+      this.world.createCollider(
+        R.ColliderDesc.cuboid(wp.thick / 2, w.len / 2, g.channelGap / 2)
+          .setTranslation(0, -w.len / 2, 0)
+          .setFriction(wp.friction)
+          .setRestitution(0.1),
+        w.body,
+      );
+    }
+
     // 篮筐：两个筐沿是实体，中间靠位置判定。
     // 沿水平滑轨做正弦往返（见 _updateMovers）；滑轨只是视觉件，这里不建碰撞体
     const bk = g.basket;
@@ -238,11 +259,12 @@ export class Sim {
       z: this.pusherZ - L.pusher.h[2],
     });
 
-    // 雨刮器：绕固定支点来回摆。摆臂没有碰撞体，硬币从末端生成（见 dropCoin）
+    // 雨刷：各自绕自己的轴心来回摆（偏角相同，所以两根始终平行）
     const wp = g.wipers;
     for (let i = 0; i < this.wipers.length; i++) {
-      this.wipers[i].angle =
-        wp.dirs[i] * wp.swing * Math.sin((this.time * TAU) / wp.period + wp.phases[i]);
+      const w = this.wipers[i];
+      w.angle = wp.dirs[i] * wp.swing * Math.sin((this.time * TAU) / wp.period + wp.phases[i]);
+      if (w.body) w.body.setNextKinematicRotation(quatZ(w.angle));
     }
 
     // 篮筐：x = amp * sin(ωt)，速度 ∝ cos(ωt) —— 在两端最慢（瞬时为 0）、经过中间时最快
@@ -380,29 +402,22 @@ export class Sim {
     return true;
   }
 
-  // 从第 i 个雨刮器（0 左 1 右）的末端投出一枚：沿摆臂方向射出，速度在基准值上 ±speedJitter 随机。
-  // 返回新硬币；如果整条摆臂上都没有空位（只有远超冷却时间的连发才会把出口堵满）就不投，返回 null
-  dropCoin(i = 0) {
+  // 从出币口放一枚硬币：出现在机器最顶上、两根雨刷的轴心之间，带一点往下的初速度（±speedJitter 随机），
+  // 之后落在倾斜的摆臂上、顺着它滚下去，全是物理引擎算的。
+  // 返回新硬币；出币口还被上一枚占着就不放，返回 null（调用方下一步再试）
+  dropCoin() {
     const wp = this.cfg.geo.wipers;
-    const w = this.wipers[i] ?? this.wipers[0]; // 现在只有一个出口，传几都是它
     const r = this.cfg.coin.radius;
-    const dx = Math.sin(w.angle);
-    const dy = -Math.cos(w.angle);
-    // 正常就在末端出生。万一末端还被占着（上一枚被钉子弹回来之类），沿摆臂往支点退一点再放，
-    // 整条摆臂都在通道内，退到哪里都不会和墙、钉子重叠
-    let d = w.len;
-    for (; d > 0; d -= r * 0.5) {
-      if (this._spawnFree(w.x + dx * d, w.y + dy * d, r)) break;
-    }
-    if (d <= 0) return null;
-    const speed = wp.exitSpeed * (1 + (this.rng() * 2 - 1) * wp.speedJitter);
+    const { x, y } = this.inlet;
+    if (!this._spawnFree(x, y, r)) return null;
+    const speed = wp.inletSpeed * (1 + (this.rng() * 2 - 1) * wp.speedJitter);
     return this.spawnCoin({
-      x: w.x + dx * d,
-      y: w.y + dy * d,
+      x,
+      y,
       z: this.layout.channelZ,
       upright: true,
-      vel: { x: dx * speed, y: dy * speed, z: 0 }, // 初速度在板面内
-      angvel: { x: 0, y: 0, z: (this.rng() - 0.5) * 8 },
+      vel: { x: 0, y: -speed, z: 0 }, // 初速度在板面内
+      angvel: { x: 0, y: 0, z: (this.rng() - 0.5) * 4 },
     });
   }
 
@@ -511,6 +526,7 @@ export class Sim {
       { x: this.basketX, y: this.cfg.geo.basket.y, z: this.layout.channelZ },
       true,
     );
+    for (const w of this.wipers) w.body.setRotation(quatZ(w.angle), true);
     for (const [code, x, y, z, qx, qy, qz, qw, resting] of snap.coins) {
       const type = code === 2 ? 'red' : code === 3 ? 'blue' : 'gold';
       const c = this.spawnCoin({ x, y, z, type, rot: { x: qx, y: qy, z: qz, w: qw } });

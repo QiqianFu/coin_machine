@@ -141,10 +141,10 @@ class Game {
     return this.rules.playerDrop();
   }
 
-  // 出币滑道末端此刻的位置（出币的火花喷在这里）
+  // 出币口的位置（出币的火花喷在这里）：机器最顶上、两根雨刷的轴心之间
   _chuteTip() {
-    const w = this.sim.wipers[0];
-    return { x: w.x + Math.sin(w.angle) * w.len, y: w.y - Math.cos(w.angle) * w.len, z: this.sim.layout.glassZ1 + 0.1 };
+    const p = this.sim.inlet;
+    return { x: p.x, y: p.y - this.cfg.coin.radius - 0.1, z: this.sim.layout.glassZ1 + 0.25 };
   }
 
   _handleEvents() {
@@ -183,7 +183,7 @@ class Game {
             view.burst(e.x, e.y, e.z + 0.4, 34, 0xff4050, 6);
             this._float(`进筐 +${e.pay}`, e.x, e.y + 0.9, e.z + 0.3, 'basket');
           } else {
-            // 奖励硬币进筐不算，只溅一点火星
+            // 不是从出币口出来的硬币（正常没有）：只溅一点火星
             view.burst(e.x, e.y, e.z + 0.4, 4, 0x8a8a9a, 2);
           }
           break;
@@ -246,8 +246,13 @@ class Game {
           break;
         }
         case 'payout':
-          // 大奖：出币口先喷一大把，后面每出一枚还有小火花（见 'drop'）
-          if (e.big) {
+          if (e.credit) {
+            // 大奖直接入账：不出币，余额跳一下
+            sfx.payoutBig();
+            ui.toast(`+${e.n} 枚 直接入账`, 'super');
+            ui.pop();
+          } else if (e.big) {
+            // 出币口先喷一大把，后面每出一枚还有小火花（见 'drop'）
             const tip = this._chuteTip();
             view.burst(tip.x, tip.y, tip.z, 50, 0xffd060, 6);
             sfx.payoutBig();

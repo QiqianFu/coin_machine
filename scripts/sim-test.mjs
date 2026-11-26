@@ -58,34 +58,22 @@ const D = level.coin.radius * 2;
   // 墙边间隙：要么 ≈ 0（贴墙钉），要么明显大于直径
   const badWall = wallGaps.filter((v) => v > 0.02 && v < D * 1.25);
 
-  // 雨刮器：扫一遍所有摆角，出生点（末端）到墙 / 顶 / 钉子的最小净空（已扣掉硬币半径）
+  // 雨刷（两根平行的实体摆臂）：扫一遍所有摆角。
+  //   末端到墙 / 到钉子的净空要大于硬币直径（否则摆臂会把硬币夹在墙或钉子上）；
+  //   两根摆臂之间最窄处的净宽也要大于直径（否则硬币在摆臂之间被夹住）
   const wp = g.wipers;
   let minWall = Infinity;
-  let minTop = Infinity;
   let minPeg = Infinity;
-  let minTipTip = Infinity;
   for (let k = 0; k <= 400; k++) {
-    const tips = wp.pivots.map((pv, i) => {
+    wp.pivots.forEach((pv, i) => {
       const a = wp.dirs[i] * wp.swing * Math.cos((k / 400) * Math.PI); // 摆角取遍 [-swing, swing]
-      return { x: pv.x + wp.len * Math.sin(a), y: pv.y - wp.len * Math.cos(a) };
+      const t = { x: pv.x + wp.len * Math.sin(a), y: pv.y - wp.len * Math.cos(a) };
+      minWall = Math.min(minWall, W - Math.abs(t.x) - wp.thick / 2 - D);
+      for (const p of L.pegs) minPeg = Math.min(minPeg, Math.hypot(p.x - t.x, p.y - t.y) - p.r - wp.thick / 2 - D);
     });
-    for (const t of tips) {
-      minWall = Math.min(minWall, W - Math.abs(t.x) - r);
-      for (const p of L.pegs) minPeg = Math.min(minPeg, Math.hypot(p.x - t.x, p.y - t.y) - p.r - r);
-    }
   }
-  for (const pv of wp.pivots) minTop = Math.min(minTop, g.topY - pv.y - r); // 往支点退的最高位置
-  // 两臂末端之间的最小距离（各自取遍所有摆角）
-  if (wp.pivots.length < 2) minTipTip = 1; // 只有一个出口时没有这一项
-  for (let a = 0; a <= 100 && wp.pivots.length > 1; a++) {
-    for (let b = 0; b <= 100; b++) {
-      const a0 = -wp.swing + (2 * wp.swing * a) / 100;
-      const a1 = -wp.swing + (2 * wp.swing * b) / 100;
-      const dx = wp.pivots[1].x + wp.len * Math.sin(a1) - (wp.pivots[0].x + wp.len * Math.sin(a0));
-      const dy = wp.pivots[1].y - wp.len * Math.cos(a1) - (wp.pivots[0].y - wp.len * Math.cos(a0));
-      minTipTip = Math.min(minTipTip, Math.hypot(dx, dy) - D);
-    }
-  }
+  const minChannel = (wp.pivots[1].x - wp.pivots[0].x) * Math.cos(wp.swing) - wp.thick - D;
+  const minTop = g.topY - sim.inlet.y - r; // 出币口的硬币上沿到顶
   const f = (v) => v.toFixed(3);
   console.log(
     `[静态] 硬币直径 ${D}；钉-钉最小净空 ${f(minPegPeg)}，钉-筐沿 ${f(minPegRim)}，筐沿-墙 ${f(minRimWall)}，筐内净宽 ${f(2 * (g.basket.halfOpen - g.basket.rimR))}`,
@@ -94,9 +82,9 @@ const D = level.coin.radius * 2;
     `[静态] 各排最外侧钉到墙的净空：${wallGaps.map(f).join(' / ')}${badWall.length ? '  ← 有小于 1.25 倍直径的死角！' : ''}`,
   );
   console.log(
-    `[静态] 雨刮器出生点净空（扣掉硬币半径）：到墙 ${f(minWall)}，到顶 ${f(minTop)}，到钉子 ${f(minPeg)}，两臂末端之间 ${f(minTipTip)}`,
+    `[静态] 雨刷净空（已扣掉硬币直径）：末端到墙 ${f(minWall)}，末端到钉子 ${f(minPeg)}，两根摆臂之间最窄处 ${f(minChannel)}；出币口到顶 ${f(minTop)}`,
   );
-  const ok = minPegPeg > D && minPegRim > D && minRimWall > D && !badWall.length && minWall > 0 && minTop > 0 && minPeg > 0 && minTipTip > 0;
+  const ok = minPegPeg > D && minPegRim > D && minRimWall > D && !badWall.length && minWall > 0 && minPeg > 0 && minChannel > 0 && minTop > 0;
   if (!ok) console.log('[静态] !!! 排布检查没通过');
 }
 
@@ -148,7 +136,7 @@ const isLate = () => sim.time - tStart > seconds / 2;
 const total = Math.round(seconds / sim.dt);
 for (let i = 0; i < total; i++) {
   // dropCoin 在出口被堵满时返回 null（正常间隔下不会发生），那就下一步再试
-  const c = sim.time >= nextDrop ? sim.dropCoin(stats.dropped % 2) : null; // 左右交替
+  const c = sim.time >= nextDrop ? sim.dropCoin() : null;
   if (sim.time >= nextDrop && !c) refused++;
   if (c) {
     const p = c.body.translation();

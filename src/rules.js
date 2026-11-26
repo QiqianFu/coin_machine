@@ -16,8 +16,13 @@
 //
 // 出币口：玩家投币（player）、奖励出币（bonus）、狂热连射（fever）共用 sim.dropCoin() 这一个出口，
 // 相邻两枚至少隔 outlet.gap；同时有人在等时，让最久没出过的那一方先出（轮流），谁也不会被饿死。
-// 每枚从出币口出来的硬币会挂上 coin.src = 'player' | 'bonus' | 'fever'，进筐时按它区分：
-//   奖励硬币（bonus）进筐什么都不触发（否则奖励会自己滚雪球）。
+// 每枚从出币口出来的硬币会挂上 coin.src = 'player' | 'bonus' | 'fever'（只用于统计）。
+// 从出币口出来的硬币不管是谁的，进筐的效果都一样：奖励硬币进筐照样抽奖 / 狂热时照样直接出币。
+//
+// 奖励发多少、怎么发（见 _pay）：
+//   小奖（不到 payout.creditFrom 枚）  从出币口一枚一枚出来，走钉板落下去
+//   大奖（达到 creditFrom，或者是超级转盘 / 第二层盘的奖）  不出币，直接加到玩家手里的硬币数上（同时计入过关进度）
+// 这样大奖不会把台面灌满，也给奖励硬币「进筐再中奖」的连锁设了上限（每枚出来的硬币平均只能再带出不到 1 枚）。
 //
 // 事件（rules.events）：
 //   { type: 'drop', who, coin, left }                      出币口出了一枚；left 是这一方还剩多少（玩家是余额）
@@ -28,7 +33,8 @@
 //   { type: 'spinStart', mode } / { type: 'tick', kind } / { type: 'wheelMode', mode }
 //   { type: 'result', mode, index, seg, x, y, z }          转盘停了 / 球落进洞了（实体转盘才有 x / y / z：洞口的世界坐标）
 //   { type: 'ballFeed' }                                   实体转盘：一个球进了塔顶的螺旋管
-//   { type: 'payout', n, source, big }                     记了一笔要出的硬币（source: wheel | super | red | blue | debug）
+//   { type: 'payout', n, source, big, credit }             发了一笔硬币奖励（source: wheel | super | red | blue | debug）；
+//                                                          credit = true：直接入账，不从出币口出
 //   { type: 'ballReward', color }                          奖励的小球掉下来了
 //   { type: 'special', name, phase }                       phase: 'start' | 'run' | 'summary' | 'end'；summary / end 带 total
 //   { type: 'feverShot', left } / { type: 'reelStop', reel, value } / { type: 'slotStart', left }
@@ -100,6 +106,7 @@ export class Rules {
       ballsGranted: { red: 0, blue: 0 },
       ballsWon: { red: 0, blue: 0 },
       feverShots: 0,
+      credited: 0, // 直接入账的奖励硬币
       feverHits: 0,
       slotSpins: 0,
       slotTriples: 0,
@@ -233,9 +240,9 @@ export class Rules {
     return { ...this.balls };
   }
 
-  // 直接记一笔奖励硬币
-  debugPay(n) {
-    this._pay(n, 'debug');
+  // 直接发一笔奖励硬币。pour = true：不管多少都从出币口出（测试用）；否则和正常奖励一样，大额直接入账
+  debugPay(n, pour = false) {
+    this._pay(n, 'debug', pour);
     return this.payoutPending;
   }
 
@@ -303,13 +310,22 @@ export class Rules {
     return Math.max(this.cfg.outlet.gap, p.gapSlow + (p.gapFast - p.gapSlow) * u);
   }
 
-  // 记一笔要出的硬币
-  _pay(n, source) {
+  // 发一笔硬币奖励。小额从出币口出；大额（或者超级奖）直接加到玩家手里，见文件头的说明
+  _pay(n, source, pour = false) {
     if (!(n > 0)) return;
-    if (this.payoutPending === 0) this._payoutAt = this.sim.time + this.cfg.payout.delay;
-    this.payoutPending += n;
+    const p = this.cfg.payout;
     this.stats.granted[source] += n;
-    this.events.push({ type: 'payout', n, source, big: n >= this.cfg.payout.bigFrom });
+    if (!pour && (source === 'super' || n >= p.creditFrom)) {
+      this.balance += n;
+      this.won += n;
+      this.stats.credited += n;
+      this.lastActivity = this.sim.time;
+      this.events.push({ type: 'payout', n, source, big: true, credit: true });
+      return;
+    }
+    if (this.payoutPending === 0) this._payoutAt = this.sim.time + p.delay;
+    this.payoutPending += n;
+    this.events.push({ type: 'payout', n, source, big: n >= p.bigFrom, credit: false });
   }
 
   _notice(text, style, dur) {
@@ -329,7 +345,8 @@ export class Rules {
         const src = e.coin.src;
         let effect = 'none';
         let pay = 0;
-        if (src === 'player' || src === 'fever') {
+        // 凡是从出币口出来的硬币（玩家投的、奖励出的、狂热连射的）进筐都算
+        if (src) {
           if (this.mode === 'red') {
             // 狂热：不转盘，直接出币
             effect = 'fever';
