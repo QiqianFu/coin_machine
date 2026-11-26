@@ -84,9 +84,9 @@ export default {
       turns: 2,
       dir: 1, // 绕行方向，要和第一层盘的转向相反（omega > 0 配 dir = 1）
       endAngle: 0.5 * Math.PI, // 出口在塔的哪个方位（π/2 = 正对玩家）
-      gateAt: 0.22, // 闸门在管子全长的这个比例处；闸门以上是排队的地方
+      gateAt: 0.47, // 闸门在管子全长的这个比例处；闸门以上是排队的地方。0.47 时闸门和排队的球正对玩家
       accel: 9,
-      queueSpeed: 4, // 排队时往前滚的速度
+      queueSpeed: 6, // 排队时往前滚的速度
       runSpeed: 7, // 放行后的最高速度
       exitSpeed: 7, // 甩进盘里的速度基准值
       jitter: 0.12, // ±12% 随机
