@@ -76,10 +76,10 @@ export class Sim {
     // 顶部两根雨刷（0 左 1 右）：各自绕自己的轴心摆的实体摆臂。angle 是相对「竖直向下」的偏角，朝 +x 为正，每步更新
     const wp = cfg.geo.wipers;
     this.wipers = wp.pivots.map((pv) => ({ x: pv.x, y: pv.y, len: wp.len, angle: 0, body: null }));
-    // 出币口：机器最顶上、两个轴心正中间。硬币在这里出现，往下掉到摆臂上
+    // 出币口：顶罩里、两个轴心正中间那条暗槽的顶上。硬币在这里出现，往下掉到摆臂上
     this.inlet = {
       x: wp.pivots.reduce((a, pv) => a + pv.x, 0) / wp.pivots.length,
-      y: cfg.geo.topY - cfg.coin.radius - 0.02,
+      y: this.layout.ceilY - cfg.coin.radius - 0.02,
     };
     this.guardsOn = false;
     this.guardLift = 0; // 护栏升起程度：0 完全降下，1 完全升起（每步更新，渲染直接用它定高度）
@@ -603,8 +603,8 @@ export class Sim {
       c.pvz = v.z;
 
       // 兜底：钉板里的硬币被别的硬币顶着蹿过了通道顶（极少见），按回顶端以内
-      if (c.planar && p.y > g.topY - c.radius) {
-        body.setTranslation({ x: p.x, y: g.topY - c.radius - 0.02, z: p.z }, true);
+      if (c.planar && p.y > L.ceilY - c.radius) {
+        body.setTranslation({ x: p.x, y: L.ceilY - c.radius - 0.02, z: p.z }, true);
         if (v.y > 0) body.setLinvel({ x: v.x, y: 0, z: v.z }, true);
       }
 

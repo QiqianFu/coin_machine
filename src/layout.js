@@ -184,9 +184,17 @@ export function buildLayout(cfg) {
     });
   }
   add('invisFront', -outerHalfW, outerHalfW, SHELL_BOTTOM, g.topY, trayZ, trayZ + 0.3, { visible: false });
-  add('invisTop', -outerHalfW, outerHalfW, g.topY, g.topY + 0.3, g.backWallZ - 1.2, trayZ + 0.3, {
-    visible: false,
-  });
+  // 顶：整台机器在 topY 封顶，只在两根雨刷的轴心之间留一条往上的暗槽（出币口，藏在顶罩里）。
+  // 槽里的硬币是锁在板面内运动的，所以槽不需要前后壁，只要左右两块和槽顶
+  const wp = g.wipers;
+  const ceilY = g.topY + (wp.inletRise || 0);
+  const slotX0 = wp.pivots[0].x - wp.thick / 2; // 槽的两壁正好接着两根摆臂的外侧面
+  const slotX1 = wp.pivots[wp.pivots.length - 1].x + wp.thick / 2;
+  const lid = { visible: false, friction: 0.05 };
+  add('invisTopL', -outerHalfW, slotX0, g.topY, ceilY + 0.3, g.backWallZ - 1.2, trayZ + 0.3, lid);
+  add('invisTopR', slotX1, outerHalfW, g.topY, ceilY + 0.3, g.backWallZ - 1.2, trayZ + 0.3, lid);
+  add('invisTopFront', slotX0, slotX1, g.topY, ceilY + 0.3, glassZ1, trayZ + 0.3, lid);
+  add('invisTop', slotX0, slotX1, ceilY, ceilY + 0.3, g.backWallZ - 1.2, glassZ1, lid);
 
   // ---- 弹珠板前玻璃 ----
   add('glass', -W, W, g.glassBottomY, g.topY, glassZ0, glassZ1, { mat: 'glass', friction: 0.05 });
@@ -224,6 +232,7 @@ export function buildLayout(cfg) {
     hulls,
     pegs,
     channelZ,
+    ceilY, // 出币口暗槽的顶（钉板里硬币能到的最高处）
     glassZ0,
     glassZ1,
     lipZ0,

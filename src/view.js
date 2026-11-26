@@ -345,7 +345,7 @@ export class View {
     addBox(-BACK, BACK, BODY_TOP, g.topY, g.backWallZ - 1.5, g.backWallZ - 1.2, M.shell);
 
     // ---- 顶部：雨刮器的电机罩 + 招牌 ----
-    const capY1 = g.topY + 0.5;
+    const capY1 = Math.max(g.topY + 0.5, L.ceilY + 0.1); // 顶罩要高过出币口的暗槽，把刚出现的硬币整个藏住
     addBox(-BACK, BACK, g.topY, capY1, g.backWallZ - 1.5, L.glassZ1 + 0.25, M.wall);
     addBox(-W, W, g.topY - 0.06, g.topY, L.glassZ1 + 0.02, L.glassZ1 + 0.26, M.payout, false); // 罩子下沿的灯条
     const mqH = 2.3;
@@ -560,17 +560,18 @@ export class View {
     this.wiperArms = [];
 
     this.sim.wipers.forEach((w) => {
-      // 轴心：从背板穿过玻璃的转轴 + 玻璃外面的轴座和螺母
-      const zFront = L.glassZ1 + 0.16;
+      // 轴心：从背板穿过玻璃的转轴 + 玻璃外面的轴座和螺母。
+      // 轴心就在顶罩下沿的高度上，轴座上半截埋在顶罩里（顶罩正面在 glassZ1 + 0.25），只露出下半截
+      const zFront = L.glassZ1 + 0.14;
       const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, zFront - g.backWallZ, 12), M.chrome);
       axle.rotation.x = Math.PI / 2;
       axle.position.set(w.x, w.y, (zFront + g.backWallZ) / 2);
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, 0.1, 20), M.wall);
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.1, 20), M.chrome);
       cap.rotation.x = Math.PI / 2;
       cap.position.set(w.x, w.y, zFront);
-      const nut = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.14, 6), M.gold);
+      const nut = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.1, 6), M.gold);
       nut.rotation.x = Math.PI / 2;
-      nut.position.set(w.x, w.y, zFront + 0.03);
+      nut.position.set(w.x, w.y, zFront + 0.04);
       scene.add(axle, cap, nut);
 
       // 摆臂（局部坐标里朝 -y，rotation.z = sim 给的偏角）：一根雨刷 = 黑胶条 + 压在上面的镀铬骨架和卡扣
@@ -597,33 +598,24 @@ export class View {
       this.wiperArms.push({ arm });
     });
 
-    // 出币口：顶罩正中间往下伸出来的一个小口子，硬币从它后面掉出来（刚出现的那一瞬间被它挡着）
+    // 出币口：藏在顶罩里，外面只在顶罩下沿留一小段会闪的灯和一个半埋着的小箭头
     {
       const inlet = this.sim.inlet;
-      const half = Math.min(R + 0.14, (this.sim.wipers[1].x - this.sim.wipers[0].x) / 2 - 0.12); // 夹在两个轴座之间
-      const y0 = inlet.y - R - 0.06; // 口子的下沿，正好盖住刚出现的硬币
-      const z0 = L.glassZ1 + 0.01;
-      const grp = new THREE.Group();
-      const body = new THREE.Mesh(new THREE.BoxGeometry(half * 2, g.topY - y0, 0.2), M.wall);
-      body.position.set(0, (g.topY + y0) / 2, 0.1);
-      body.castShadow = true;
-      // 下沿一圈金边 + 一条暖色的灯，投币时闪一下
-      const lip = new THREE.Mesh(new THREE.BoxGeometry(half * 2 + 0.08, 0.07, 0.24), M.gold);
-      lip.position.set(0, y0, 0.1);
+      const x0 = this.sim.wipers[0].x + 0.26;
+      const x1 = this.sim.wipers[this.sim.wipers.length - 1].x - 0.26;
+      const zFace = L.glassZ1 + 0.25; // 顶罩正面
       this.inletMat = new THREE.MeshBasicMaterial({ color: 0xffc23a, toneMapped: false });
-      const lamp = new THREE.Mesh(new THREE.BoxGeometry(half * 1.5, 0.05, 0.02), this.inletMat);
-      lamp.position.set(0, y0 + 0.14, 0.205);
-      // 口子正面一个朝下的箭头
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, 0.08, 0.26), this.inletMat);
+      lamp.position.set(inlet.x, g.topY - 0.04, L.glassZ1 + 0.14);
+      // 箭头贴在顶罩正面的下沿，尖朝下，下半截被灯条挡住
       const sh = new THREE.Shape();
-      sh.moveTo(-0.17, 0.1);
-      sh.lineTo(0.17, 0.1);
-      sh.lineTo(0, -0.12);
+      sh.moveTo(-0.13, 0.13);
+      sh.lineTo(0.13, 0.13);
+      sh.lineTo(0, -0.05);
       sh.closePath();
       const arrow = new THREE.Mesh(new THREE.ShapeGeometry(sh), this.inletMat);
-      arrow.position.set(0, (g.topY + y0) / 2 + 0.08, 0.205);
-      grp.add(body, lip, lamp, arrow);
-      grp.position.set(inlet.x, 0, z0);
-      scene.add(grp);
+      arrow.position.set(inlet.x, g.topY + 0.08, zFace + 0.004);
+      scene.add(lamp, arrow);
       this.inletKick = 0;
     }
   }

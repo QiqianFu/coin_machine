@@ -141,10 +141,9 @@ class Game {
     return this.rules.playerDrop();
   }
 
-  // 出币口的位置（出币的火花喷在这里）：机器最顶上、两根雨刷的轴心之间
+  // 出币口的位置（出币的火花喷在这里）：顶罩下沿、两根雨刷的轴心之间
   _chuteTip() {
-    const p = this.sim.inlet;
-    return { x: p.x, y: p.y - this.cfg.coin.radius - 0.1, z: this.sim.layout.glassZ1 + 0.25 };
+    return { x: this.sim.inlet.x, y: this.cfg.geo.topY - 0.15, z: this.sim.layout.glassZ1 + 0.3 };
   }
 
   _handleEvents() {

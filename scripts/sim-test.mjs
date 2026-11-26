@@ -73,7 +73,7 @@ const D = level.coin.radius * 2;
     });
   }
   const minChannel = (wp.pivots[1].x - wp.pivots[0].x) * Math.cos(wp.swing) - wp.thick - D;
-  const minTop = g.topY - sim.inlet.y - r; // 出币口的硬币上沿到顶
+  const minTop = L.ceilY - sim.inlet.y - r; // 出币口的硬币上沿到槽顶
   const f = (v) => v.toFixed(3);
   console.log(
     `[静态] 硬币直径 ${D}；钉-钉最小净空 ${f(minPegPeg)}，钉-筐沿 ${f(minPegRim)}，筐沿-墙 ${f(minRimWall)}，筐内净宽 ${f(2 * (g.basket.halfOpen - g.basket.rimR))}`,
@@ -140,7 +140,7 @@ for (let i = 0; i < total; i++) {
   if (sim.time >= nextDrop && !c) refused++;
   if (c) {
     const p = c.body.translation();
-    if (Math.abs(p.x) > g.halfW - c.radius || p.y > g.topY - c.radius) spawnOutside++;
+    if (Math.abs(p.x) > g.halfW - c.radius || p.y > L.ceilY - c.radius) spawnOutside++;
     for (const o of sim.coins) {
       if (o === c || !o.planar) continue;
       const q = o.body.translation();
@@ -247,7 +247,7 @@ for (const c of sim.coins) {
   if (
     !Number.isFinite(p.x) ||
     Math.abs(p.x) > L.outerHalfW + 0.1 ||
-    p.y > g.topY + 0.1 ||
+    p.y > L.ceilY + 0.1 ||
     p.z < g.backWallZ - 0.2 ||
     p.z > L.trayZ + 0.4
   ) bad++;
