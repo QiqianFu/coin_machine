@@ -1,7 +1,8 @@
 // 第四关的无头测试。用法：node scripts/m4-test.mjs [wheel|burst|chain|all=all] [数量]
 //   wheel  一个一个地往轮盘里甩球（两球之间随机等一会儿），统计各格的落球次数（卡方检验）、用时、兜底次数。数量 = 球数（默认 740）
 //   burst  超级阶段那样一次甩 5 个球，统计用时、兜底次数、有没有球被顶出盘。数量 = 批数（默认 80）
-//   chain  带规则的整局：投币 → 推板 → 台面 → 进筐 → 送球 → 落格 → 发奖，再强制走一次超级阶段，打印每一环第一次出现的时刻
+//   chain  带规则的整局：投币（进币轨）→ 推板 → 台面 → 进筐 → 送球 → 落格 → 发奖（红格送红球、黑格送黑球），
+//          再强制走一次超级阶段，打印每一环第一次出现的时刻；最后检查奖励的小球都落到了台面上（没有卡在半空）
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Sim } from '../src/sim.js';
 import { Rules } from '../src/rules.js';
@@ -77,7 +78,7 @@ function testBurst(rounds) {
     w.targetOmega = wc.rotor.superOmega * (1 + (rng() * 2 - 1) * wc.launch.omegaJitter);
     const balls = [];
     for (let i = 0; i < K; i++) {
-      const a = wc.launch.angle + ((i + 0.5) / K) * Math.PI * 2;
+      const a = (wc.launch.superAngles[i % wc.launch.superAngles.length] * Math.PI) / 180; // 和 lottery.js 的发射口一致
       balls.push(w.launch(a, wc.launch.speed * (1 + (rng() * 2 - 1) * wc.launch.jitter)));
     }
     let t = 0;
@@ -147,11 +148,13 @@ function testChain(seconds) {
         case 'result':
           mark(e.mode === 'super' ? '超级落格' : '落格');
           inc(e.mode === 'super' ? '超级落格' : '落格');
-          if (e.seg.betHit) inc('押中');
           if (e.index < 0) inc('同色连击');
+          else if (e.mode === 'normal' && e.seg.reward.ball) inc(e.seg.color === 'red' ? '红格' : '黑格');
+          else if (e.mode === 'super' && e.seg.reward.ball) inc('超级阶段送了球（不应该）');
           break;
         case 'payout': mark(e.credit ? '大奖入账' : '发奖（出币口）'); inc(e.credit ? '入账枚数' : '出币口奖励枚数', e.n); break;
-        case 'ballReward': mark('奖励小球'); inc('奖励小球'); break;
+        case 'ballReward': mark('奖励小球'); inc(e.color === 'red' ? '掉下红球' : '掉下黑球'); break;
+        case 'ball': mark('收集小球'); inc(e.color === 'red' ? '收集红球' : '收集黑球'); break;
         case 'win': mark('出币口赢币'); inc('赢币', e.value); break;
         case 'special': if (e.phase === 'start') { mark(`特殊：${e.name}`); inc(`特殊：${e.name}`); } break;
       }
@@ -159,10 +162,24 @@ function testChain(seconds) {
     rules.events.length = 0;
   }
   const lot = rules.wheel;
-  console.log(`[整局] 带规则跑 ${seconds} 秒，一直按住投币（押 ${lot.bet === 'red' ? '红' : '黑'}）`);
+  console.log(`[整局] 带规则跑 ${seconds} 秒，一直按住投币`);
   console.log('  每一环第一次出现（秒）：' + Object.entries(first).map(([k, v]) => `${k} ${v.toFixed(1)}`).join('，'));
   console.log('  次数：' + Object.entries(cnt).map(([k, v]) => `${k} ${v}`).join('，'));
   console.log(`  轮盘兜底：抖一下 ${lot.wheel.nudges} 次，强制判格 ${lot.wheel.forced} 次；结束时管里 ${lot.tubeBalls.length} 个、盘上 ${lot.wheel.balls.length} 个、排队 ${lot.queued} 个`);
+  // 红格送红球、黑格送黑球：落格次数和掉下来的小球数要对得上（最后半秒落格的还在延时里，允许差一两个）
+  const okRed = Math.abs((cnt['红格'] || 0) - (cnt['掉下红球'] || 0)) <= 2 && (cnt['掉下红球'] || 0) > 0;
+  const okBlack = Math.abs((cnt['黑格'] || 0) - (cnt['掉下黑球'] || 0)) <= 2 && (cnt['掉下黑球'] || 0) > 0;
+  console.log(`  红格 ${cnt['红格'] || 0} 次 → 红球 ${cnt['掉下红球'] || 0} 个 ${okRed ? '✓' : '✗ 对不上！'}；黑格 ${cnt['黑格'] || 0} 次 → 黑球 ${cnt['掉下黑球'] || 0} 个 ${okBlack ? '✓' : '✗ 对不上！'}`);
+  // 小球都在台面上：没有卡在顶盖上面或者飞出机器的
+  let ballsLive = 0;
+  let ballsBad = 0;
+  for (const c of sim.coins) {
+    if (c.kind !== 'ball' || c.state !== 'live') continue;
+    ballsLive++;
+    const p = c.body.translation();
+    if (p.y > 4.5 && Math.abs(c.body.linvel().y) < 0.5) ballsBad++;
+  }
+  console.log(`  台面上的小球 ${ballsLive} 个，停在半空的 ${ballsBad} 个${ballsBad ? '  ← 有小球卡住了！' : ''}`);
   console.log(`  余额 ${rules.balance}，累计赢 ${rules.won}`);
 }
 
