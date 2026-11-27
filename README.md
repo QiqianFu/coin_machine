@@ -1,5 +1,7 @@
 # coin_machine · 推币机
 
+**在线试玩 / Play online：<https://qiqianfu.github.io/coin_machine/>**
+
 [中文](#中文) | [English](#english)
 
 ---
