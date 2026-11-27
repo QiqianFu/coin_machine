@@ -501,7 +501,8 @@ function drawCrown(ctx, w, h, info) {
   ctx.fillStyle = tg;
   ctx.fillText(title, 0, 0);
   ctx.restore();
-  glowText(ctx, `${info.name} · 第 ${info.level} 关`, w / 2, h * 0.86, h * 0.17, '#eaffff', '#35e6ff', { font: FONT_CJK, strokeW: 0.14 });
+  // 机身上不写中文关名（用户觉得难看），只写英文关卡号
+  glowText(ctx, `LEVEL ${info.level}`, w / 2, h * 0.86, h * 0.17, '#eaffff', '#35e6ff', { font: FONT_EN, strokeW: 0.14 });
 }
 
 // 进币轨后面那块背板：深色底 + 彩色菱格边 + 往下的箭头

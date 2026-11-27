@@ -285,7 +285,7 @@ export function plateTexture() {
   };
   glow('TWIN', 92, 64, '#eaffff', '#35e6ff');
   glow('ROULETTE', 160, 60, '#fff0fa', '#ff3fb4');
-  glow('双 层 转 盘', 226, 34, '#ffe9a8', '#ffb020', FONT_CJK);
+  glow('★  LEVEL 2  ★', 226, 34, '#ffe9a8', '#ffb020'); // 不写中文关名（用户觉得难看）
 
   // 中间的装饰：一个带洞的小盘
   const cy = 318;
@@ -310,7 +310,7 @@ export function plateTexture() {
 
   // 图例
   const rows = [
-    ['#ffc23a', '金洞', '出硬币'],
+    ['#ffc23a', '金洞', '积分 + 硬币'],
     ['#ff3040', '红洞', '红色小球'],
     ['#3a8cff', '蓝洞', '蓝色小球'],
     ['#b65cff', '紫洞', '掉进第二层'],

@@ -391,7 +391,7 @@ export class View {
     const M = this.mats;
     {
       const sign = new THREE.MeshStandardMaterial({
-        map: marqueeTexture('COIN PUSHER', `LEVEL ${this.cfg.id} · ${this.cfg.name}`),
+        map: marqueeTexture('COIN PUSHER', `LEVEL ${this.cfg.id} · ${this.cfg.subtitle || ''}`),
         emissive: 0xffffff,
         emissiveIntensity: 0.9,
         roughness: 0.5,

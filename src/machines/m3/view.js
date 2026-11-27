@@ -636,7 +636,7 @@ class M3View {
     const zs0 = -4.75;
     const zs1 = -4.45;
     const bx = { x0: -hw, x1: hw, y0, y1: yp };
-    const st = signTexture(outline, bx, 'STAR WHEEL', `第 ${this.level.id} 关 · ${this.level.name}`, 6.3, [
+    const st = signTexture(outline, bx, 'STAR WHEEL', `LEVEL ${this.level.id}`, 6.3, [
       [-4.6, 16.68, 0.3],
       [4.6, 16.68, 0.3],
       [-1.9, 18.28, 0.15],
