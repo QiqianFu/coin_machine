@@ -1,24 +1,33 @@
 // 第五关的进币轨：在三关共用的 CoinRail（machines/common/coinRail.js）外面包一层，不改共用文件。不依赖 three。
 //
 // 包这一层是为了两件事：
-//   1. 共用的 drop() 返回的是轨上的「乘客」（还不是真硬币，没有刚体）。核心的 scripts/sim-test.mjs 拿到 dropCoin() 的返回值之后
-//      会直接读 coin.body.translation() / coin.radius / coin.state / coin.planar 来追踪它，乘客上没有这些就会报错。
-//      这里给乘客补上一套只读的「硬币样子」：在轨上时位置是乘客的位置；滚出轨口变成真硬币之后，全部转给那枚真硬币
-//   2. 整条轨沿横梁左右正弦摆动（落点才铺得开）：每步改 rail.offset.x
+//   1. 关卡配置里不直接写 from / to，而是写「轨口在哪 + 多长 + 俯仰角 + 水平朝向」（见 level5.js 的 rail 段），
+//      这里用 railEnds() 换算成共用进币轨要的 from / to。画面（view.js 的进币盒、支撑）读的是换算后的 rail.from / to / dir，
+//      所以改参数之后画面和物理自动对得上
+//   2. 共用的 drop() 给「乘客」垫的 body 只在轨上有效。滚出轨口变成真硬币之后，脚本（scripts/sim-test.mjs）还会接着读
+//      它的位置 / 状态，这里让乘客在那之后把这些全部转给那枚真硬币（在轨上的时候位置报轨口，见 drop()）
 import { CoinRail } from '../common/coinRail.js';
+
+const DEG = Math.PI / 180;
+
+// 由关卡配置算出轨道两端（硬币中心走的线）：
+//   方向 d = (cos pitch · cos yaw, −sin pitch, cos pitch · sin yaw)，to = exit，from = exit − d · length
+export function railEnds(rc) {
+  const p = rc.pitch * DEG;
+  const y = rc.yaw * DEG;
+  const d = { x: Math.cos(p) * Math.cos(y), y: -Math.sin(p), z: Math.cos(p) * Math.sin(y) };
+  const e = rc.exit;
+  return {
+    from: { x: e.x - d.x * rc.length, y: e.y - d.y * rc.length, z: e.z - d.z * rc.length },
+    to: { x: e.x, y: e.y, z: e.z },
+  };
+}
 
 export class M5Rail extends CoinRail {
   constructor(sim, opt) {
-    super(sim, opt);
-    this.sway = opt.sway ?? 0;
-    this.period = opt.period ?? 4;
+    super(sim, { ...opt, ...railEnds(opt) });
     this.kick = 0; // 刚放进一枚硬币时 = 1，之后衰减（画面上进币盒的灯闪一下）
     this._snap = [];
-  }
-
-  // 整条轨此刻的横向偏移
-  swayAt(t) {
-    return this.sway * Math.sin((t * 2 * Math.PI) / this.period);
   }
 
   drop() {
@@ -26,30 +35,24 @@ export class M5Rail extends CoinRail {
     if (!r) return null;
     this.kick = 1;
     r.coin = null; // 滚出轨口之后对应的真硬币
-    r.radius = this.sim.cfg.coin.radius;
-    r.planar = false;
     r.type = 'gold';
-    const pos = { x: 0, y: 0, z: 0 };
+    // 共用的 drop() 已经垫了一个只读的 body（报的是轨上的位置）。这里换成「滚出轨口之后转给真硬币」的版本；
+    // 还在轨上的时候位置报轨口（和第三关一样）：真硬币就是在那里出现的。轨的上端藏在墙顶上的进币盒里、在推板通道外面，
+    // 报上端的话 sim-test 的「出生点出界」检查会把每一枚都算成出界
+    const onRail = r.body;
     r.body = {
-      translation: () => {
-        if (r.coin) return r.coin.body.translation();
-        pos.x = r.x;
-        pos.y = r.y;
-        pos.z = r.z;
-        return pos;
-      },
-      rotation: () => (r.coin ? r.coin.body.rotation() : this.rot),
-      linvel: () => (r.coin ? r.coin.body.linvel() : { x: this.dir.x * r.v, y: this.dir.y * r.v, z: this.dir.z * r.v }),
+      translation: () => (r.coin ? r.coin.body.translation() : this.exitPos()),
+      rotation: () => (r.coin ? r.coin.body.rotation() : onRail.rotation()),
+      linvel: () => (r.coin ? r.coin.body.linvel() : onRail.linvel()),
       isSleeping: () => (r.coin ? r.coin.body.isSleeping() : false),
     };
-    Object.defineProperty(r, 'state', { get: () => (r.coin ? r.coin.state : 'live') });
-    Object.defineProperty(r, 'rest', { get: () => (r.coin ? r.coin.rest : 0) });
+    Object.defineProperty(r, 'state', { get: () => (r.coin ? r.coin.state : 'live'), configurable: true });
+    Object.defineProperty(r, 'rest', { get: () => (r.coin ? r.coin.rest : 0), configurable: true });
     return r;
   }
 
   step(dt) {
     const sim = this.sim;
-    this.offset.x = this.swayAt(sim.time);
     this.kick = Math.max(0, this.kick - dt * 5);
     // 这一步滚出轨口的乘客（列表最前面的几个）依次对应 sim.coins 末尾新加的那几枚真硬币
     const snap = this._snap;
