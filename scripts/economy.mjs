@@ -33,7 +33,7 @@ for (let i = 0; i < args.length; i++) {
 }
 for (const k of ['seeds', 'time', 'jobs']) opt[k] = Number(opt[k]);
 
-// 赢到这些数量各用了多久（用来定过关目标）
+// 攒到这些积分各用了多久（用来定过关目标）
 const MILESTONES = [60, 100, 150, 200, 300, 400, 500, 600, 800, 1000, 1500];
 
 // ---------- 单局 ----------
@@ -143,7 +143,8 @@ async function runOne(seedNo) {
       minBal = rules.balance;
       minBalAt = el;
     }
-    for (const m of MILESTONES) if (!(m in milestones) && rules.won >= m) milestones[m] = { t: el, drops: rules.dropped };
+    // 里程碑按积分算（通关看积分）
+    for (const m of MILESTONES) if (!(m in milestones) && rules.score >= m) milestones[m] = { t: el, drops: rules.dropped };
     if (clearedAt == null && rules.cleared) {
       clearedAt = el;
       clearedDrops = rules.dropped;
@@ -173,6 +174,8 @@ async function runOne(seedNo) {
     interval,
     dropped: rules.dropped,
     won: rules.won,
+    score: rules.score,
+    scored: s.scored,
     balance: rules.balance,
     minBal,
     minBalAt,
@@ -248,7 +251,7 @@ async function main() {
         rows.push(row);
         if (opt.verbose) {
           console.log(
-            `种子 ${String(row.seed).padStart(2)}: 投 ${row.dropped} 赢 ${row.won} 余额 ${row.balance} 最低 ${row.minBal}@${row.minBalAt.toFixed(0)}s ` +
+            `种子 ${String(row.seed).padStart(2)}: 投 ${row.dropped} 赢 ${row.won} 积分 ${row.score} 余额 ${row.balance} 最低 ${row.minBal}@${row.minBalAt.toFixed(0)}s ` +
               `进筐 ${row.baskets.spin}+${row.baskets.fever} 超级 ${row.specials.super} 红 ${row.specials.red} 蓝 ${row.specials.blue} | ` +
               `过关 ${row.clearedAt == null ? '未过' : `${row.clearedAt.toFixed(0)}s / ${row.clearedDrops} 投`} | ` +
               `破产 ${row.bustAt == null ? '无' : `${row.bustAt.toFixed(0)}s`} | 回报率 ${pct(row.won, row.dropped)}`,
@@ -265,7 +268,7 @@ async function main() {
   const W = sum(rows.map((r) => r.won));
   const tot = (f) => sum(rows.map(f));
 
-  console.log(`\n===== 经济模拟：${n} 个种子 × 最长 ${opt.time}s，投币间隔 ${r0.interval}s，起手 ${r0.startCoins} 枚，过关目标 ${r0.goal} 枚 =====`);
+  console.log(`\n===== 经济模拟：${n} 个种子 × 最长 ${opt.time}s，投币间隔 ${r0.interval}s，起手 ${r0.startCoins} 枚，过关目标 ${r0.goal} 分 =====`);
   if (opt.set.length) console.log(`覆盖配置：${opt.set.join('  ')}`);
 
   const cleared = rows.filter((r) => r.clearedAt != null);
@@ -321,7 +324,7 @@ async function main() {
   console.log(`  蓝色老虎机：平均每次 ${f1(avg(slots))} 枚（共转 ${tot((r) => r.slotSpins)} 次，三连 ${tot((r) => r.slotTriples)} 次）；最多一次 ${f0(Math.max(0, ...slots))} 枚`);
   console.log(`小球：抽中 红 ${tot((r) => r.ballsGranted.red)} / 蓝 ${tot((r) => r.ballsGranted.blue)}，掉出 红 ${tot((r) => r.ballsWon.red)} / 蓝 ${tot((r) => r.ballsWon.blue)}（开局每局各有 1 个在台面上）`);
 
-  console.log('\n赢到 N 枚的用时（秒）/ 投币数 —— 用来定过关目标：');
+  console.log('\n攒到 N 分的用时（秒）/ 投币数 —— 用来定过关目标：');
   for (const m of MILESTONES) {
     const hit = rows.filter((r) => r.milestones[m]);
     if (!hit.length) continue;

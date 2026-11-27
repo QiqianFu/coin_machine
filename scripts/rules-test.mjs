@@ -5,12 +5,15 @@
 //  3. 规则状态机：用一个假的 sim（只有时间和事件，没有物理）跑各种场景——
 //     奖励硬币全部从出币口出来、间隔不小于 outlet.gap、和玩家连投互不饿死；奖励硬币进筐不触发；
 //     集齐小球进特殊状态、计数清零；特殊状态和转盘排队互不打架；「硬币用完」的判定。
-//  4. 按配置算出来的理论数值：每次转盘 / 超级转盘 / 红 / 蓝各值多少枚。
+//     积分：前沿掉一枚 +1 分（小球不加）；抽奖的硬币奖拆成一半积分一半硬币（写了 points 就不拆）；
+//     红色狂热只加分不出币、蓝色老虎机只给硬币（payAs 可以反过来）；积分到目标发 cleared。
+//  4. 按配置算出来的理论数值：每次转盘 / 超级转盘 / 红 / 蓝各值多少（面值）。
 import { Wheel } from '../src/wheel.js';
 import { Slot } from '../src/slot.js';
 import { Rules } from '../src/rules.js';
 import level from '../src/levels/level1.js';
 import cfg from '../src/levels/level1.wheel.js';
+import { splitReward, prize } from '../src/prize.js';
 
 let failed = 0;
 const check = (ok, msg) => {
@@ -192,8 +195,8 @@ const run = (rules, seconds, each) => {
   r3.debugPay(big - 1);
   run(r3, 20);
   check(
-    r3.balance === b0 + big && r3.won === big && sim3.drops.length === big - 1,
-    `一次 ${big} 枚直接入账（余额和进度各 +${big}），${big - 1} 枚的从出币口出`,
+    r3.balance === b0 + big && r3.won === big && r3.score === 0 && sim3.drops.length === big - 1,
+    `一次 ${big} 枚硬币直接入账（余额 +${big}，积分不变），${big - 1} 枚的从出币口出`,
   );
 }
 
@@ -213,17 +216,18 @@ const run = (rules, seconds, each) => {
   const rules = new Rules(level, cfg, sim, makeRng(6));
   let ok = true;
   cfg.normal.forEach((seg, i) => {
-    const before = { pay: sim.drops.length, balls: sim.balls.length, sup: rules.stats.specials.super, credit: rules.stats.credited };
+    const before = { pay: sim.drops.length, balls: sim.balls.length, sup: rules.stats.specials.super, credit: rules.stats.credited, score: rules.score };
     rules.debugSpin('normal', i);
     run(rules, 40);
     const r = seg.reward;
-    const got = { pay: sim.drops.length - before.pay, balls: sim.balls.slice(before.balls), sup: rules.stats.specials.super - before.sup };
-    if (r.coins && (got.pay !== r.coins || got.balls.length)) ok = false;
-    if (r.ball && (got.pay !== 0 || got.balls.length !== 1 || got.balls[0] !== r.ball)) ok = false;
-    // 超级盘的奖不出币，直接入账
-    if (r.super && (got.sup !== 1 || got.pay !== 0 || rules.stats.credited - before.credit < 10 || rules.wheel.mode !== 'normal')) ok = false;
+    const got = { pay: sim.drops.length - before.pay, balls: sim.balls.slice(before.balls), sup: rules.stats.specials.super - before.sup, score: rules.score - before.score };
+    // 面值 N：ceil(N/2) 分立刻加，floor(N/2) 枚从出币口出
+    if (r.coins && (got.pay !== Math.floor(r.coins / 2) || got.score !== Math.ceil(r.coins / 2) || got.balls.length)) ok = false;
+    if (r.ball && (got.pay !== 0 || got.score !== 0 || got.balls.length !== 1 || got.balls[0] !== r.ball)) ok = false;
+    // 超级盘的奖：硬币那一半不出币，直接入账；积分那一半照加
+    if (r.super && (got.sup !== 1 || got.pay !== 0 || rules.stats.credited - before.credit < 5 || got.score < 5 || rules.wheel.mode !== 'normal')) ok = false;
   });
-  check(ok, '普通盘 8 格逐格指定：×N 出 N 枚、红 / 蓝球掉对应的球、超级格接着转一次超级盘（奖励直接入账）再回到普通盘');
+  check(ok, '普通盘 8 格逐格指定：面值 N 加 ceil(N/2) 分、出 floor(N/2) 枚，红 / 蓝球掉对应的球，超级格接着转一次超级盘（硬币直接入账）再回到普通盘');
 }
 
 {
@@ -251,18 +255,21 @@ const run = (rules, seconds, each) => {
   check(fever.length === cfg.red.shots, `狂热免费连射 ${fever.length} 枚`);
   check(!sim.guardsOn && rules.guardLeft === 0, '狂热结束后护栏按时降下');
 
-  // 狂热期间进筐：直接出币，不转盘
+  // 狂热期间进筐：直接加分，不出币，不转盘
   rules.debugSpecial('red');
   run(rules, cfg.red.intro + 1);
   const spinsBefore = rules.stats.baskets.spin;
-  const pendBefore = rules.stats.granted.red;
+  const grantBefore = rules.stats.granted.red;
+  const scoreBefore = rules.score;
+  const pendBefore = rules.payoutPending;
   sim.events.push({ type: 'basket', coin: { src: 'player' }, x: 0, y: 0, z: 0 });
   sim.events.push({ type: 'basket', coin: { src: 'fever' }, x: 0, y: 0, z: 0 });
   sim.events.push({ type: 'basket', coin: { src: 'bonus' }, x: 0, y: 0, z: 0 });
   rules.step();
   check(
-    sim.guardsOn && rules.stats.baskets.spin === spinsBefore && rules.stats.granted.red - pendBefore === 3 * cfg.red.perBasket,
-    `狂热期间护栏升着；玩家、连射、奖励的硬币进筐各直接出 ${cfg.red.perBasket} 枚，不转盘`,
+    sim.guardsOn && rules.stats.baskets.spin === spinsBefore && rules.score - scoreBefore === 3 * cfg.red.perBasket &&
+      rules.stats.granted.red === grantBefore && rules.payoutPending === pendBefore,
+    `狂热期间护栏升着；玩家、连射、奖励的硬币进筐各直接 +${cfg.red.perBasket} 分，不出币、不转盘`,
   );
   run(rules, 40);
 
@@ -271,6 +278,7 @@ const run = (rules, seconds, each) => {
   sim.winBall('blue');
   sim.winBall('blue');
   const blueBefore = rules.stats.granted.blue;
+  const blueScore0 = rules.stats.scored.blue;
   run(rules, cfg.blue.intro + 0.5);
   check(rules.mode === 'blue' && rules.balls.blue === 0 && rules.hud().special === cfg.blue.name, '3 个蓝球：进蓝色老虎机，计数清零');
   sim.events.push({ type: 'basket', coin: { src: 'player' }, x: 0, y: 0, z: 0 });
@@ -279,6 +287,7 @@ const run = (rules, seconds, each) => {
   const n0 = rules.stats.results.normal.reduce((a, b) => a + b, 0);
   run(rules, 60);
   check(rules.stats.slotSpins === cfg.blue.spins, `老虎机转了 ${rules.stats.slotSpins} 次，共出 ${rules.stats.granted.blue - blueBefore} 枚`);
+  check(rules.stats.granted.blue > blueBefore && rules.stats.scored.blue === blueScore0, '老虎机的奖励全部是硬币，不加分');
   check(rules.mode === 'wheel' && rules.stats.results.normal.reduce((a, b) => a + b, 0) === n0 + 1, '老虎机结束后回到转盘，把排队的那一次转掉');
 
   // 调试入口指定三连
@@ -314,8 +323,93 @@ const run = (rules, seconds, each) => {
   );
 }
 
+{
+  // 积分：前沿掉一枚 +1 分（硬币照样进余额），小球掉下来不加分
+  const sim = fakeSim({ winP: 0 });
+  const rules = new Rules(level, cfg, sim, makeRng(10));
+  const b0 = rules.balance;
+  for (let i = 0; i < 5; i++) sim.events.push({ type: 'win', coin: { kind: 'coin', type: 'gold', value: 1 }, x: 0, y: 0, z: 6 });
+  sim.winBall('red');
+  rules.step();
+  const evs = rules.events.filter((e) => e.type === 'score' && e.source === 'win');
+  check(rules.score === 5 && rules.balance === b0 + 5 && evs.length === 5, `前沿掉 5 枚硬币 + 1 个小球：+5 分、余额 +5，发 5 个 score 事件（积分 ${rules.score}）`);
+}
+
+{
+  // 拆分：面值 N → ceil(N/2) 分 + floor(N/2) 币；写了 points 就不拆
+  const ok =
+    [1, 2, 3, 10, 15, 29, 100].every((n) => {
+      const p = prize(n);
+      return p.points === Math.ceil(n / 2) && p.coins === Math.floor(n / 2) && p.points + p.coins === n;
+    }) &&
+    JSON.stringify(splitReward({ coins: 6, points: 0 })) === JSON.stringify({ points: 0, coins: 6 }) &&
+    JSON.stringify(splitReward({ coins: 0, points: 6 })) === JSON.stringify({ points: 6, coins: 0 }) &&
+    JSON.stringify(splitReward({ coins: 7 })) === JSON.stringify({ points: 4, coins: 3 });
+  check(ok, '面值 N 拆成 ceil(N/2) 分 + floor(N/2) 币；{ coins, points } 写了 points 就照写的发');
+
+  // 规则层：大奖的硬币那一半按拆分后的枚数判断要不要直接入账（creditFrom）
+  const sim = fakeSim({ winP: 0 });
+  const c2 = { ...cfg, normal: [{ label: 't', text: 't', reward: { coins: 2 * cfg.payout.creditFrom } }, { label: 'u', text: 'u', reward: { coins: 2 * cfg.payout.creditFrom - 2 } }, { label: 'v', text: 'v', reward: { coins: 6, points: 0 } }, { label: 'w', text: 'w', reward: { coins: 0, points: 6 } }] };
+  const rules = new Rules(level, c2, sim, makeRng(11));
+  const cf = cfg.payout.creditFrom;
+  rules.debugSpin('normal', 0);
+  run(rules, 20);
+  const a = { score: rules.score, credited: rules.stats.credited, drops: sim.drops.length };
+  rules.debugSpin('normal', 1);
+  run(rules, 30);
+  const b = { score: rules.score - a.score, credited: rules.stats.credited - a.credited, drops: sim.drops.length - a.drops };
+  check(a.score === cf && a.credited === cf && a.drops === 0, `面值 ${2 * cf}：+${cf} 分，${cf} 枚硬币够 creditFrom 直接入账`);
+  check(b.score === cf - 1 && b.credited === 0 && b.drops === cf - 1, `面值 ${2 * cf - 2}：+${cf - 1} 分，${cf - 1} 枚硬币不够 creditFrom，从出币口出`);
+  const c0 = { score: rules.score, drops: sim.drops.length };
+  rules.debugSpin('normal', 2);
+  run(rules, 20);
+  rules.debugSpin('normal', 3);
+  run(rules, 20);
+  check(rules.score - c0.score === 6 && sim.drops.length - c0.drops === 6, '{ coins: 6, points: 0 } 只出 6 枚硬币；{ coins: 0, points: 6 } 只加 6 分');
+}
+
+{
+  // payAs 反过来：红 = 硬币，蓝 = 积分
+  const sim = fakeSim({ winP: 0 });
+  const c3 = { ...cfg, red: { ...cfg.red, payAs: 'coins' }, blue: { ...cfg.blue, payAs: 'points' } };
+  const rules = new Rules(level, c3, sim, makeRng(12));
+  rules.debugSpecial('red');
+  run(rules, cfg.red.intro + 1);
+  sim.events.push({ type: 'basket', coin: { src: 'player' }, x: 0, y: 0, z: 0 });
+  rules.step();
+  const redOk = rules.score === 0 && rules.stats.granted.red === cfg.red.perBasket;
+  run(rules, 40);
+  rules.debugSpecial('blue', [5, 5, 5]);
+  run(rules, 60);
+  const v = cfg.blue.reel[5];
+  check(
+    redOk && rules.stats.scored.blue >= v * 3 * cfg.blue.tripleMult && rules.stats.granted.blue === 0,
+    `payAs 反过来：红色进筐给 ${cfg.red.perBasket} 枚硬币、不加分；蓝色老虎机只加分（${rules.stats.scored.blue} 分）、不出币`,
+  );
+}
+
+{
+  // 过关：积分到目标发一次 cleared（硬币再多也不算）
+  const sim = fakeSim({ winP: 0 });
+  const goal = 20;
+  const rules = new Rules({ ...level, rules: { ...level.rules, goal, startCoins: 1000 } }, cfg, sim, makeRng(13));
+  rules.debugPay(cfg.payout.creditFrom * 3); // 硬币直接入账：不加分
+  rules.step();
+  const noClear = !rules.cleared;
+  rules.debugScore(goal - 1);
+  rules.step();
+  const notYet = !rules.cleared;
+  sim.events.push({ type: 'win', coin: { kind: 'coin', type: 'gold', value: 1 }, x: 0, y: 0, z: 6 });
+  rules.step();
+  const n1 = rules.events.filter((e) => e.type === 'cleared').length;
+  rules.debugScore(50);
+  rules.step();
+  const n2 = rules.events.filter((e) => e.type === 'cleared').length;
+  check(noClear && notYet && rules.cleared && n1 === 1 && n2 === 1 && rules.hud().score === rules.score, `硬币再多也不过关；积分到 ${goal} 时发一次 cleared，之后不再发`);
+}
+
 // ---------- 4. 理论数值 ----------
-console.log('按配置算的理论数值（枚）');
+console.log('按配置算的理论数值（面值：抽奖的硬币奖一半是积分；红色狂热进筐是积分）');
 {
   const avgCoins = (segs) => segs.reduce((s, x) => s + (x.reward.coins || 0), 0) / segs.length;
   const strip = cfg.blue.reel;

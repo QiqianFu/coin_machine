@@ -590,21 +590,27 @@ export function wheelTexture(segments, mode = 'normal', holes = null) {
     // 文字（靠外）+ 图标（靠里）
     x.textAlign = 'center';
     x.textBaseline = 'middle';
-    const textR = holes ? Math.min(0.83, holes.ring + holes.r + 0.13) * R : Rw * 0.76;
-    let size = holes ? 72 : 86;
+    // 文字可以用 '\n' 分行（例如「5分\n5币」）：第一行靠外，往盘心方向一行一行排；行多了字号跟着缩
+    const lines = String(s.text ?? '').split('\n');
+    const nl = lines.length;
+    const textR = holes ? Math.min(0.83, holes.ring + holes.r + 0.13) * R : Rw * (nl > 1 ? 0.8 : 0.76);
+    let size = (holes ? 72 : 86) * (nl > 1 ? 0.72 : 1);
     x.font = `900 ${size}px ${FONT_CJK}`;
     const maxW = (holes ? textR : Rw * 0.82) * seg * 0.86;
-    const tw = x.measureText(s.text).width;
+    const tw = Math.max(...lines.map((l) => x.measureText(l).width));
     if (tw > maxW) {
       size = Math.floor((size * maxW) / tw);
       x.font = `900 ${size}px ${FONT_CJK}`;
     }
     x.lineJoin = 'round';
-    x.lineWidth = 12;
-    x.strokeStyle = bright ? '#5a2a00' : 'rgba(0,0,0,0.6)';
-    x.strokeText(s.text, 0, -textR);
-    x.fillStyle = bright ? '#fffbe0' : '#ffffff';
-    x.fillText(s.text, 0, -textR);
+    x.lineWidth = 12 * (nl > 1 ? 0.75 : 1);
+    lines.forEach((l, k) => {
+      const ty = -textR + k * size * 1.02;
+      x.strokeStyle = bright ? '#5a2a00' : 'rgba(0,0,0,0.6)';
+      x.strokeText(l, 0, ty);
+      x.fillStyle = bright ? '#fffbe0' : '#ffffff';
+      x.fillText(l, 0, ty);
+    });
     if (holes) {
       // 洞：深色的坑 + 按奖励着色的洞沿
       const hy = -holes.ring * R;
@@ -632,7 +638,7 @@ export function wheelTexture(segments, mode = 'normal', holes = null) {
         x.fill();
       }
     } else {
-      drawIcon(x, s.icon, 0, -Rw * 0.47, 50);
+      drawIcon(x, s.icon, 0, -Rw * (nl > 1 ? 0.4 : 0.47), nl > 1 ? 42 : 50);
     }
     x.restore();
   });
@@ -787,9 +793,9 @@ export function payoutPlateTexture() {
   return { texture: tex(c), aspect: W / H, digitsX: 0.7 };
 }
 
-// 数字贴图集：0~9、+、× 各占一格，白字黑边（颜色靠材质的 color 上）。
+// 数字贴图集：0~9、+、×、分、枚 各占一格，白字黑边（颜色靠材质的 color 上）。新字只能加在末尾（别的关卡按下标取字）
 // 屏幕上会变的数字（剩余出币数、狂热累计）都用它的贴片拼，改数字只改贴片的 UV，不重画 canvas。
-export const DIGIT_GLYPHS = '0123456789+×';
+export const DIGIT_GLYPHS = '0123456789+×分枚';
 export function digitAtlasTexture() {
   const CW = 96;
   const CH = 128;
@@ -802,6 +808,8 @@ export function digitAtlasTexture() {
   for (let i = 0; i < n; i++) {
     const ch = DIGIT_GLYPHS[i];
     const cx = CW * i + CW / 2;
+    // 汉字（分 / 枚）比数字宽，缩小一点才放得进一格
+    x.font = /[\u4e00-\u9fff]/.test(ch) ? `900 80px ${FONT_CJK}` : `900 118px ${FONT_EN}`;
     x.save();
     x.beginPath();
     x.rect(CW * i, 0, CW, CH);
@@ -964,7 +972,8 @@ export function feverScreenTexture(geom, lay, red) {
   x.fillText('FEVER', cx, m + 62);
   x.restore();
   glowText(x, red.name, cx, py(lay.titleY), 46, '#fff0e8', '#ff3a4c', FONT_CJK, W * 0.8);
-  glowText(x, `进筐每枚 +${red.perBasket}`, cx, py(lay.infoY) + 4, 36, '#ffe9a0', '#ff7a1a', FONT_CJK, W * 0.8);
+  // payAs：进筐发的是积分还是硬币（rules.js 的 payAs，默认积分）
+  glowText(x, `进筐每枚 +${red.perBasket}${(red.payAs || 'points') === 'points' ? ' 分' : ' 币'}`, cx, py(lay.infoY) + 4, 36, '#ffe9a0', '#ff7a1a', FONT_CJK, W * 0.8);
   glowText(x, '免费连射 · 护栏升起', cx, py(lay.info2Y), 32, '#ffd0d0', '#ff3a4c', FONT_CJK, W * 0.8);
 
   vignette(x, W, H);
@@ -1061,7 +1070,7 @@ export function slotScreenTexture(geom, lay, blue) {
   x.fillText('SLOT', cx, m + 62);
   x.restore();
   glowText(x, blue.name, cx, py(lay.titleY), 46, '#eaf8ff', '#3a9cff', FONT_CJK, W * 0.8);
-  glowText(x, '三个数相加 = 出币数', cx, py(lay.infoY) + 4, 34, '#ffe9a0', '#3a9cff', FONT_CJK, W * 0.84);
+  glowText(x, (blue.payAs || 'coins') === 'points' ? '三个数相加 = 积分' : '三个数相加 = 出币数', cx, py(lay.infoY) + 4, 34, '#ffe9a0', '#3a9cff', FONT_CJK, W * 0.84);
   glowText(x, `三个一样 再 ×${blue.tripleMult}`, cx, py(lay.info2Y), 34, '#cfeaff', '#5ac8ff', FONT_CJK, W * 0.8);
 
   vignette(x, W, H);

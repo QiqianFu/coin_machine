@@ -309,8 +309,15 @@ button {
 }
 
 .hud-goal .nums b {
-  font-size: 14px;
+  font-size: 17px;
   color: var(--gold);
+  display: inline-block;
+  transform-origin: right center;
+}
+
+/* 得分时积分数字弹一下 */
+.hud-goal .nums.pop b {
+  animation: pop 0.3s ease-out;
 }
 
 .hud-goal .nums i {

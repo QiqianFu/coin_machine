@@ -61,7 +61,7 @@ console.log(`  发硬币奖励 ${n.payout} 次（其中直接入账 ${n.credit}�
 console.log(`  特效：分裂 ${fx.multi}，金币雨 ${fx.rain}，流星雨入口 ${fx.super}，流星 +3 ${fx.more}`);
 console.log(`  盘里同时最多 ${maxDisc} 个球；星轮兜底：抖动 ${disc.nudges}，强制判定 ${disc.forced}`);
 console.log(`  各事件第一次出现的时刻：${Object.entries(first).map(([k, v]) => `${k}@${v}`).join(' ')}`);
-console.log(`  结束时：余额 ${rules.balance}，累计赢 ${rules.won}，场上硬币 ${sim.coins.length}，还在排队的抽奖 ${rules.wheel.pending}`);
+console.log(`  结束时：余额 ${rules.balance}，累计赢 ${rules.won}，积分 ${rules.score}，场上硬币 ${sim.coins.length}，还在排队的抽奖 ${rules.wheel.pending}`);
 const ok = n.basket > 0 && n.feed > 0 && n.spin > 0 && n.result > 0 && n.payout > 0;
 console.log(ok ? '链路：投币 → 进筐 → 放球 → 落坑 → 发奖 ✓' : '!!! 链路没走通');
 if (!ok) process.exitCode = 1;

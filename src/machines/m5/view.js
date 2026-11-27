@@ -17,6 +17,7 @@ import { buildCabinet, WING } from './cabinet.js';
 import { buildInlet } from './inlet.js';
 import { Parts, glassMaterial, merge, box, cyl, lathe, rod, ring, ball, tube, quad, TAU, DEG } from './kit.js';
 import { buildAtlas, atlasUV, slopeTexture, discTexture, bandTexture, bowlTexture, ballTexture, signCanvas, prizeColor } from './art.js';
+import { prizeLabel } from '../../prize.js';
 
 const MAX_BOARD_COINS = 220;
 const MAX_BOARD_BALLS = 12;
@@ -771,7 +772,9 @@ export function createM5View(ctx) {
         );
       } else if (lot && lot.lastCatch && lot.lastCatch.serial > 0) {
         const c = lot.lastCatch;
-        sign.draw('上一阵接到', `${c.n} 枚`, c.mega || c.n > (cfg.rain.pourMax || 0) ? '直接入账' : '从进币轨倒回台面', '#ffd34a');
+        // 接到 N 枚 = 面值 N，拆成一半积分一半硬币（src/prize.js）；硬币那一半多的直接入账、少的倒回台面
+        const how = c.mega || c.n > (cfg.rain.pourMax || 0) ? '硬币直接入账' : '硬币从进币轨倒回台面';
+        sign.draw(`上一阵接到 ${c.n} 枚`, c.n > 0 ? prizeLabel({ coins: c.n }) : '0', how, '#ffd34a');
       } else {
         sign.draw('接币板', '等雨来', '硬币掉进斜坡上的洞 → 下雨', '#7fe0ff');
       }

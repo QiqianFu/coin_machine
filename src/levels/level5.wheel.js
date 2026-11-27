@@ -5,7 +5,10 @@
 // 圆盘上落进哪个洞完全由物理决定，各洞等大（实测分布见 scripts/m5-test.mjs disc）。
 // 圆盘的奖都算「超级」：硬币直接入账（rules._pay 的 super 来源），小球照常掉到台面上。
 // 「超级暴雨」格（storm: true）本身不发东西，而是马上在接币板上下一阵 70 枚的大雨，接到的照样直接入账。
+// 硬币奖和第一关一样拆成一半积分一半硬币（接币的「接到 N 枚」也拆，见 m5/lottery.js；拆法在 src/prize.js）。
+// 红色狂热进筐加分，蓝色老虎机给硬币（沿用第一关的 red.payAs / blue.payAs）。
 import level1 from './level1.wheel.js';
+import { coinSeg } from '../prize.js';
 
 export default {
   ...level1,
@@ -24,15 +27,15 @@ export default {
 
   // 大奖盘：10 个洞，全是大奖（数组顺序 = 洞的编号，要和 level5.js 的 disc.tiers[0].holes 对上）
   super: [
-    { label: '圆盘 硬币 ×30', text: '×30', icon: 'coins', reward: { coins: 30 } },
+    coinSeg(30, 'coins', { prefix: '圆盘 ' }),
     { label: '超级暴雨！', text: '暴雨', icon: 'star', reward: { super: true }, storm: true },
-    { label: '圆盘 硬币 ×40 + 红球', text: '40+红', icon: 'ballRed', reward: { coins: 40, ball: 'red' } },
-    { label: '圆盘 硬币 ×50', text: '×50', icon: 'coins', reward: { coins: 50 } },
-    { label: '圆盘 硬币 ×30', text: '×30', icon: 'coins', reward: { coins: 30 } },
+    { ...coinSeg(40, 'ballRed', { prefix: '圆盘 ', ball: 'red' }), label: '圆盘 +20分 +20币 + 红球', text: '20分20币\n+红球' },
+    coinSeg(50, 'coins', { prefix: '圆盘 ' }),
+    coinSeg(30, 'coins', { prefix: '圆盘 ' }),
     { label: '超级暴雨！', text: '暴雨', icon: 'star', reward: { super: true }, storm: true },
-    { label: '圆盘 硬币 ×40 + 蓝球', text: '40+蓝', icon: 'ballBlue', reward: { coins: 40, ball: 'blue' } },
-    { label: '圆盘 硬币 ×80', text: '×80', icon: 'coins', reward: { coins: 80 } },
-    { label: '圆盘 硬币 ×60', text: '×60', icon: 'coins', reward: { coins: 60 } },
-    { label: '大奖！硬币 ×200', text: '×200', icon: 'crown', reward: { coins: 200 }, jackpot: true },
+    { ...coinSeg(40, 'ballBlue', { prefix: '圆盘 ', ball: 'blue' }), label: '圆盘 +20分 +20币 + 蓝球', text: '20分20币\n+蓝球' },
+    coinSeg(80, 'coins', { prefix: '圆盘 ' }),
+    coinSeg(60, 'coins', { prefix: '圆盘 ' }),
+    coinSeg(200, 'crown', { jackpot: true }),
   ],
 };

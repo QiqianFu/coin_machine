@@ -423,7 +423,7 @@ function testChain(seconds = Number(arg ?? 240)) {
   console.log(`接币板：撒出 ${b.spawned}，接到 ${b.caught}；球 ${b.ballsSpawned} 个，接到 ${n.ballCaught} 个 → 圆盘结果 ${n.disc} 次（各洞 ${n.discByHole.join(' ')}），其中超级暴雨 ${n.storm} 次、暴雨结算 ${n.megaResult} 次`);
   console.log(`发奖：共 ${n.payoutCoins} 枚（直接入账 ${n.credited}），进入超级阶段 ${n.modeSuper} 次，红 / 蓝特殊状态 ${n.specials} 次`);
   console.log(
-    `结束：余额 ${rules.balance}，累计赢 ${rules.won}；停投后 ${(tail * dt).toFixed(1)}s 结算完${rules.busy ? '（!! 还没结算完）' : ''}；` +
+    `结束：余额 ${rules.balance}，累计赢 ${rules.won}，积分 ${rules.score}；停投后 ${(tail * dt).toFixed(1)}s 结算完${rules.busy ? '（!! 还没结算完）' : ''}；` +
       `板上卡住轻推 ${b.nudges}，板上超时 ${b.forced}，圆盘兜底 ${sim.ext.disc.nudges}/${sim.ext.disc.forced}，洞口轻推 ${sim.ext.apron.nudges}；每步最大 ${msMax.toFixed(2)}ms（平均 ${(msSum / steps).toFixed(3)}ms）`,
   );
 }
