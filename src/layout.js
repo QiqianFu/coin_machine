@@ -63,7 +63,9 @@ export function buildLayout(cfg) {
   const glassZ0 = g.backWallZ + g.channelGap;
   const glassZ1 = glassZ0 + 0.2;
   const lipZ0 = g.bedFrontZ - g.lipLen;
-  const trayZ = g.bedFrontZ + 1.5;
+  // 出币槽前挡板的背面。槽深默认 1.5；第三、四关槽里挂了实体的小篮子，槽要深一点（geo.trayDepth），
+  // 篮子前沿和前挡板之间才留得出比硬币直径宽的缝，硬币不会架在篮圈和挡板之间
+  const trayZ = g.bedFrontZ + (g.trayDepth ?? 1.5);
 
   // ---- 第二层台面：后段矩形 + 前段梯形 ----
   const W1 = g.bedFrontHalfW;

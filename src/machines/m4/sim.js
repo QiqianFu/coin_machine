@@ -6,8 +6,8 @@
 //   进币轨    共用的 CoinRail（machines/common/coinRail.js）：一条顺着世界 +z 斜下来的轨，从背板后面伸到第一层上方，
 //             硬币立着滚出来、倒在推板顶面上；整条轨沿 x 正弦来回滑（rail.offset.x），把硬币铺开。
 //             轨上的硬币是「摆」的，没有会推硬币的运动学部件，所以不需要 sim.addMover()
-//   小篮圈    出币口外面固定不动的小篮圈（出币口沿线的正中间）：afterStep 里看这一步新出的 'win' 事件，
-//             硬币中心正好从篮圈中间掉下去的补一个 'basket'
+//   小篮子    出币口外面固定不动的实体小篮子（common/hoopBasket.js：篮圈 + 网兜都是固定刚体），
+//             afterStep 里看哪枚硬币真的落进了网兜 → 'basket'，过一会儿收走
 //   轮盘      src/machines/m4/wheel.js 的 CasinoWheel（独立的 Rapier world），在 afterStep 里跟着步进；
 //             抽奖流程（送球管、超级阶段）在 lottery.js
 //   出球槽    接管核心的 sim.spawnBall(color, 'shelf')（规则层发奖励小球时调它）：小球先从电机箱上对应颜色的玻璃罐里
@@ -16,6 +16,7 @@ import { CasinoWheel } from './wheel.js';
 import { CasinoLottery } from './lottery.js';
 import { makeFrame, Path, smoothPoints } from './geom.js';
 import { CoinRail } from '../common/coinRail.js';
+import { HoopBasket } from '../common/hoopBasket.js';
 
 const TAU = Math.PI * 2;
 
@@ -39,9 +40,9 @@ export class M4Ext {
     this.rail.offset.x = this._railAt(sim.time);
     this.railKick = 0; // 刚有硬币滚出轨口（给画面闪灯用，1 → 0 由画面自己衰减）
 
-    // ---------- 小篮圈（固定） ----------
-    this._evStart = 0;
-    this.baskets = 0;
+    // ---------- 小篮子（固定刚体） ----------
+    this.hoop = new HoopBasket(sim, cfg.basket);
+    this.basket = this.hoop.geo; // 篮子的几何（画面读）
 
     // ---------- 出球槽 ----------
     this.chutes = this._buildChutes();
@@ -220,23 +221,16 @@ export class M4Ext {
       this.railKick = 1;
     }
     if (this.chuteBalls.length) this._stepChutes(dt);
-    this._evStart = sim.events.length;
+  }
+
+  // 进筐的硬币数
+  get baskets() {
+    return this.hoop.count;
   }
 
   afterStep(dt) {
-    const sim = this.sim;
-    // 小篮圈：这一步新出的「赢」里，中心正好从篮圈中间掉下去的硬币 → 进筐
-    const bk = this.cfg.basket;
-    const n = sim.events.length;
-    for (let i = this._evStart; i < n; i++) {
-      const e = sim.events[i];
-      if (e.type !== 'win' || e.coin.kind !== 'coin') continue;
-      if (Math.abs(e.x - bk.x) < bk.halfW) {
-        this.baskets++;
-        sim.events.push({ type: 'basket', coin: e.coin, x: bk.x, y: bk.y, z: bk.z });
-      }
-    }
-    this._evStart = sim.events.length;
+    // 小篮子：真的落进网兜的硬币 → 'basket'，过一会儿收走；卡在篮圈上的兜底轻推
+    this.hoop.step(dt);
     this.wheel.step(dt);
   }
 

@@ -1,5 +1,5 @@
 // 第四关「横推轮盘机」的画面扩展（入口 levels/level4.entry.js 的 view）。只读 sim.ext / rules 的状态，不参与物理。
-// 几何都来自物理那边（sim.ext 的进币轨 / 送球管 / 出球槽，wheel.layout 的轮盘剖面，cfg.basket 的篮圈），看到的和算的一致。
+// 几何都来自物理那边（sim.ext 的进币轨 / 送球管 / 出球槽，wheel.layout 的轮盘剖面，sim.ext.basket 的篮子），看到的和算的一致。
 //
 // 视角：从上往下俯视（level4.js 的 camera：相机在机器 +x 那一侧的高处，俯角 60°）。画面左 = 世界 +z（出币口），
 // 画面右 = −z，画面下 = +x（近处），画面上 = −x（远处）。整个画面分两栏：
@@ -28,6 +28,7 @@ import * as THREE from 'three';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CoinRailView } from '../common/coinRailView.js';
+import { buildHoopBasket } from '../common/hoopBasketView.js';
 import { Display } from './display.js';
 import {
   floorTexture,
@@ -165,19 +166,6 @@ function ball(r, p, w = 14, h = 10) {
   const g = new THREE.SphereGeometry(r, w, h);
   g.translate(p.x, p.y, p.z);
   return g;
-}
-
-// 圆角长方形的一圈点（在 xz 平面里，中心在原点）
-function roundRectLoop(a, b, r, n = 6) {
-  const pts = [];
-  const corners = [[a - r, b - r, 0], [-(a - r), b - r, Math.PI / 2], [-(a - r), -(b - r), Math.PI], [a - r, -(b - r), Math.PI * 1.5]];
-  for (const [cx, cz, a0] of corners) {
-    for (let i = 0; i <= n; i++) {
-      const t = a0 + (i / n) * (Math.PI / 2);
-      pts.push(new THREE.Vector3(cx + Math.cos(t) * r, 0, cz + Math.sin(t) * r));
-    }
-  }
-  return pts;
 }
 
 export class M4View {
@@ -1018,53 +1006,21 @@ export class M4View {
     }
   }
 
-  // ---------- 小篮圈（固定在出币口外面） ----------
+  // ---------- 小篮子（固定在出币口外面，挂在台面前端面上） ----------
 
   _buildBasket() {
-    const bk = this.cfg.basket;
+    // 篮圈、网兜、底板都是物理那边的碰撞体（common/hoopBasket.js），这里按同一份几何画（common/hoopBasketView.js）
+    const bk = this.ext.basket;
     const L = this.sim.layout;
-    const tube = 0.075;
-    const a = bk.halfW + tube; // 篮圈管心的半宽：内侧净宽正好是判定范围
-    const b = bk.halfD;
-    const loop = roundRectLoop(a, b, 0.34);
-    const curve = new THREE.CatmullRomCurve3(loop, true, 'catmullrom', 0.2);
-    this.basketMat = new THREE.MeshStandardMaterial({ color: 0xffc94a, roughness: 0.22, metalness: 1, emissive: 0x000000 });
-    const g = new THREE.Group();
-    g.position.set(bk.x, bk.y, bk.z);
-    const hoop = new THREE.Mesh(new THREE.TubeGeometry(curve, 80, tube, 10, true), this.basketMat);
-    hoop.castShadow = true;
-    g.add(hoop);
-    // 网兜：从篮圈往下收的一圈细杆 + 底下一个小圈
-    const net = [];
-    const depth = 0.58;
-    const k = 0.55;
-    const N = 14;
-    for (let i = 0; i < N; i++) {
-      const p = curve.getPointAt(i / N);
-      const q = curve.getPointAt(((i + 1.5) / N) % 1);
-      net.push(rod(p, new THREE.Vector3(q.x * k, -depth, q.z * k), 0.014, 4));
-      net.push(rod(p, new THREE.Vector3(curve.getPointAt(((i - 1.5 + N) / N) % 1).x * k, -depth, curve.getPointAt(((i - 1.5 + N) / N) % 1).z * k), 0.014, 4));
-    }
-    const low = new THREE.CatmullRomCurve3(loop.map((p) => new THREE.Vector3(p.x * k, -depth, p.z * k)), true, 'catmullrom', 0.2);
-    net.push(new THREE.TubeGeometry(low, 40, 0.02, 5, true));
-    g.add(new THREE.Mesh(merge(net), new THREE.MeshBasicMaterial({ color: 0xfff2c0, toneMapped: false })));
-    // 进筐时篮圈里亮一下
-    const sh = new THREE.Shape(loop.map((p) => new THREE.Vector2(p.x, -p.z)));
-    this.basketGlow = new THREE.Mesh(
-      new THREE.ShapeGeometry(sh),
-      new THREE.MeshBasicMaterial({ color: 0xffd060, transparent: true, opacity: 0, toneMapped: false, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }),
-    );
-    this.basketGlow.rotation.x = -Math.PI / 2;
-    this.basketGlow.renderOrder = 8;
-    g.add(this.basketGlow);
-    this.scene.add(g);
-    // 两根支脚：从出币槽前挡板的顶上伸过来托住篮圈；挡板顶上篮圈两侧各一根带灯的小立柱
-    const wallY = -1.0; // 出币槽前挡板的顶面（核心 view.js）
+    const hb = buildHoopBasket(bk);
+    this.basketMat = hb.hoopMat;
+    this.basketGlow = hb.glow;
+    this.scene.add(hb.group);
+    this.addW('gold', ...hb.mounts);
+    // 出币槽前挡板顶上、篮子两侧各一根带灯的小立柱（挡板顶面 y = −1.0，核心 view.js）
+    const wallY = -1.0;
     for (const s of [-1, 1]) {
-      const top = new THREE.Vector3(bk.x + s * a * 0.6, bk.y, bk.z + b);
-      const foot = new THREE.Vector3(bk.x + s * a * 0.6, wallY, L.trayZ + 0.12);
-      this.addW('gold', rod(foot, top, 0.045, 8), box(foot.x - 0.12, foot.x + 0.12, wallY, wallY + 0.05, foot.z - 0.1, foot.z + 0.1));
-      const px = bk.x + s * (a + 0.55);
+      const px = bk.x + s * (bk.A + 0.55);
       this.addW('gold', rod(new THREE.Vector3(px, wallY, L.trayZ + 0.15), new THREE.Vector3(px, wallY + 0.75, L.trayZ + 0.15), 0.05, 8));
       this.bulb(new THREE.Vector3(px, wallY + 0.86, L.trayZ + 0.15), 'basket', s < 0 ? 0 : 1, 2, 1.3);
     }

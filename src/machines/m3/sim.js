@@ -1,23 +1,26 @@
-// 第三关的物理扩展（cfg.simExt）：左右两条进币轨、出币槽里的接币斗、星轮（disc.js）。
+// 第三关的物理扩展（cfg.simExt）：左右两条进币轨、出币槽里的实体小篮子（common/hoopBasket.js）、星轮（disc.js）。
 // 不 import three，能在 Node 里无头跑。接口说明见 src/machines/README.md。
 //
 // 对外（sim.ext 上能读的）：
 //   disc          星轮的物理（Disc）
 //   rails         [左, 右] 两条进币轨（machines/common/coinRail.js 的 CoinRail；画面读 riders / from / to）
-//   basket        { x, halfOpen, y, z, z0, z1 }：接币斗的位置（每步更新；amp = 0 时不动）
+//   basket        出币槽里的实体小篮子的几何（common/hoopBasket.js 的 basketGeometry：x / y / z 是篮圈中心）
+//   hoop          篮子本身（HoopBasket：碰撞体、进筐判定、收走；count = 进筐数，nudges = 兜底次数）
 //   lastPort      最近一次出币的那条轨 { side: -1 | 1, x, y, z, t }（x / y / z 是轨口）
 //   lottery       规则层创建的抽奖机（createLottery 之后才有）
 //   side          下一枚从哪边出：玩家按住方向键 / 指针在左半边就走左边，否则左右轮流
 import { Disc } from './disc.js';
 import { DiscLottery } from './lottery.js';
 import { CoinRail } from '../common/coinRail.js';
+import { HoopBasket } from '../common/hoopBasket.js';
 
 export function createM3(sim) {
   const cfg = sim.cfg.m3;
   const disc = new Disc(sim.R, cfg.disc, sim.rng);
   disc.setHz(1 / sim.dt);
-  const bk = cfg.basket;
   const rc = cfg.rail;
+  // 出币槽里的小篮子：固定刚体（篮圈 + 网兜），硬币真的掉进网兜里才算进筐
+  const hoop = new HoopBasket(sim, cfg.basket);
 
   // 两条进币轨：配置里写的是右边那条，左边镜像
   const rails = [-1, 1].map(
@@ -36,7 +39,8 @@ export function createM3(sim) {
   const ext = {
     disc,
     rails,
-    basket: { x: 0, halfOpen: bk.halfOpen, y: bk.y, z: bk.z, z0: bk.z0, z1: bk.z1 },
+    basket: hoop.geo,
+    hoop,
     lastPort: null,
     lottery: null,
     side: 1,
@@ -98,20 +102,8 @@ export function createM3(sim) {
     afterStep(dt) {
       // 星轮和硬币互不影响，跟着主模拟一起走
       disc.step(dt);
-      // 接币斗：amp > 0 时判定范围匀速往返（三角波，按 sim.time 算，开局快照和脚本里都可复现）；现在 amp = 0，固定在正中间
-      const b = this.basket;
-      b.x = ((bk.amp * 2) / Math.PI) * Math.asin(Math.sin((sim.time * 2 * Math.PI) / bk.period));
-      // 进筐：从出币口掉下去的那一刻，硬币中心正好在斗口以内。
-      // 斗前后占满整条出币槽（z0 ~ z1），赢的硬币一定在这个范围里，所以只判左右
-      const n = sim.events.length;
-      for (let i = 0; i < n; i++) {
-        const e = sim.events[i];
-        if (e.type !== 'win' || e.coin.kind !== 'coin' || e.coin.basketed) continue;
-        if (Math.abs(e.x - b.x) < b.halfOpen) {
-          e.coin.basketed = true;
-          sim.events.push({ type: 'basket', coin: e.coin, x: e.x, y: bk.y, z: e.z });
-        }
-      }
+      // 小篮子：掉进网兜的硬币发 'basket'、过一会儿收走；卡在篮圈上的兜底轻推
+      hoop.step(dt);
     },
 
     createLottery(wheelCfg, rng) {

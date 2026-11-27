@@ -16,6 +16,7 @@
 // 贴图只画一次（m3/textures.js）。
 import * as THREE from 'three';
 import { CoinRailView } from '../common/coinRailView.js';
+import { buildHoopBasket } from '../common/hoopBasketView.js';
 import { ballTexture } from '../../towerTextures.js';
 import { fieldTexture, ringTexture, glareTexture, signTexture, atlasTexture, ATLAS } from './textures.js';
 import { tint, merge, flip, box, cylY, rod, torus, sphere, tube, latheY, latheZ, extrudeXY, extrudeZY, panel, glassMaterial } from './geo.js';
@@ -810,82 +811,25 @@ class M3View {
     }
   }
 
-  // ---------- 出币槽里的接币斗：照第四关的篮子做（m4/view.js 的 _buildBasket） ----------
-  // 金色的圆角篮圈（内侧净宽 = 判定的范围 2 × halfOpen）+ 往下收的网兜，两根支脚从前挡板顶上伸过来托住，
-  // 两侧各一根带灯的小立柱。篮圈前后占满出币槽（z0 ~ z1，两头各留一点不碰墙），和判定「前后不用判」对得上
+  // ---------- 出币槽里的小篮子：第四关款式（common/hoopBasketView.js），和物理（common/hoopBasket.js）用同一份几何 ----------
+  // 金色的圆角篮圈 + 往下收的网兜 + 底板，后边挂在台面前端面上（两块金色挂板）；前挡板顶上篮子两侧各一根带灯的小立柱
 
   _buildBasket() {
     const P = this.P;
-    const bk = this.cfg.basket;
+    const bk = this.ext.basket;
     const L = this.sim.layout;
-    const tube = 0.075;
-    const a = bk.halfOpen + tube; // 篮圈管心的半宽：内侧净宽正好是判定范围
-    const b = (bk.z1 - bk.z0) / 2 - tube - 0.06; // 篮圈管心的半深：外沿离台面前端面 / 前挡板的背面各 0.06
-    const zc = (bk.z0 + bk.z1) / 2;
     const apronTop = -1.0; // 出币槽前挡板的顶面（核心 view.js）
-    // 圆角矩形的一圈点（篮圈的局部坐标，y = 0）
-    const loop = [];
-    {
-      const r = Math.min(0.34, a - 0.05, b - 0.05);
-      const corners = [
-        [a - r, b - r, 0],
-        [-(a - r), b - r, Math.PI / 2],
-        [-(a - r), -(b - r), Math.PI],
-        [a - r, -(b - r), Math.PI * 1.5],
-      ];
-      for (const [cx, cz, a0] of corners) {
-        for (let i = 0; i <= 6; i++) {
-          const t = a0 + (i / 6) * (Math.PI / 2);
-          loop.push(V3(cx + Math.cos(t) * r, 0, cz + Math.sin(t) * r));
-        }
-      }
-    }
-    const curve = new THREE.CatmullRomCurve3(loop, true, 'catmullrom', 0.2);
-    this.basketMat = new THREE.MeshStandardMaterial({ color: GOLD, roughness: 0.22, metalness: 1, emissive: 0x000000 });
-    const g = new THREE.Group();
-    g.position.set(0, bk.y, zc);
-    const hoop = new THREE.Mesh(new THREE.TubeGeometry(curve, 80, tube, 10, true), this.basketMat);
-    hoop.castShadow = true;
-    g.add(hoop);
-    // 网兜：从篮圈往下收的一圈细杆（交叉着连到底下的小圈）+ 底下一个小圈
-    {
-      const net = [];
-      const depth = 0.58;
-      const k = 0.55;
-      const N = 14;
-      const lowAt = (u) => {
-        const q = curve.getPointAt(((u % 1) + 1) % 1);
-        return V3(q.x * k, -depth, q.z * k);
-      };
-      for (let i = 0; i < N; i++) {
-        const p = curve.getPointAt(i / N);
-        net.push(rod(p, lowAt((i + 1.5) / N), 0.014, 4));
-        net.push(rod(p, lowAt((i - 1.5) / N), 0.014, 4));
-      }
-      const low = new THREE.CatmullRomCurve3(loop.map((p) => V3(p.x * k, -depth, p.z * k)), true, 'catmullrom', 0.2);
-      net.push(new THREE.TubeGeometry(low, 40, 0.02, 5, true));
-      g.add(new THREE.Mesh(merge(net, false), new THREE.MeshBasicMaterial({ color: 0xfff2c0, toneMapped: false })));
-    }
-    // 进筐时篮圈里亮一下
-    this.basketGlow = new THREE.Mesh(
-      new THREE.ShapeGeometry(new THREE.Shape(loop.map((p) => new THREE.Vector2(p.x, -p.z)))),
-      new THREE.MeshBasicMaterial({ color: 0xffd060, transparent: true, opacity: 0, toneMapped: false, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }),
-    );
-    this.basketGlow.rotation.x = -Math.PI / 2;
-    this.basketGlow.renderOrder = 8;
-    g.add(this.basketGlow);
-    this.scene.add(g);
-    // 两根支脚：从前挡板的顶上伸过来托住篮圈的前沿；挡板顶上篮圈两侧各一根带灯的小立柱
+    const hb = buildHoopBasket(bk, { color: GOLD });
+    this.basketMat = hb.hoopMat;
+    this.basketGlow = hb.glow;
+    this.scene.add(hb.group);
+    for (const g of hb.mounts) P.metal.push(tint(g, GOLD));
     for (const s of [-1, 1]) {
-      const top = V3(s * a * 0.6, bk.y, zc + b);
-      const foot = V3(s * a * 0.6, apronTop, L.trayZ + 0.08);
-      P.metal.push(tint(rod(foot, top, 0.045, 8), GOLD));
-      P.metal.push(tint(box(foot.x - 0.12, foot.x + 0.12, apronTop, apronTop + 0.05, foot.z - 0.08, foot.z + 0.08), GOLD));
-      const px = s * (a + 0.55);
+      const px = bk.x + s * (bk.A + 0.55);
       P.metal.push(tint(cylY(0.05, 0.05, apronTop, apronTop + 0.75, px, L.trayZ + 0.15, 8), GOLD));
       this._addBulb(px, apronTop + 0.86, L.trayZ + 0.15, G_BASKET, s < 0 ? 0 : 1, 2, s, 1.5);
     }
-    // 立在前挡板顶上的牌子，往后仰着朝向玩家。比原来的斗矮一截、仰得更多：顶边要低过篮圈的前沿，不然把网兜挡住了
+    // 立在前挡板顶上的牌子，往后仰着朝向玩家
     {
       const ph = 0.34;
       const pw = ph * (512 / 192); // 贴图那一块的宽高比
@@ -945,7 +889,7 @@ class M3View {
     this.topLight = new THREE.PointLight(0xffb8e6, 22, 9, 1.6);
     this.topLight.position.set(0, 17.6, -1.6);
     this.basketLight = new THREE.PointLight(0xffc060, 3, 4, 1.6);
-    this.basketLight.position.set(0, -1.0, this.cfg.basket.z);
+    this.basketLight.position.set(this.ext.basket.x, -1.0, this.ext.basket.z);
     this.scene.add(this.wheelLight, this.topLight, this.basketLight);
   }
 
