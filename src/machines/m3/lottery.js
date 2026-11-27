@@ -5,7 +5,7 @@
 //   · 「排一次抽奖」= 往进球管里放一个银球
 //   · 把星轮的事件翻译成规则层的事件（feed / start / result / mode），按落坑那一刻外圈的模式查奖励表
 //   · 奖励表里规则层不认识的几种特效，在这里当场执行：
-//       multi: N   分裂：N 个银球不走进球管，直接从管口落进盘里（免费再抽 N 次）
+//       multi: N   分裂：N 个银球不走进球管（画面上走左边的奖励球管），直接从管口落进盘里（免费再抽 N 次）
 //       rain: N    金币雨：N 枚硬币从星轮底下倾泻到推板上（真的硬币，能被推下去）
 //       reward.super（普通表里那一格）  进入「流星雨」阶段：外圈换成超级奖励表、反转加速，
 //                  闸门暂停，superBalls 个金球接连落进盘里；金球都落完了再回到普通阶段
@@ -14,6 +14,9 @@
 import { LotteryBase } from '../../lotteryBase.js';
 
 const SWITCH = 0.6; // 机身灯光在普通 / 超级之间过渡的秒数
+// 奖励球（分裂球 / 流星球）最早多久之后落进盘里：画面上它们要先从左边那根奖励球管里滚下来（level3.js 的 feed.bonusTime）
+const MULTI_DELAY = 0.95;
+const SUPER_DELAY = 1.0;
 
 export class DiscLottery extends LotteryBase {
   constructor(disc, cfg, sim, rng) {
@@ -52,7 +55,7 @@ export class DiscLottery extends LotteryBase {
       this.events.push({ type: 'mode', mode: 'super' });
     }
     // 接在已经排着的金球后面
-    let t0 = 0.8;
+    let t0 = SUPER_DELAY;
     for (const e of disc.express) if (e.kind === 'gold') t0 = Math.max(t0, e.at - disc.time + this.cfg.superGap);
     for (let i = 0; i < n; i++) disc.addExpress('gold', t0 + i * this.cfg.superGap);
     this.superLeft += n;
@@ -74,7 +77,7 @@ export class DiscLottery extends LotteryBase {
         this.emitResult(table, e.index, seg, e, show);
         this.result.kind = e.kind;
         if (e.kind === 'gold') this.superLeft--;
-        if (seg.multi) for (let i = 0; i < seg.multi; i++) disc.addExpress('silver', 0.4 + i * 0.35);
+        if (seg.multi) for (let i = 0; i < seg.multi; i++) disc.addExpress('silver', MULTI_DELAY + i * 0.35);
         if (seg.rain) this.rainLeft += seg.rain;
         if (seg.more) this._startSuper(seg.more);
         else if (seg.reward.super && table === 'normal') this._startSuper(this.cfg.superBalls);

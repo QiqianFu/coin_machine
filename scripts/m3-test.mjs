@@ -36,6 +36,12 @@ const disc = new Disc(RAPIER, cfg, rngFrom(Number(process.env.SEED ?? 1)));
 const dt = 1 / level.physics.hz;
 disc.setHz(level.physics.hz);
 const L = disc.layout;
+{
+  const pts = L.path.points;
+  let up = 0;
+  for (let i = 1; i < pts.length; i++) if (pts[i].y > pts[i - 1].y) up++;
+  console.log(`进球管：长 ${L.path.len.toFixed(1)}，起点高 ${pts[0].y.toFixed(2)} → 管口高 ${pts[pts.length - 1].y.toFixed(2)}，往上走的采样段 ${up} 个（应为 0），闸门在离起点 ${L.gateS.toFixed(1)} 处`);
+}
 console.log(
   `星轮：钉子 ${L.pegs.length} 颗，外圈 ${L.pockets} 个坑（内沿 ${L.Rin} / 坑底 ${L.Rout}），小转盘凹口里球心半径 ${L.spinners.map((s) => s.seatR.toFixed(2)).join(' / ')}，进球管长 ${L.path.len.toFixed(1)}`,
 );
