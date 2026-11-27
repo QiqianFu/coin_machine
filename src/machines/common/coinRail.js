@@ -9,7 +9,10 @@
 //   dropCoin() { return rail.drop(); }      // 返回「乘客」对象（规则层会在上面写 src），轨口被占着返回 null
 //   beforeStep(dt) { rail.step(dt); }       // 要在 world.step 之前调
 //   rail.offset.x = ...                      // 可选：整条轨每步平移（比如小幅度左右摆），画面会跟着
-// 画面侧读 rail.riders（轨上的硬币）和 rail.from / to / offset。
+//   rail.setEnds(from, to)                   // 可选：运行中改轨道的两端（第五关玩家调角度用）。轨上的硬币保持
+//                                            //   离上端的距离 s 不变、跟着轨道一起转；长度变了的话 s 超过新长度的那几枚下一步就出轨。
+//                                            //   每调一次 rail.ver 加 1，画面看到它变了就重新摆朝向（画面只转不伸缩，长度别改）
+// 画面侧读 rail.riders（轨上的硬币）和 rail.from / to / dir / axis / rot / offset。
 export class CoinRail {
   constructor(sim, opt) {
     this.sim = sim;
@@ -22,20 +25,38 @@ export class CoinRail {
     this.jitter = opt.jitter ?? 0.1; // 出轨速度 ±10% 随机
     this.tip = opt.tip ?? 8; // 出轨时侧倾的角速度（弧度/秒，方向随机）：越大倒得越快
     this.gap = opt.gap ?? sim.cfg.coin.radius * 2 + 0.1; // 轨上相邻两枚硬币的最小间距
+    this.dir = { x: 0, y: 0, z: 0 };
+    this.axis = { x: 0, y: 0, z: 0 };
+    this.rot = { x: 0, y: 0, z: 0, w: 1 };
+    this.ver = 0; // setEnds() 调一次加 1
+    this._orient();
+    this.riders = []; // 轨上的硬币，从前到后：{ s, v, x, y, z, spin, src }
+    this.serial = 0;
+  }
+
+  // 由 from / to 算长度、方向、硬币的轴和立着的姿态。原地改 dir / axis / rot（别处可能拿着这几个对象的引用）
+  _orient() {
     const dx = this.to.x - this.from.x;
     const dy = this.to.y - this.from.y;
     const dz = this.to.z - this.from.z;
     this.len = Math.hypot(dx, dy, dz);
-    this.dir = { x: dx / this.len, y: dy / this.len, z: dz / this.len };
+    Object.assign(this.dir, { x: dx / this.len, y: dy / this.len, z: dz / this.len });
     // 硬币的轴（圆柱的局部 y）：水平、垂直于轨道。四元数把 (0,1,0) 转到这根轴上
     const h = Math.hypot(dx, dz) || 1;
     const ax = dz / h; // 轴 = 竖直 × 轨道方向（水平分量）
     const az = -dx / h;
     const s = Math.SQRT1_2;
-    this.axis = { x: ax, y: 0, z: az };
-    this.rot = { x: az * s, y: 0, z: -ax * s, w: s };
-    this.riders = []; // 轨上的硬币，从前到后：{ s, v, x, y, z, spin, src }
-    this.serial = 0;
+    Object.assign(this.axis, { x: ax, y: 0, z: az });
+    Object.assign(this.rot, { x: az * s, y: 0, z: -ax * s, w: s });
+  }
+
+  // 运行中改轨道两端（见文件头）。轨上的硬币当场按新的轨道重新摆位置：每一步转的角度很小，看起来是跟着轨道一起转
+  setEnds(from, to) {
+    Object.assign(this.from, from);
+    Object.assign(this.to, to);
+    this._orient();
+    this.ver++;
+    for (const r of this.riders) this._place(r);
   }
 
   // 放一枚硬币到轨道上端。轨口还被上一枚占着就返回 null

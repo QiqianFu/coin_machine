@@ -1,7 +1,8 @@
 // 第五关（硬币暴雨机）的物理扩展：cfg.simExt = (sim) => createM5(sim)。不能 import three（要能在 Node 里跑）。
 //
 // 由四块组成（各自的说明见对应文件）：
-//   rail      固定在左边的进币轨（rail.js，包了一层的共用 CoinRail）：dropCoin() 往轨上放一枚立着的硬币，滚出轨口倒在推板顶上
+//   rail      装在左边的进币轨（rail.js，包了一层的共用 CoinRail）：dropCoin() 往轨上放一枚立着的硬币，滚出轨口倒在推板顶上。
+//             玩家用 ↑ ↓ / W S 调俯仰、Q E 调水平朝向（beforeStep 里读 input），轨道绕进币盒上的万向节转
 //   apron     推板前端带 3 个洞的斜坡（apron.js）：硬币掉进洞 → sim.events 里放 'basket'
 //   board     左翼的接币板（board.js，独立 world）：硬币雨 + 玩家用方向键操控的篮子
 //   disc      右翼的大奖盘（src/roulette.js 的 Roulette，只有一层，独立 world）
@@ -69,6 +70,10 @@ export function createM5(sim) {
 
     beforeStep(dt) {
       apron.beforeStep(dt);
+      // 玩家调进币轨的角度（ui.js 的 input）：↑ / W 轨口抬高（更平、送得更远），↓ / S 轨口压低（更陡、落得更近），
+      // Q 朝里（轨口往背板那边偏），E 朝外（轨口往玩家这边偏）。范围和转速见 level5.js 的 rail 段
+      const inp = ext.input;
+      if (inp) rail.steer((inp.down ? 1 : 0) - (inp.up ? 1 : 0), (inp.turnR ? 1 : 0) - (inp.turnL ? 1 : 0), dt);
       rail.step(dt);
     },
 

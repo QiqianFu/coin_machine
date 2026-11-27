@@ -32,6 +32,7 @@ export class CoinRailView {
     }
     frame.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(ax, up, d));
     g.add(frame);
+    this._ver = rail.ver ?? 0; // 轨道运行中改了朝向（rail.setEnds）就重新摆 frame，见 update()
 
     const metal = plateMat || new THREE.MeshStandardMaterial({ color: 0xdfe5ee, roughness: 0.22, metalness: 1.0, envMapIntensity: 1.3 });
     const edge = new THREE.MeshStandardMaterial({ color: accent, roughness: 0.3, metalness: 1.0 });
@@ -90,8 +91,26 @@ export class CoinRailView {
     this.update(0);
   }
 
+  // 轨道朝向变了（rail.setEnds）：重新摆 frame 和轨上硬币立着的姿态。只转不伸缩（零件是按建的时候的长度做的）
+  _reorient() {
+    const rail = this.rail;
+    const d = this._p.set(rail.dir.x, rail.dir.y, rail.dir.z);
+    const ax = new THREE.Vector3(rail.axis.x, 0, rail.axis.z);
+    const up = new THREE.Vector3().crossVectors(d, ax).normalize();
+    if (up.y < 0) {
+      up.negate();
+      ax.negate();
+    }
+    this.frame.quaternion.setFromRotationMatrix(this._m4.makeBasis(ax, up, d));
+    this._q0.set(rail.rot.x, rail.rot.y, rail.rot.z, rail.rot.w);
+  }
+
   update() {
     const rail = this.rail;
+    if ((rail.ver ?? 0) !== this._ver) {
+      this._ver = rail.ver;
+      this._reorient();
+    }
     this.group.position.set(rail.from.x + rail.offset.x, rail.from.y + rail.offset.y, rail.from.z + rail.offset.z);
     let n = 0;
     for (const r of rail.riders) {

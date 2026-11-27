@@ -56,7 +56,8 @@ export class Ui {
     // 玩家的指针 / 方向键状态，给需要「操控」的关卡机关用（main.js 每帧转给 sim.ext.setInput）：
     //   x / y   指针在画面上的位置，-1 ~ 1（左 → 右，下 → 上）；active = 指针在画面内动过
     //   left / right  ← → 或 A D 键是否按着
-    this.input = { x: 0, y: 0, active: false, left: false, right: false };
+    //   up / down     ↑ ↓ 或 W S 键是否按着；turnL / turnR  Q / E 键是否按着（第五关调进币轨的俯仰 / 朝向）
+    this.input = { x: 0, y: 0, active: false, left: false, right: false, up: false, down: false, turnL: false, turnR: false };
     this.layout = 'col';
     this._resize = [];
     this._view = null;
@@ -127,11 +128,15 @@ export class Ui {
     const arrow = (e, on) => {
       if (e.code === 'ArrowLeft' || e.code === 'KeyA') input.left = on;
       else if (e.code === 'ArrowRight' || e.code === 'KeyD') input.right = on;
+      else if (e.code === 'ArrowUp' || e.code === 'KeyW') input.up = on;
+      else if (e.code === 'ArrowDown' || e.code === 'KeyS') input.down = on;
+      else if (e.code === 'KeyQ') input.turnL = on;
+      else if (e.code === 'KeyE') input.turnR = on;
     };
     window.addEventListener('keydown', (e) => arrow(e, true));
     window.addEventListener('keyup', (e) => arrow(e, false));
     window.addEventListener('blur', () => {
-      input.left = input.right = false;
+      input.left = input.right = input.up = input.down = input.turnL = input.turnR = false;
     });
     canvas.addEventListener('pointerdown', (e) => {
       onUnlock();

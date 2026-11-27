@@ -1,6 +1,7 @@
 // 第五关（硬币暴雨机）机关的无头测试。
 //   node scripts/m5-test.mjs [项目] [参数]
-//     holes [秒=300]     斜坡上的洞：从开局快照连投，进洞率、各洞分布、卡在洞口 / 斜坡 / 斜坡空腔里的硬币
+//     holes [秒=300]     斜坡上的洞：从开局快照连投，进洞率、各洞分布、卡在洞口 / 斜坡 / 斜坡空腔里的硬币。
+//                        进币轨的角度：PITCH=50 YAW=20 固定在某个角度（会夹到允许范围里），SWEEP=1 边投边来回扫
 //     board [阵数=60]    接币板：每阵雨多少枚、自动摆动的篮子平均接到多少、用方向键追着接能接到多少、多久落完、卡在钉子上的（轻推次数）
 //     disc [球数=400]    圆盘：各洞分布、从甩进盘里到落洞的用时、卡球（兜底抖动）/ 强制判定次数；burst 测连放
 //     chain [秒=240]     带规则的整局：投币 → 进洞 → 硬币雨 → 接币发奖 → 接到球 → 圆盘 → 发奖，确认整条链路走得通
@@ -46,6 +47,13 @@ function testHoles(seconds = Number(arg ?? 300)) {
   const sim = new Sim(RAPIER, level, rngFrom(SEED));
   sim.loadSnapshot(init);
   sim.warmup(0.5);
+  // 进币轨的角度：PITCH / YAW 固定在某个角度；SWEEP=1 时整局按住键来回扫（俯仰和朝向各自在范围里往返，模拟玩家边投边调）
+  const rail = sim.ext.rail;
+  if (process.env.PITCH || process.env.YAW) rail.setAim(Number(process.env.PITCH ?? rail.pitch), Number(process.env.YAW ?? rail.yaw));
+  const sweep = process.env.SWEEP === '1';
+  const keys = { up: false, down: true, turnL: false, turnR: true };
+  if (sweep) sim.ext.setInput(keys);
+  console.log(`进币轨角度：${sweep ? '来回扫' : `俯仰 ${rail.pitch}°，朝向 ${rail.yaw}°`}，轨口 (${rail.to.x.toFixed(2)}, ${rail.to.y.toFixed(2)}, ${rail.to.z.toFixed(2)})`);
   const ap = sim.ext.apron;
   const L = ap.L;
   let dropped = 0;
@@ -66,6 +74,7 @@ function testHoles(seconds = Number(arg ?? 300)) {
   const landX = new Array(8).fill(0);
   let landed = 0;
   let landedUpright = 0;
+  let lateUpright = 0;
   let offShelf = 0; // 没落在推板顶上（直接掉到了第二层）
   let refused = 0;
   const t0 = sim.time;
@@ -78,17 +87,34 @@ function testHoles(seconds = Number(arg ?? 300)) {
         next = sim.time + 0.3;
       } else refused++;
     }
+    if (sweep) {
+      // 到头就反向（俯仰和朝向的往返周期不一样，扫得到各种组合）
+      if (rail.pitch >= rail.pitchRange[1]) [keys.down, keys.up] = [false, true];
+      else if (rail.pitch <= rail.pitchRange[0]) [keys.down, keys.up] = [true, false];
+      if (rail.yaw >= rail.yawRange[1]) [keys.turnR, keys.turnL] = [false, true];
+      else if (rail.yaw <= rail.yawRange[0]) [keys.turnR, keys.turnL] = [true, false];
+    }
     sim.step();
     for (let i = riders.length - 1; i >= 0; i--) {
       const it = riders[i];
       if (!it.r.coin) continue;
       if (it.t < 0) it.t = sim.time;
       if (sim.time - it.t < 0.7) continue;
-      riders.splice(i, 1);
       const c = it.r.coin;
-      if (c.state !== 'live') continue;
+      if (c.state !== 'live') {
+        riders.splice(i, 1);
+        continue;
+      }
       const p = c.body.translation();
       const q = c.body.rotation();
+      if (it.late) {
+        // 出轨 3 秒后再看一次：还立着的（靠在背板 / 币堆上不倒的）
+        if (sim.time - it.t < 3) continue;
+        riders.splice(i, 1);
+        if (Math.abs(1 - 2 * (q.x * q.x + q.z * q.z)) < 0.5) lateUpright++;
+        continue;
+      }
+      it.late = true;
       landed++;
       landX[Math.max(0, Math.min(7, Math.floor(p.x + 4)))]++;
       if (Math.abs(1 - 2 * (q.x * q.x + q.z * q.z)) < 0.5) landedUpright++;
@@ -131,7 +157,7 @@ function testHoles(seconds = Number(arg ?? 300)) {
       }
     }
   }
-  console.log(`进币轨：出轨 0.7s 后的落点 x 分布（-4 ~ 4 每 1 一档）[${landX.join(', ')}]，这时还立着的 ${landedUpright} / ${landed}，没落在推板上的 ${offShelf}，轨口被占没投出去 ${refused} 次`);
+  console.log(`进币轨：出轨 0.7s 后的落点 x 分布（-4 ~ 4 每 1 一档）[${landX.join(', ')}]，这时还立着的 ${landedUpright} / ${landed}（出轨 3s 后还立着的 ${lateUpright}），没落在推板上的 ${offShelf}，轨口被占没投出去 ${refused} 次`);
   let standing = 0;
   for (const c of sim.coins) {
     if (c.state !== 'live' || c.kind !== 'coin') continue;

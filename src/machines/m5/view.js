@@ -207,8 +207,19 @@ export function createM5View(ctx) {
 
   // ================= 进币轨 =================
   // 照第三关的进币口做（m5/inlet.js）：坐在左侧墙顶上、背靠左立柱的蓝色斜顶进币盒 + 共用的 CoinRailView + 斜撑 + 盒上的灯。
-  // 全部按 rail.from / to / dir 摆（由 level5.js 的 rail 段的 exit / length / pitch / yaw 换算来），改参数画面跟着变
+  // 玩家调角度时轨道绕万向节转，盒子按整个角度范围算尺寸（见 inlet.js 文件头）
   const inlet = buildInlet({ scene, view, sim, cfg, M, parts, root });
+  // 进币轨的角度玩家能调（↑ ↓ / W S 俯仰，Q E 朝向）：底部那行投币提示（index.html 的 #hint，投过币就淡出）后面补一句。
+  // 换关是整页刷新，所以只在这一关加
+  {
+    const keyHint = typeof document !== 'undefined' && document.querySelector('#hint .by-key');
+    if (keyHint && !keyHint.querySelector('.m5-aim')) {
+      const s = document.createElement('span');
+      s.className = 'm5-aim';
+      s.innerHTML = '<i>·</i><kbd>↑</kbd><kbd>↓</kbd><kbd>Q</kbd><kbd>E</kbd>调进币轨的角度';
+      keyHint.append(s);
+    }
+  }
 
   // ================= 左翼：接币板 =================
   const boardGroup = new THREE.Group();
@@ -776,7 +787,8 @@ export function createM5View(ctx) {
         const how = c.mega || c.n > (cfg.rain.pourMax || 0) ? '硬币直接入账' : '硬币从进币轨倒回台面';
         sign.draw(`上一阵接到 ${c.n} 枚`, c.n > 0 ? prizeLabel({ coins: c.n }) : '0', how, '#ffd34a');
       } else {
-        sign.draw('接币板', '等雨来', '硬币掉进斜坡上的洞 → 下雨', '#7fe0ff');
+        // 没下雨的时候，第三行在「怎么下雨」和「进币轨能调」之间轮换
+        sign.draw('接币板', '等雨来', Math.floor(time / 4) % 2 ? '↑ ↓ Q E 调进币轨的角度' : '硬币掉进斜坡上的洞 → 下雨', '#7fe0ff');
       }
 
       // ---- 钢珠：进球管里的（沿路径摆的）+ 盘上的（真算的）----
