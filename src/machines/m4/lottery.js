@@ -3,13 +3,14 @@
 //
 // 一次抽奖的流程：
 //   硬币从篮圈中间掉下去（sim 扩展发 'basket'）→ enqueue()
-//   → 轮盘顶上的储球斗放出一个钢珠，顺着送球管贴着轮盘右上方的外沿滚下来，在管口的闸门处排队
+//   → 画面外的储球处放出一个钢珠，顺着送球管从右上方的高处滚下来，在管口的闸门处排队
 //      （管里的球是「摆」的：沿固定路径按速度走，见 geom.js 的 Path）
 //   → 闸门放行：球从外圈轨道切向甩进盘里（从这里开始全是物理真算的）
 //   → 球落进哪一格（wheel 的 'result'）就按那一格发奖（level4.wheel.js 的 normal 表）：
-//      红格 = 硬币 + 一个红球，黑格 = 硬币 + 一个黑球。不用下注
-//   → 落进绿色 0：进入超级阶段。转子加速变金，盘边上 superBalls 个发射口同时甩出一批球，每个球按 super 表发大奖（只给硬币）；
-//      这批球全部落定后，同一种颜色的球数够 combo.need 个再发一笔「同色连击」。超级阶段里普通球又落进 0 → 再追加一批（连锁）
+//      格子上的数字就是奖励：红格 n 枚硬币，黑格 n 分；数字小的格子再附送一个同色小球。不用下注
+//   → 落进绿色 0：进入超级阶段。转子加速变金，盘上的数字换成 ×superMult 的值，盘边上 superBalls 个发射口同时甩出一批球，
+//      每个球按 super 表发奖（红 = 币、黑 = 分，不送小球）；超级阶段里不管哪个球落进 0 → 再追加一批（连锁）。
+//      这批球全部落定后，同一种颜色的球数够 combo.need 个再发一笔「同色连击」（红 = 硬币，黑 = 积分）
 //
 // 结果的世界坐标（x / y / z）是那一格此刻在世界里的位置，火花和飘字喷在那里。
 //
@@ -207,12 +208,15 @@ export class CasinoLottery extends LotteryBase {
         const h = this.superHits;
         const color = h.red >= h.black ? 'red' : 'black';
         if (cb && h[color] >= cb.need) {
+          // 红是币、黑是分
+          const red = color === 'red';
+          const n = red ? cb.coins : cb.points;
           const seg = {
-            label: `同色连击！${h[color]} 球落${CN[color]}：硬币 ×${cb.coins}`,
-            text: `×${cb.coins}`,
+            label: `同色连击！${h[color]} 球落${CN[color]}：+${n}${red ? '币' : '分'}`,
+            text: String(n),
             icon: 'crown',
             color,
-            reward: { coins: cb.coins },
+            reward: red ? { coins: n, points: 0 } : { coins: 0, points: n },
             jackpot: true,
             combo: true,
           };
@@ -244,10 +248,11 @@ export class CasinoLottery extends LotteryBase {
       if (e.type !== 'result') continue;
       const mode = e.ball.tag ? e.ball.tag.mode : 'normal';
       let seg = this.cfg[mode][e.index];
-      // 保险：台面上同一种颜色的小球已经多到 ballCap 个，这一格就只给硬币
+      // 保险：台面上同一种颜色的小球已经多到 ballCap 个，这一格就不送球
       // （正常玩台面上稳定在每种二十来个，到不了；核心每种颜色最多只画 40 个）
       if (seg.reward.ball && this._ballsOnBed(seg.reward.ball) >= (this.cfg.ballCap ?? Infinity)) {
-        seg = { ...seg, label: seg.label.replace(/ \+ .球$/, ''), reward: { coins: seg.reward.coins } };
+        const { ball, ...reward } = seg.reward;
+        seg = { ...seg, label: seg.plainLabel || seg.label, reward };
       }
       if (mode === 'super') {
         this.superLive--;
