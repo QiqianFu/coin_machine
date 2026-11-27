@@ -1,8 +1,10 @@
 // 第四关的无头测试。用法：node scripts/m4-test.mjs [wheel|burst|chain|all=all] [数量]
 //   wheel  一个一个地往轮盘里甩球（两球之间随机等一会儿），统计各格的落球次数（卡方检验）、用时、兜底次数。数量 = 球数（默认 740）
 //   burst  超级阶段那样一次甩 5 个球，统计用时、兜底次数、有没有球被顶出盘。数量 = 批数（默认 80）
-//   chain  带规则的整局：投币（进币轨）→ 推板 → 台面 → 进筐 → 送球 → 落格 → 发奖（红格送红球、黑格送黑球），
-//          再强制走一次超级阶段，打印每一环第一次出现的时刻；最后检查奖励的小球都落到了台面上（没有卡在半空）
+//   chain  带规则的整局：投币（进币轨）→ 推板 → 台面 → 进筐 → 送球 → 落格 → 发奖，
+//          再强制走一次超级阶段、红色狂热、黑色老虎机，打印每一环第一次出现的时刻。检查：
+//          盘上写的数字和实际发的一致（红格 = 那么多枚硬币、黑格 = 那么多分）；数字小的格子送的小球数对得上；
+//          红色狂热只发硬币、黑色老虎机只加分；奖励的小球都从出球槽落到了台面上（没有卡在半空）
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Sim } from '../src/sim.js';
 import { Rules } from '../src/rules.js';
@@ -125,6 +127,11 @@ function testChain(seconds) {
   const cnt = {};
   const inc = (k, n = 1) => (cnt[k] = (cnt[k] || 0) + n);
   let forcedSuper = false;
+  let forcedRed = false;
+  let forcedBlue = false;
+  let badNum = 0; // 盘上的数字和实际发的对不上
+  let checked = 0;
+  const special = { red: { coins: 0, points: 0 }, blue: { coins: 0, points: 0 } };
   const total = Math.round(seconds / DT);
   for (let i = 0; i < total; i++) {
     if (rules.balance > 0) rules.playerDrop();
@@ -135,6 +142,32 @@ function testChain(seconds) {
       rules.debugSpin('super');
       inc('强制进超级');
     }
+    // 四分之三处还没进过红色狂热 / 黑色老虎机，强制各进一次（检查它们发的是硬币还是积分）
+    if (!forcedRed && sim.time - t0 > seconds * 0.6 && !cnt['特殊：red']) {
+      forcedRed = true;
+      rules.debugSpecial('red');
+    }
+    if (!forcedBlue && sim.time - t0 > seconds * 0.6 && !cnt['特殊：blue']) {
+      forcedBlue = true;
+      rules.debugSpecial('blue');
+    }
+    // 这一步里抽奖结果应发的硬币 / 积分（按格子上写的数字）和实际发的
+    let wantC = 0;
+    let wantP = 0;
+    let gotC = 0;
+    let gotP = 0;
+    for (const e of rules.events) {
+      if (e.type === 'result' && !e.seg.reward.super) {
+        const n = Number(e.seg.text);
+        if (e.seg.color === 'red') wantC += n;
+        else wantP += n;
+        checked++;
+      } else if (e.type === 'payout' && (e.source === 'wheel' || e.source === 'super')) gotC += e.n;
+      else if (e.type === 'score' && (e.source === 'wheel' || e.source === 'super')) gotP += e.n;
+      else if (e.type === 'payout' && special[e.source]) special[e.source].coins += e.n;
+      else if (e.type === 'score' && special[e.source]) special[e.source].points += e.n;
+    }
+    if (wantC !== gotC || wantP !== gotP) badNum++;
     for (const e of rules.events) {
       switch (e.type) {
         case 'drop':
@@ -166,7 +199,11 @@ function testChain(seconds) {
   console.log('  每一环第一次出现（秒）：' + Object.entries(first).map(([k, v]) => `${k} ${v.toFixed(1)}`).join('，'));
   console.log('  次数：' + Object.entries(cnt).map(([k, v]) => `${k} ${v}`).join('，'));
   console.log(`  轮盘兜底：抖一下 ${lot.wheel.nudges} 次，强制判格 ${lot.wheel.forced} 次；结束时管里 ${lot.tubeBalls.length} 个、盘上 ${lot.wheel.balls.length} 个、排队 ${lot.queued} 个`);
-  // 红格送红球、黑格送黑球：落格次数和掉下来的小球数要对得上（最后半秒落格的还在延时里，允许差一两个）
+  console.log(`  盘上数字 vs 实际发奖：核对 ${checked} 个结果，对不上的步数 ${badNum} ${badNum ? '✗' : '✓'}`);
+  const sp = (c) => `硬币 ${special[c].coins}、积分 ${special[c].points}`;
+  const okSp = special.red.points === 0 && special.blue.coins === 0;
+  console.log(`  红色狂热发了 ${sp('red')}；黑色老虎机发了 ${sp('blue')} ${okSp ? '✓（红是币、黑是分）' : '✗ 类型不对！'}`);
+  // 送球的格子（红格送红球、黑格送黑球）：落格次数和掉下来的小球数要对得上（最后一两秒落格的还在延时 / 槽里，允许差一两个）
   const okRed = Math.abs((cnt['红格'] || 0) - (cnt['掉下红球'] || 0)) <= 2 && (cnt['掉下红球'] || 0) > 0;
   const okBlack = Math.abs((cnt['黑格'] || 0) - (cnt['掉下黑球'] || 0)) <= 2 && (cnt['掉下黑球'] || 0) > 0;
   console.log(`  红格 ${cnt['红格'] || 0} 次 → 红球 ${cnt['掉下红球'] || 0} 个 ${okRed ? '✓' : '✗ 对不上！'}；黑格 ${cnt['黑格'] || 0} 次 → 黑球 ${cnt['掉下黑球'] || 0} 个 ${okBlack ? '✓' : '✗ 对不上！'}`);
@@ -180,7 +217,8 @@ function testChain(seconds) {
     if (p.y > 4.5 && Math.abs(c.body.linvel().y) < 0.5) ballsBad++;
   }
   console.log(`  台面上的小球 ${ballsLive} 个，停在半空的 ${ballsBad} 个${ballsBad ? '  ← 有小球卡住了！' : ''}`);
-  console.log(`  余额 ${rules.balance}，累计赢 ${rules.won}`);
+  console.log(`  结束时出球槽里还在滚的小球 ${sim.ext.chuteBalls.length} 个（刚发的还在路上，个位数正常）`);
+  console.log(`  积分 ${rules.score}（目标 ${level.rules.goal}），余额 ${rules.balance}，累计赢币 ${rules.won}`);
 }
 
 if (what === 'wheel' || what === 'all') testWheel(count ?? 740);

@@ -1,10 +1,10 @@
-// 第四关自己的显示屏：挂在背景板右翼、朝着镜头的一块横屏。
+// 第四关自己的显示屏：轮盘远侧那座控制台的斜面上、正对着镜头的一块横屏。
 //
 // 为什么不用核心的显示器（screen.js）：那块屏是按钉板排版的（竖屏，贴在推币机的背板上），这一关没有钉板，
 // 背板又是侧对镜头的，红色狂热 / 老虎机的画面玩家根本看不见。所以这里按同样的规则状态另画一块：
-//   平时      奖励说明（红格送红球、黑格送黑球、绿 0 进超级轮盘）；超级阶段换成金色的超级说明
-//   red       红色狂热：一排连射灯（射一枚灭一盏）+ 这一轮累计出了多少枚
-//   blue      黑色老虎机：三个转轮（这一关的 'blue' 是黑球，所以叫黑色老虎机）
+//   平时      奖励说明（红格数字 = 硬币、黑格数字 = 积分、绿 0 进超级轮盘）；超级阶段换成金色的超级说明
+//   red       红色狂热：一排连射灯（射一枚灭一盏）+ 这一轮累计发了多少（这一关是硬币，带单位）
+//   blue      黑色老虎机：三个转轮，和加成积分（这一关的 'blue' 是黑球，所以叫黑色老虎机）
 // 共用：结果横幅（规则层每换一条 notice 重画一次）、「出币 ×N」计数牌、切换节目时的闪光。
 //
 // 只读 rules 的状态（mode / phase / wheel.superBlend / notice / fever / slot / payoutPending），不参与规则。
@@ -119,7 +119,7 @@ export class Display {
       put(S, this.lamps, 0, Y(0.47), 2);
       this.lampsLit = -1;
       this.lampsPhase = -1;
-      this.feverDigits = new Digits(atlas, 4, H * 0.24, 0);
+      this.feverDigits = new Digits(atlas, 6, H * 0.24, 0);
       this.feverDigits.material.color.set(0xffd8a0);
       put(S, this.feverDigits.group, 0, Y(0.69), 3);
       this.feverKick = 0;
@@ -306,7 +306,7 @@ export class Display {
       }
       this.lamps.instanceColor.needsUpdate = true;
     }
-    this.feverDigits.set(`+${f.total}`);
+    this.feverDigits.set(`+${f.total}${rules.unit ? rules.unit('red') : ''}`);
     this.feverKick = Math.max(0, this.feverKick - dt * 3);
     this.feverDigits.group.scale.setScalar(1 + 0.45 * this.feverKick);
   }

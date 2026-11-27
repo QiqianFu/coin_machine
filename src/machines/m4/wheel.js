@@ -3,7 +3,7 @@
 // 结构（盘的局部坐标：原点在盘心，+y 是盘面法线，单位和硬币一样）：
 //   外圈轨道  一圈 40° 的陡坡 + 外沿直壁：球被高速甩进来，靠离心力贴着外沿转圈
 //   斜坡（apron）  轨道往里是一圈 16° 的缓坡，坡上有 8 个菱形挡块（像真轮盘的「钻石」），把减速的球磕得乱跳
-//   转子      会转的盘（运动学刚体）：外圈 37 个格子（0 ~ 36，欧式排列），格子之间是薄薄的隔片（fret），
+//   转子      会转的盘（运动学刚体）：外圈 37 个格子（0 号格是绿色的 0，其余红黑相间），格子之间是薄薄的隔片（fret），
 //             格子底是一道 V 形的谷（谷底在格子中间那一圈），中间是锥形的转塔
 //   盖板      整个盘上面压一块玻璃（物理上是实心板）：几个球同时在盘里互相撞时不会被顶飞出去
 //
@@ -12,10 +12,8 @@
 //   所有格子用同一个判定，等大等概率（node scripts/m4-test.mjs 实测）。
 //   接住后球改成运动学刚体，跟着格子转 hold 秒再消失（从格子底的暗孔漏下去）。
 //
-// 重力：盘在画面上斜立着（见 layout 的 frame.tilt，约 40°），但球「感觉到的」重力始终差不多垂直于盘面，
-//   只带一点点朝玩家那边的倾斜（physTilt，几度）——就像真赌场里那张「有一点倾斜」的轮盘。
-//   这是现实里做不到的：一张立起来 40° 的巨型轮盘，球照样像在平放的盘里一样转。
-//   所以这里用独立的 Rapier world，重力方向按盘的局部坐标给。
+// 重力：盘是水平放着的（level4.js 的 frame.tilt = 0），球受的就是真实的竖直重力（局部 −y）。
+//   用独立的 Rapier world：和推币机的硬币互不影响。画面上整体缩小 frame.scale 倍，物理按原尺寸算。
 //
 // 兜底：
 //   nudge   球停在不该停的地方（隔片顶上、挡块边上）超过 1 秒：机器抖它一下
@@ -217,10 +215,8 @@ export class CasinoWheel {
     this.cfg = cfg;
     this.rng = rng;
     this.layout = buildWheelLayout(cfg);
-    const g = cfg.gravity;
-    const tilt = cfg.physTilt;
-    // 重力：基本垂直于盘面，朝 +z（玩家那边，盘的低处）偏 physTilt
-    this.world = new RAPIER.World({ x: 0, y: -g * Math.cos(tilt), z: g * Math.sin(tilt) });
+    // 盘面水平，重力竖直向下
+    this.world = new RAPIER.World({ x: 0, y: -cfg.gravity, z: 0 });
     this.world.numSolverIterations = 8;
     this.time = 0;
     this.dt = 1 / 120;
@@ -378,8 +374,10 @@ export class CasinoWheel {
     const dv = c.rotor.spinAccel * dt;
     this.omega += Math.max(-dv, Math.min(dv, this.targetOmega - this.omega));
     this.angle += this.omega * dt;
-    if (this.angle > Math.PI) this.angle -= TAU;
-    else if (this.angle < -Math.PI) this.angle += TAU;
+    // 转角绕回时要差 4π 而不是 2π：quatY(a) 和 quatY(a − 2π) 是同一个姿态但四元数差一个负号，
+    // 运动学刚体在那一步会被算成转了一整圈（角速度猛增一步），把格子里的球拨走，转子上那一处的格子就落得少
+    if (this.angle > 2 * Math.PI) this.angle -= 2 * TAU;
+    else if (this.angle < -2 * Math.PI) this.angle += 2 * TAU;
     this.rotor.setNextKinematicRotation(quatY(this.angle));
 
     for (const b of this.balls) if (b.state === 'pocket') this._stepPocket(b, dt);
