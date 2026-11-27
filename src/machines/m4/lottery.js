@@ -2,24 +2,25 @@
 // 不依赖渲染，能在 Node 里跑。
 //
 // 一次抽奖的流程：
-//   硬币从篮圈上方掉出去（sim 扩展发 'basket'）→ enqueue()
-//   → 出币口外的小篮圈底下冒出一个钢珠，沿出币槽底下的横轨滚到机器远侧，顺着高背板爬上去、从机器上方绕到轮盘，在管口的闸门处排队
+//   硬币从篮圈中间掉下去（sim 扩展发 'basket'）→ enqueue()
+//   → 轮盘顶上的储球斗放出一个钢珠，顺着送球管贴着轮盘右上方的外沿滚下来，在管口的闸门处排队
 //      （管里的球是「摆」的：沿固定路径按速度走，见 geom.js 的 Path）
 //   → 闸门放行：球从外圈轨道切向甩进盘里（从这里开始全是物理真算的）
-//   → 球落进哪一格（wheel 的 'result'）就按那一格发奖（level4.wheel.js 的 normal 表），押中的颜色奖励翻倍
-//   → 落进绿色 0：进入超级阶段。转子加速变金，盘边上 superBalls 个发射口同时甩出一批球，每个球按 super 表发大奖；
-//      这批球全部落定后，押中颜色的球数够 combo.need 个再发一笔「同色连击」。超级阶段里普通球又落进 0 → 再追加一批（连锁）
+//   → 球落进哪一格（wheel 的 'result'）就按那一格发奖（level4.wheel.js 的 normal 表）：
+//      红格 = 硬币 + 一个红球，黑格 = 硬币 + 一个黑球。不用下注
+//   → 落进绿色 0：进入超级阶段。转子加速变金，盘边上 superBalls 个发射口同时甩出一批球，每个球按 super 表发大奖（只给硬币）；
+//      这批球全部落定后，同一种颜色的球数够 combo.need 个再发一笔「同色连击」。超级阶段里普通球又落进 0 → 再追加一批（连锁）
 //
 // 结果的世界坐标（x / y / z）是那一格此刻在世界里的位置，火花和飘字喷在那里。
 //
 // 给画面读的状态：
 //   tubeBalls   [{ x, y, z, spin }] 管子里的球（世界坐标）
 //   wheel       轮盘物理（转子转角 angle、盘上的球 balls，局部坐标；画面自己用 ext.frame 换算到世界）
-//   bet         'red' | 'black'  玩家押的颜色
 //   superOn     是不是在超级阶段；launchFlash[i] 第 i 个发射口刚发过球的闪光（1 → 0）
+//   gateFlash   闸门刚放行的闪光（1 → 0）；feedFlash 储球斗刚放出一个球的闪光（1 → 0）
 import { LotteryBase } from '../../lotteryBase.js';
 
-const TAU = Math.PI * 2;
+const CN = { red: '红', black: '黑' };
 
 export class CasinoLottery extends LotteryBase {
   constructor(ext, cfg, rng) {
@@ -27,27 +28,26 @@ export class CasinoLottery extends LotteryBase {
     this.ext = ext;
     this.wheel = ext.wheel;
     this.wc = ext.cfg.wheel; // 轮盘的物理配置（level4.js）
+    this.scale = ext.frame.scale; // 轮盘摆到世界里的缩放：管里的球按它缩小
     const n = this.wheel.layout.N;
     for (const name of ['normal', 'super']) {
       if (cfg[name].length !== n) throw new Error(`${name} 奖励表有 ${cfg[name].length} 格，轮盘有 ${n} 格`);
     }
     this.dur = cfg.timing.show;
-    this.bet = cfg.bet.default;
     this.tubeBalls = []; // 管子里的球 { path, s, v, released, x, y, z, spin }
     this.superOn = false;
     this.superLive = 0; // 超级阶段还没落定的球（含还没甩出去的）
-    this.superHits = 0; // 这一批里落进押中颜色的球数
+    this.superHits = { red: 0, black: 0, green: 0 }; // 这一批里各种颜色落了几个
     this.superCount = 0; // 这一批一共几个球
     this._superLaunchAt = -1;
     this._superToLaunch = 0;
     this._superEndAt = -1;
     this._lastRelease = -1e9;
     this._time = 0;
-    this._prevLeft = false;
-    this._prevRight = false;
     this._tmp = {};
-    this.launchFlash = new Array(cfg.superBalls).fill(0);
+    this.launchFlash = new Array(this.wc.launch.superAngles.length).fill(0);
     this.gateFlash = 0;
+    this.feedFlash = 0;
   }
 
   // ---------- 规则层用的接口 ----------
@@ -68,15 +68,6 @@ export class CasinoLottery extends LotteryBase {
     else this.queued++;
   }
 
-  // 方向键押注：← 押红，→ 押黑（按下的那一下切换）
-  setInput(input) {
-    if (!input) return;
-    if (input.left && !this._prevLeft) this.bet = 'red';
-    if (input.right && !this._prevRight) this.bet = 'black';
-    this._prevLeft = input.left;
-    this._prevRight = input.right;
-  }
-
   update(dt) {
     this._time += dt;
     this._stepTube(dt);
@@ -89,6 +80,7 @@ export class CasinoLottery extends LotteryBase {
     this.state = this.wheel.balls.length > 0 ? 'spin' : 'idle';
     for (let i = 0; i < this.launchFlash.length; i++) this.launchFlash[i] = Math.max(0, this.launchFlash[i] - dt * 2);
     this.gateFlash = Math.max(0, this.gateFlash - dt * 2.5);
+    this.feedFlash = Math.max(0, this.feedFlash - dt * 2.5);
   }
 
   // ---------- 送球管 ----------
@@ -96,15 +88,17 @@ export class CasinoLottery extends LotteryBase {
   _stepTube(dt) {
     const tm = this.wc.tube;
     const list = this.tubeBalls;
-    const spacing = this.wheel.layout.ballR * 2 + 0.06;
+    const ballR = this.wheel.layout.ballR * this.scale;
+    const spacing = ballR * 2 + 0.05;
 
-    // 排着队的：篮圈底下冒出一个球（前一个已经走开了才冒）
+    // 排着队的：储球斗放出一个球（前一个已经走开了才放）
     if (this.queued > 0 && (list.length === 0 || list[list.length - 1].s >= spacing * 1.5)) {
       this.queued--;
       const path = this.ext.tubePath();
-      const b = { path, s: 0, v: tm.speed * 0.5, released: false, x: 0, y: 0, z: 0, spin: 0 };
+      const b = { path, s: 0, v: tm.speed * 0.4, released: false, x: 0, y: 0, z: 0, spin: 0 };
       path.at(0, b);
       list.push(b);
+      this.feedFlash = 1;
       this.events.push({ type: 'feed' });
     }
 
@@ -132,7 +126,7 @@ export class CasinoLottery extends LotteryBase {
         s = lim;
         b.v = 0;
       }
-      b.spin += (s - b.s) / this.wheel.layout.ballR;
+      b.spin += (s - b.s) / ballR;
       b.s = s;
       limit = s - spacing;
       b.path.at(s, b);
@@ -160,8 +154,15 @@ export class CasinoLottery extends LotteryBase {
   // ---------- 超级阶段 ----------
 
   // 第 slot 个超级发射口在外圈轨道上的方位（盘的局部坐标）
+  // 发射口的位置在 level4.js 的 launch.superAngles 里（度）；slot 带小数 = 在两个发射口之间错开
   superLaunchAngle(slot) {
-    return this.wc.launch.angle + ((slot + 0.5) / this.launchFlash.length) * TAU;
+    const list = this.wc.launch.superAngles;
+    const n = list.length;
+    const i = Math.floor(slot) % n;
+    const f = slot - Math.floor(slot);
+    const a = list[i];
+    const b = list[(i + 1) % n] + (i + 1 >= n ? 360 : 0);
+    return ((a + (b - a) * f) * Math.PI) / 180;
   }
 
   _startSuper() {
@@ -169,7 +170,7 @@ export class CasinoLottery extends LotteryBase {
     if (!this.superOn) {
       this.superOn = true;
       this.mode = 'super';
-      this.superHits = 0;
+      this.superHits = { red: 0, black: 0, green: 0 };
       this.superCount = 0;
       this.events.push({ type: 'mode', mode: 'super' });
       this.wheel.targetOmega = this.wc.rotor.superOmega;
@@ -201,15 +202,19 @@ export class CasinoLottery extends LotteryBase {
     if (this.superLive <= 0 && this._superToLaunch === 0) {
       if (this._superEndAt < 0) {
         this._superEndAt = this._time + this.wc.launch.superOutro;
-        // 同色连击
+        // 同色连击：这一批里同一种颜色（红或黑）的球够数
         const cb = this.cfg.combo;
-        if (this.superHits >= cb.need) {
+        const h = this.superHits;
+        const color = h.red >= h.black ? 'red' : 'black';
+        if (cb && h[color] >= cb.need) {
           const seg = {
-            label: `同色连击！${this.superHits} 球押中 ${this.bet === 'red' ? '红' : '黑'}：硬币 ×${cb.coins}`,
+            label: `同色连击！${h[color]} 球落${CN[color]}：硬币 ×${cb.coins}`,
             text: `×${cb.coins}`,
             icon: 'crown',
+            color,
             reward: { coins: cb.coins },
             jackpot: true,
+            combo: true,
           };
           const p = this.ext.frame.toWorld({ x: 0, y: this.wheel.layout.rotor.turretH + 0.5, z: 0 });
           this.emitResult('super', -1, seg, p, this.cfg.timing.superShow);
@@ -226,35 +231,34 @@ export class CasinoLottery extends LotteryBase {
 
   // ---------- 轮盘的结果 ----------
 
+  // 台面上还有几个这种颜色的小球
+  _ballsOnBed(type) {
+    let n = 0;
+    for (const c of this.ext.sim.coins) if (c.kind === 'ball' && c.type === type && c.state === 'live') n++;
+    return n;
+  }
+
   _wheelEvents() {
     const w = this.wheel;
     for (const e of w.events) {
       if (e.type !== 'result') continue;
       const mode = e.ball.tag ? e.ball.tag.mode : 'normal';
-      const base = this.cfg[mode][e.index];
-      let seg = base;
-      const hit = base.color === this.bet;
+      let seg = this.cfg[mode][e.index];
+      // 保险：台面上同一种颜色的小球已经多到 ballCap 个，这一格就只给硬币
+      // （正常玩台面上稳定在每种二十来个，到不了；核心每种颜色最多只画 40 个）
+      if (seg.reward.ball && this._ballsOnBed(seg.reward.ball) >= (this.cfg.ballCap ?? Infinity)) {
+        seg = { ...seg, label: seg.label.replace(/ \+ .球$/, ''), reward: { coins: seg.reward.coins } };
+      }
       if (mode === 'super') {
         this.superLive--;
-        if (hit) this.superHits++;
-      }
-      if (hit && base.reward.coins) {
-        // 押中：奖励翻倍（当场拼一个新的格子描述）
-        const m = this.cfg.bet.mult;
-        seg = {
-          ...base,
-          label: `${base.label}（押中 ×${m}）`,
-          text: `×${base.reward.coins * m}`,
-          reward: { ...base.reward, coins: base.reward.coins * m },
-          betHit: true,
-        };
+        this.superHits[seg.color]++;
       }
       const lp = w.pocketPos(e.index, this._tmp);
       const p = this.ext.frame.toWorld({ x: lp.x, y: lp.y + 0.3, z: lp.z });
       this.dur = mode === 'super' ? this.cfg.timing.superShow : this.cfg.timing.show;
       this.emitResult(mode, e.index, seg, p, this.dur);
       // 绿色 0（普通表里 super 的那一格）：进超级阶段 / 超级阶段里再追加一批
-      if (base.reward.super) this._startSuper();
+      if (seg.reward.super) this._startSuper();
     }
     w.events.length = 0;
   }

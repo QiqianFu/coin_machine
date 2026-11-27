@@ -1,30 +1,34 @@
 // 第四关的几何小工具（物理和画面共用，不依赖 three）：
-//   轮盘局部坐标 → 世界坐标的换算、折线路径（管子里的球沿它走）、平滑曲线。
+//   轮盘局部坐标 → 世界坐标的换算、「舞台」坐标（正对镜头的那套机柜）→ 世界坐标的换算、
+//   折线路径（管子里的球沿它走）、平滑曲线。
 
-// 轮盘的摆放：盘心在 (x, y, z)。先绕 x 轴把盘面朝 +z 斜立 tilt，再整体绕竖直轴转 yaw（和 three.js 的 rotation.y 一致，
-// 渲染那边用 rotation.set(tilt, yaw, 0, 'YXZ')）。
+// 轮盘的摆放：盘心在 (x, y, z)。先整体缩放 scale，再绕 x 轴把盘面朝 +z 斜立 tilt，最后绕竖直轴转 yaw
+// （和 three.js 的 rotation.y 一致，渲染那边用 rotation.set(tilt, yaw, 0, 'YXZ') + scale）。
 // yaw = 0：局部 +y（盘面法线）→ 世界 (0, cos τ, sin τ)，局部 +z（盘的低处）→ (0, −sin τ, cos τ)，盘面朝 +z。
-// yaw = π/2（第四关，相机在机器右侧 +x 往左看）：法线 → (sin τ, cos τ, 0)，低处 → (cos τ, −sin τ, 0)，
-//   局部 +x → 世界 −z（画面右边），盘面朝着镜头
+// 第四关里 yaw = 相机的方位角、tilt = 90° − 相机俯角：盘面正对镜头，局部 +x 是画面右边，局部 −z 是画面上方。
+// scale：物理是在盘自己的世界里按原尺寸算的，这里只是把它「摆」到机器上时整体缩小（画面太高放不下），
+//   球在画面上的速度跟着等比例变慢，分布和用时不受影响
 export function makeFrame(f) {
   const c = Math.cos(f.tilt);
   const s = Math.sin(f.tilt);
   const yaw = f.yaw || 0;
   const cy = Math.cos(yaw);
   const sy = Math.sin(yaw);
+  const k = f.scale ?? 1;
   return {
     ...f,
     yaw,
+    scale: k,
     toWorld(p, out = {}) {
-      const x = p.x;
-      const y = p.y * c - p.z * s;
-      const z = p.y * s + p.z * c;
+      const x = p.x * k;
+      const y = (p.y * c - p.z * s) * k;
+      const z = (p.y * s + p.z * c) * k;
       out.x = f.x + x * cy + z * sy;
       out.y = f.y + y;
       out.z = f.z - x * sy + z * cy;
       return out;
     },
-    // 方向（不带平移）
+    // 方向（不带平移和缩放）
     dirToWorld(p, out = {}) {
       const x = p.x;
       const y = p.y * c - p.z * s;
@@ -34,7 +38,22 @@ export function makeFrame(f) {
       out.z = -x * sy + z * cy;
       return out;
     },
+    // 盘上的极坐标（方位角 a 从局部 +x 往 +z 量，半径 r，离盘面的高度 y）→ 世界
+    polar(a, r, y, out = {}) {
+      return this.toWorld({ x: r * Math.cos(a), y, z: r * Math.sin(a) }, out);
+    },
   };
+}
+
+// 「舞台」坐标：u = 画面右，w = 朝镜头（水平），y 向上。整套上层机柜（背景板、立柱、牌子）都正对镜头，
+// 用这套坐标来摆；推币机本体在世界坐标里，相对舞台斜着放。和 three.js 里 rotation.y = yaw 的 Group 一致
+export function stageToWorld(yaw, u, y, w, out = {}) {
+  const c = Math.cos(yaw);
+  const s = Math.sin(yaw);
+  out.x = u * c + w * s;
+  out.y = y;
+  out.z = -u * s + w * c;
+  return out;
 }
 
 // 折线路径：按弧长取位置和切向
