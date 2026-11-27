@@ -106,6 +106,20 @@ function glowText(ctx, text, x, y, size, fill, glow, { font = FONT_EN, stroke = 
   ctx.restore();
 }
 
+// 可以分行的发光字（text 里用 '\n' 分行，例如「5分\n5币」）：几行上下排开，中心在 (x, y)；
+// 最宽的一行超过 maxW、或者总高超过 maxH 就缩字号
+function glowLines(ctx, text, x, y, size, fill, glow, opts = {}, maxW = Infinity, maxH = Infinity) {
+  const lines = String(text).split('\n');
+  ctx.save();
+  ctx.font = `${opts.weight || 900} ${size}px ${opts.font || FONT_EN}`;
+  const w = Math.max(...lines.map((l) => ctx.measureText(l).width));
+  ctx.restore();
+  const lh = 1.05;
+  const k = Math.min(1, maxW / Math.max(1, w), maxH / (size * lh * lines.length));
+  const fs = Math.max(8, Math.floor(size * k));
+  lines.forEach((l, i) => glowText(ctx, l, x, y + (i - (lines.length - 1) / 2) * fs * lh, fs, fill, glow, opts));
+}
+
 function neonFrame(ctx, x, y, w, h, r, color, width) {
   ctx.save();
   ctx.strokeStyle = color;
@@ -435,8 +449,9 @@ function drawDiscPanel(ctx, w, h, info) {
     ctx.stroke();
     const text = String(item.text ?? '');
     const cjk = /[^\x00-\xff×]/.test(text);
-    const size = text.length > 3 ? 27 : 34;
-    glowText(ctx, text, x + cw / 2, y + ch / 2 + 2, size, '#ffffff', st.color, { font: cjk ? FONT_CJK : FONT_EN, strokeW: 0.22 });
+    const longest = Math.max(...text.split('\n').map((l) => l.length));
+    const size = longest > 3 ? 27 : 34;
+    glowLines(ctx, text, x + cw / 2, y + ch / 2 + 2, size, '#ffffff', st.color, { font: cjk ? FONT_CJK : FONT_EN, strokeW: 0.22 }, cw - 16, ch - 14);
   });
 }
 
@@ -748,13 +763,16 @@ export function discTexture(t, items) {
   ctx.textBaseline = 'middle';
   t.holes.forEach((h, k) => {
     const st = prizeColor(items[k]);
-    const text = String((items[k] && items[k].text) ?? '');
+    // 文字可以用 '\n' 分行（「15分\n15币」）：几行上下排开，中心还在原来的位置
+    const lines = String((items[k] && items[k].text) ?? '').split('\n');
+    const longest = Math.max(...lines.map((l) => l.length));
+    const fs = Math.round(hubR * (lines.length > 1 ? 0.11 : longest > 3 ? 0.15 : 0.19));
     ctx.save();
     ctx.translate(C + Math.cos(h.angle) * hubR * 0.72, C + Math.sin(h.angle) * hubR * 0.72);
     ctx.rotate(h.angle - Math.PI / 2);
-    ctx.font = `900 ${Math.round(hubR * (text.length > 3 ? 0.15 : 0.19))}px ${FONT_EN}, ${FONT_CJK}`;
+    ctx.font = `900 ${fs}px ${FONT_EN}, ${FONT_CJK}`;
     ctx.fillStyle = mix(st.color, '#ffffff', 0.75);
-    ctx.fillText(text, 0, 0);
+    lines.forEach((l, i) => ctx.fillText(l, 0, (i - (lines.length - 1) / 2) * fs * 1.05));
     ctx.restore();
   });
   const cap = ctx.createRadialGradient(C - 6, C - 6, 3, C, C, hubR * 0.3);
@@ -791,12 +809,19 @@ export function bandTexture(items, aspect) {
     ctx.fillStyle = 'rgba(8,8,14,0.95)';
     ctx.fillRect(x0 - 3, 0, 6, H);
     ctx.fillRect(x0 + cw - 3, 0, 6, H);
-    const text = String(item.text ?? '');
-    const size = Math.round(H * 0.66);
+    // 环带只有一行高：分行的文字（「15分\n15币」）并成一行，太宽就缩字号
+    const text = String(item.text ?? '').replace(/\n/g, ' ');
     const cjk = /[^\x00-\xff×]/.test(text);
+    let size = Math.round(H * 0.66);
+    ctx.save();
+    ctx.font = `900 ${size}px ${cjk ? FONT_CJK : FONT_EN}`;
+    const w0 = ctx.measureText(text).width;
+    ctx.restore();
+    const fitW = cw * (st.kind === 'jackpot' ? 0.6 : 0.86); // 头奖两侧还要画皇冠
+    if (w0 > fitW) size = Math.floor((size * fitW) / w0);
     glowText(ctx, text, cx, H * 0.53, size, '#ffffff', st.color, { font: cjk ? FONT_CJK : FONT_EN, strokeW: 0.2 });
     if (st.kind === 'jackpot') {
-      const tw = size * 0.62 * text.length;
+      const tw = Math.min(w0 * (size / Math.round(H * 0.66)), size * 0.62 * text.length);
       for (const s of [-1, 1]) {
         crown(ctx, cx + s * (tw / 2 + H * 0.3), H * 0.5, H * 0.2);
         ctx.fillStyle = '#ffd24a';

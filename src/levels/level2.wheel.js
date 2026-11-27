@@ -4,8 +4,10 @@
 //   落进「通洞」（super: true 那一格）的球不停留，掉到第二层盘 → 落进哪个洞发哪个奖（super 表）
 // 落进哪个洞完全由物理决定，各洞等大，实测等概率（node scripts/roulette-test.mjs 900）。
 // 显示器平时是第一层盘的俯视图（球的位置实时画在上面），球掉到第二层时切到第二层的俯视图。
-// 红色狂热 / 蓝色老虎机、出币口、奖励出币的节奏都沿用第一关。
+// 红色狂热（进筐加分）/ 蓝色老虎机（给硬币）、出币口、奖励出币的节奏都沿用第一关。
+// 洞的硬币奖和第一关一样拆成一半积分一半硬币（coinSeg，见 src/prize.js）；第二层的奖硬币部分全部直接入账。
 import level1 from './level1.wheel.js';
+import { coinSeg } from '../prize.js';
 
 export default {
   ...level1,
@@ -20,23 +22,23 @@ export default {
 
   // 第一层：6 个洞。恰好 1 个是通洞，位置要和 level2.js 的 tiers[0].passHole 对上（现在是 5 号）
   normal: [
-    { label: '硬币 ×3', text: '×3', icon: 'coin', reward: { coins: 3 } },
+    coinSeg(3, 'coin'),
     { label: '红色小球', text: '红球', icon: 'ballRed', reward: { ball: 'red' } },
-    { label: '硬币 ×5', text: '×5', icon: 'coin', reward: { coins: 5 } },
+    coinSeg(5, 'coin'),
     { label: '蓝色小球', text: '蓝球', icon: 'ballBlue', reward: { ball: 'blue' } },
-    { label: '硬币 ×10', text: '×10', icon: 'coins', reward: { coins: 10 } },
+    coinSeg(10, 'coins'),
     { label: '掉进第二层！', text: '超级', icon: 'star', reward: { super: true } },
   ],
 
   // 第二层：8 个洞，全是大奖
   super: [
-    { label: '硬币 ×15', text: '×15', icon: 'coins', reward: { coins: 15 } },
-    { label: '硬币 ×30', text: '×30', icon: 'coins', reward: { coins: 30 } },
-    { label: '硬币 ×20', text: '×20', icon: 'coins', reward: { coins: 20 } },
-    { label: '硬币 ×50', text: '×50', icon: 'coins', reward: { coins: 50 } },
-    { label: '硬币 ×15', text: '×15', icon: 'coins', reward: { coins: 15 } },
-    { label: '硬币 ×30', text: '×30', icon: 'coins', reward: { coins: 30 } },
-    { label: '硬币 ×20', text: '×20', icon: 'coins', reward: { coins: 20 } },
-    { label: '大奖！硬币 ×100', text: '×100', icon: 'crown', reward: { coins: 100 }, jackpot: true },
+    coinSeg(15, 'coins'),
+    coinSeg(30, 'coins'),
+    coinSeg(20, 'coins'),
+    coinSeg(50, 'coins'),
+    coinSeg(15, 'coins'),
+    coinSeg(30, 'coins'),
+    coinSeg(20, 'coins'),
+    coinSeg(100, 'crown', { jackpot: true }),
   ],
 };

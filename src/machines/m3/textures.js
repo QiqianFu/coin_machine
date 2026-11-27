@@ -264,18 +264,24 @@ export function ringTexture(items, Rin, Rout) {
     g.save();
     g.translate(c + rm * Math.cos(am), c + rm * Math.sin(am));
     g.rotate(am - Math.PI / 2); // 字的「上」朝盘心
-    const txt = String(it.text);
+    // 文字可以用 '\n' 分行（「5分\n5币」）：几行上下排开（沿半径方向），中心还在格子正中
+    const lines = String(it.text).split('\n');
+    const txt = lines.join('');
     const cjk = /[^\x00-\xff×]/.test(txt);
-    const size = txt.length > 2 ? 34 : cjk ? 42 : 50;
+    const longest = Math.max(...lines.map((l) => l.length));
+    const size = lines.length > 1 ? 28 : longest > 2 ? 34 : cjk ? 42 : 50;
     g.font = `900 ${size}px ${cjk ? FONT_CJK : FONT_EN}`;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.lineJoin = 'round';
-    g.lineWidth = 8;
-    g.strokeStyle = 'rgba(10,6,30,0.85)';
-    g.strokeText(txt, 0, 0);
-    g.fillStyle = it.jackpot ? '#fff6a0' : '#ffffff';
-    g.fillText(txt, 0, 0);
+    g.lineWidth = lines.length > 1 ? 6 : 8;
+    lines.forEach((l, k) => {
+      const ty = (k - (lines.length - 1) / 2) * size * 1.0;
+      g.strokeStyle = 'rgba(10,6,30,0.85)';
+      g.strokeText(l, 0, ty);
+      g.fillStyle = it.jackpot ? '#fff6a0' : '#ffffff';
+      g.fillText(l, 0, ty);
+    });
     g.restore();
   }
   return tex(cv);

@@ -3,12 +3,13 @@
 // 规则层每次进筐调一次 enqueue()，这里负责：
 //   · 排队的进筐次数 → 一阵一阵的硬币雨（board.rain）。上一阵雨还没落完（或刚落完不到 comboWindow 秒）就开始下一阵：
 //     连击 +1，雨更大、撒得更快、混进球的概率更高（「越下越大」）
-//   · 一阵雨落完（rainDone）→ 接到 N 枚就发 N 枚：当场拼一个 seg = { label: '接到 N 枚', reward: { coins: N } }
+//   · 一阵雨落完（rainDone）→ 接到 N 枚就发面值 N 的奖（一半积分一半硬币）：当场拼一个 seg = { label: '接到 N 枚 +x分 +y币', reward: { coins: N } }
 //   · 雨里的球被接住 → 篮子就地收走，物理侧（sim.js）让大奖盘上方的储球斗放一个球；这里只发一条「接到球」的横幅
 //   · 圆盘上的球落洞（discResult）→ 按 level5.wheel.js 的 super 表发奖（mode 'super'：硬币直接入账）
 //     落进「超级暴雨」格（storm）→ 排一阵超大的雨（mega），接到的照样按 super 直接入账
 // 圆盘上有球、或者超级暴雨还没下完时，mode = 'super'（机身灯光变金，HUD 显示「圆盘大奖」）。
 import { LotteryBase } from '../../lotteryBase.js';
+import { prizeLabel } from '../../prize.js';
 import { boardToWorld } from './geom.js';
 
 const SWITCH = 0.6; // 灯光在普通 / 超级之间过渡的秒数
@@ -103,12 +104,13 @@ export class RainLottery extends LotteryBase {
         let seg;
         if (e.mega) {
           this.openMega = Math.max(0, this.openMega - 1);
-          seg = { label: `超级暴雨 接到 ${n} 枚`, text: `×${n}`, icon: 'coins', reward: { coins: n }, rain: 'mega' };
+          // reward.coins 是面值：规则层拆成一半积分一半硬币（src/prize.js）
+          seg = { label: `超级暴雨 接到 ${n} 枚 ${prizeLabel({ coins: n })}`, text: `×${n}`, icon: 'coins', reward: { coins: n }, rain: 'mega' };
         } else {
           this.openNormal = Math.max(0, this.openNormal - 1);
           this.lastEnd = this.time;
           const combo = e.combo > 0 ? `（${e.combo + 1} 连击）` : '';
-          seg = { label: n > 0 ? `接到 ${n} 枚${combo}` : `一枚都没接到${combo}`, text: `×${n}`, icon: 'coin', reward: { coins: n }, rain: 'normal' };
+          seg = { label: n > 0 ? `接到 ${n} 枚 ${prizeLabel({ coins: n })}${combo}` : `一枚都没接到${combo}`, text: `×${n}`, icon: 'coin', reward: { coins: n }, rain: 'normal' };
         }
         this.lastCatch = { n, combo: e.combo, mega: e.mega, serial: this.lastCatch.serial + 1, total: e.total };
         this.dur = e.mega ? tm.superShow : tm.show;

@@ -9,24 +9,33 @@
 // 显示器的节目（mode）：
 //   'wheel'  转盘（默认）。普通盘 / 超级盘的切换在 wheel.js 里（wheel.mode）；
 //            有转盘塔的关卡这里是塔的俯视图，抽奖由塔里的球决定（ballLottery.js），其余规则完全一样
-//   'red'    红色狂热：护栏升起，免费连射，进筐直接出币
-//   'blue'   蓝色老虎机：免费转几次，三个数字的和就是出币数
+//   'red'    红色狂热：护栏升起，免费连射，进筐直接发 perBasket（默认是积分，见 red.payAs）
+//   'blue'   蓝色老虎机：免费转几次，三个数字的和就是奖励（默认是硬币，见 blue.payAs）
 // 特殊状态分三段（phase）：intro 进场 → run 进行 → outro 结算，然后回到转盘。
 // 小球集齐后要等转盘空下来（不在转、不在超级模式）才进特殊状态；期间进筐的转盘次数照常排队，回来接着转。
 //
 // 出币口：玩家投币（player）、奖励出币（bonus）、狂热连射（fever）共用 sim.dropCoin() 这一个出口，
 // 相邻两枚至少隔 outlet.gap；同时有人在等时，让最久没出过的那一方先出（轮流），谁也不会被饿死。
 // 每枚从出币口出来的硬币会挂上 coin.src = 'player' | 'bonus' | 'fever'（只用于统计）。
-// 从出币口出来的硬币不管是谁的，进筐的效果都一样：奖励硬币进筐照样抽奖 / 狂热时照样直接出币。
+// 从出币口出来的硬币不管是谁的，进筐的效果都一样：奖励硬币进筐照样抽奖 / 狂热时照样直接发奖。
 //
-// 奖励发多少、怎么发（见 _pay）：
-//   小奖（不到 payout.creditFrom 枚）  从出币口一枚一枚出来，走钉板落下去
-//   大奖（达到 creditFrom，或者是超级转盘 / 第二层盘的奖）  不出币，直接加到玩家手里的硬币数上（同时计入过关进度）
+// 积分和通关：通关看积分（score >= level.rules.goal），不看手里有多少硬币。积分有三个来源（见 _addScore）：
+//   'win'   推板前沿掉进出币槽的每一枚硬币 +1 分（硬币照样进余额；小球不加分）
+//   'wheel' / 'super'  抽奖结果里的积分
+//   'red' / 'blue'  特殊状态的奖励：wheelCfg.red.payAs / blue.payAs = 'points' 发成积分（不出币），= 'coins' 发成硬币（不加分）。
+//            默认红 = 'points'（狂热每次进筐 +perBasket 分）、蓝 = 'coins'（老虎机的和全部是硬币），写在 level1.wheel.js，各关可以改
+// 抽奖结果的 reward 没写 points 就自动拆成一半积分一半硬币，写了 points 就按写的发（见 prize.js 的 splitReward）。
+// won 是累计赢到的硬币（前沿掉币 + 直接入账），只做统计。
+//
+// 硬币奖励发多少、怎么发（见 _pay）：
+//   小奖（硬币不到 payout.creditFrom 枚）  从出币口一枚一枚出来，走钉板落下去
+//   大奖（硬币达到 creditFrom，或者是超级转盘 / 第二层盘的奖）  不出币，直接加到玩家手里的硬币数上
+// creditFrom 比的是拆分之后真正要发的硬币数，不是拆分前的面值：它管的是「一口气往台面上倒多少枚」。
 // 这样大奖不会把台面灌满，也给奖励硬币「进筐再中奖」的连锁设了上限（每枚出来的硬币平均只能再带出不到 1 枚）。
 //
 // 事件（rules.events）：
 //   { type: 'drop', who, coin, left }                      出币口出了一枚；left 是这一方还剩多少（玩家是余额）
-//   { type: 'basket', effect, coin, x, y, z, pay }         effect: 'spin' 排了一次转盘 | 'fever' 狂热直接出币 pay 枚 | 'none'
+//   { type: 'basket', effect, coin, x, y, z, pay }         effect: 'spin' 排了一次转盘 | 'fever' 狂热直接发 pay（分或枚，见 red.payAs）| 'none'
 //   { type: 'win', coin, value, x, y, z }                  硬币从出币口掉出来
 //   { type: 'ball', color, count, ready, x, y, z }         小球从出币口掉出来；ready = 这一个正好凑齐
 //   { type: 'lost', coin, x, y, z }
@@ -35,17 +44,22 @@
 //   { type: 'ballFeed' }                                   实体转盘：一个球进了塔顶的螺旋管
 //   { type: 'payout', n, source, big, credit }             发了一笔硬币奖励（source: wheel | super | red | blue | debug）；
 //                                                          credit = true：直接入账，不从出币口出
+//   { type: 'score', n, source, total, x, y, z }           加了 n 分（source: win | wheel | super | red | blue | debug），total 是加完的总分；
+//                                                          x / y / z 是得分处的世界坐标（win / red 有，抽奖结果有就带上）
 //   { type: 'ballReward', color }                          奖励的小球掉下来了
 //   { type: 'special', name, phase }                       phase: 'start' | 'run' | 'summary' | 'end'；summary / end 带 total
 //   { type: 'feverShot', left } / { type: 'reelStop', reel, value } / { type: 'slotStart', left }
 //   { type: 'slotResult', values, sum, triple, total }
 //   { type: 'guard', on }
-//   { type: 'cleared' }                                    累计赢得的硬币达到过关目标（只发一次）
+//   { type: 'cleared' }                                    积分达到过关目标（只发一次）
 import { Wheel } from './wheel.js';
 import { BallLottery } from './ballLottery.js';
 import { Slot } from './slot.js';
+import { splitReward } from './prize.js';
 
 const SOURCES = ['player', 'fever', 'bonus'];
+// 红 / 蓝特殊状态的奖励发成什么（wheelCfg.red.payAs / blue.payAs 没写时用这个）：'points' 积分 | 'coins' 硬币
+const PAY_AS = { red: 'points', blue: 'coins' };
 
 export class Rules {
   // level: 关卡配置（用 rules.startCoins / goal / dropCooldown）；cfg: 显示器 + 奖励配置（levels/level1.wheel.js）
@@ -62,7 +76,8 @@ export class Rules {
     this.slot = new Slot(cfg.blue, rng);
 
     this.balance = level.rules.startCoins;
-    this.won = 0;
+    this.score = 0; // 积分：达到 level.rules.goal 过关
+    this.won = 0; // 累计赢到的硬币（前沿掉币 + 直接入账的奖励），只做统计
     this.dropped = 0;
     this.cleared = false;
     this.balls = { red: 0, blue: 0 }; // 已经从出币口收集到、还没用掉的小球
@@ -103,6 +118,7 @@ export class Rules {
       baskets: { spin: 0, fever: 0, none: 0 },
       results: { normal: (cfg.normal || []).map(() => 0), super: (cfg.super || []).map(() => 0) },
       granted: { wheel: 0, super: 0, red: 0, blue: 0, debug: 0 }, // 各来源记下的奖励硬币数
+      scored: { win: 0, wheel: 0, super: 0, red: 0, blue: 0, debug: 0 }, // 各来源加的积分
       bonusOut: 0, // 实际从出币口出来的奖励硬币
       specials: { super: 0, red: 0, blue: 0 },
       ballsGranted: { red: 0, blue: 0 },
@@ -150,6 +166,7 @@ export class Rules {
       this.wheel.update(sim.dt);
       this._wheelEvents();
     }
+    this._checkCleared(); // 积分够了就过关（这一步里所有来源的积分都加完之后再看）
     // 转盘没转完 / 奖励没出完 / 特殊状态进行中，都算「有动静」，不能判硬币用完
     if (this.busy) this.lastActivity = sim.time;
   }
@@ -209,6 +226,7 @@ export class Rules {
     const sp = this.special;
     return {
       balance: this.balance,
+      score: this.score,
       won: this.won,
       goal: this.level.rules.goal,
       guardLeft: this.guardLeft,
@@ -246,6 +264,12 @@ export class Rules {
   debugPay(n, pour = false) {
     this._pay(n, 'debug', pour);
     return this.payoutPending;
+  }
+
+  // 直接加分（测试用）
+  debugScore(n) {
+    this._addScore(n, 'debug');
+    return this.score;
   }
 
   // ---------- 出币口 ----------
@@ -330,6 +354,31 @@ export class Rules {
     this.events.push({ type: 'payout', n, source, big: n >= p.bigFrom, credit: false });
   }
 
+  // 红 / 蓝特殊状态的奖励发成什么：'points' | 'coins'
+  payAs(color) {
+    return (this.cfg[color] && this.cfg[color].payAs) || PAY_AS[color];
+  }
+
+  // 奖励单位的字（提示文字用）：积分「分」，硬币「枚」
+  unit(color) {
+    return this.payAs(color) === 'points' ? '分' : '枚';
+  }
+
+  // 按 red / blue 的 payAs 发一笔特殊状态的奖励
+  _paySpecial(n, color, pos) {
+    if (this.payAs(color) === 'points') this._addScore(n, color, pos);
+    else this._pay(n, color);
+  }
+
+  // 加积分。pos 是得分处的世界坐标（可以不给），表现层在那里飘字
+  _addScore(n, source, pos = {}) {
+    if (!(n > 0)) return;
+    this.score += n;
+    this.stats.scored[source] = (this.stats.scored[source] || 0) + n;
+    this.lastActivity = this.sim.time;
+    this.events.push({ type: 'score', n, source, total: this.score, x: pos.x, y: pos.y, z: pos.z });
+  }
+
   _notice(text, style, dur) {
     const n = this.notice;
     n.serial++;
@@ -350,15 +399,15 @@ export class Rules {
         // 进筐的硬币不管是谁的都算（玩家投的、奖励出的、狂热连射的；有些关卡的「筐」在出币口边上，接的是台面上被推下来的硬币）
         {
           if (this.mode === 'red') {
-            // 狂热：不转盘，直接出币
+            // 狂热：不转盘，直接发奖（默认是积分，见 red.payAs）
             effect = 'fever';
             pay = this.cfg.red.perBasket;
             const f = this.fever;
             f.hits++;
             f.total += pay;
             this.stats.feverHits++;
-            this._pay(pay, 'red');
-            this._notice(`进筐！+${pay}`, 'red', 1.0);
+            this._paySpecial(pay, 'red', e);
+            this._notice(`进筐！+${pay}${this.unit('red')}`, 'red', 1.0);
           } else {
             effect = 'spin';
             this.wheel.enqueue();
@@ -378,6 +427,7 @@ export class Rules {
           this.balance += v;
           this.won += v;
           this.events.push({ type: 'win', coin: e.coin, value: v, x: e.x, y: e.y, z: e.z });
+          this._addScore(1, 'win', e); // 前沿每掉下来一枚 +1 分
         }
       } else if (e.type === 'lost') {
         this.stats.lost++;
@@ -385,8 +435,11 @@ export class Rules {
       }
     }
     sim.events.length = 0;
+  }
 
-    if (!this.cleared && this.won >= this.level.rules.goal) {
+  // 积分达到过关目标：发一次 cleared
+  _checkCleared() {
+    if (!this.cleared && this.score >= this.level.rules.goal) {
       this.cleared = true;
       this.events.push({ type: 'cleared' });
     }
@@ -424,7 +477,10 @@ export class Rules {
           // 这一格本身不发东西，转盘的状态机会自动接着转超级转盘
           this._notice(e.seg.label, 'super', e.show);
         } else {
-          if (r.coins) this._pay(r.coins, sup ? 'super' : 'wheel');
+          // 没写 points 就拆成一半积分一半硬币（见 prize.js）：积分立刻加，硬币照旧发（小额出币口出、大额直接入账）
+          const { points, coins } = splitReward(r);
+          if (points) this._addScore(points, sup ? 'super' : 'wheel', e);
+          if (coins) this._pay(coins, sup ? 'super' : 'wheel');
           if (r.ball) {
             this.stats.ballsGranted[r.ball]++;
             this.pendingBalls.push({ at: this.sim.time + this.cfg.ballDelay, color: r.ball });
@@ -501,7 +557,7 @@ export class Rules {
       // 连射打完，再等最后一枚走完钉板
       if (f.shotsLeft > 0 || this.sim.time - f.doneAt < c.tail) return;
       this._phase('outro');
-      this._notice(f.total > 0 ? `狂热结束 共 +${f.total}` : '狂热结束', 'red', c.outro);
+      this._notice(f.total > 0 ? `狂热结束 共 +${f.total}${this.unit('red')}` : '狂热结束', 'red', c.outro);
       this.events.push({ type: 'special', name: 'red', phase: 'summary', total: f.total });
     } else if (this.phaseT >= c.outro) {
       this._endSpecial(f.total);
@@ -524,12 +580,13 @@ export class Rules {
         } else if (e.type === 'reelStop') {
           this.events.push({ type: 'reelStop', reel: e.reel, value: e.value });
         } else if (e.type === 'result') {
-          // 三个数字的和就是出币数；三个一样再乘 tripleMult
+          // 三个数字的和就是奖励（默认是硬币，见 blue.payAs）；三个一样再乘 tripleMult
           const total = e.sum * (e.triple ? c.tripleMult : 1);
+          const u = this.unit('blue');
           this.slotTotal += total;
           if (e.triple) this.stats.slotTriples++;
-          this._pay(total, 'blue');
-          this._notice(e.triple ? `三连！${e.sum}×${c.tripleMult} = ${total} 枚` : `合计 ${total} 枚`, 'blue', c.show);
+          this._paySpecial(total, 'blue');
+          this._notice(e.triple ? `三连！${e.sum}×${c.tripleMult} = ${total} ${u}` : `合计 ${total} ${u}`, 'blue', c.show);
           this.events.push({ type: 'slotResult', values: e.values, sum: e.sum, triple: e.triple, total });
         }
       }
@@ -539,7 +596,7 @@ export class Rules {
         this._slotStart();
       } else {
         this._phase('outro');
-        this._notice(`老虎机结束 共 ${this.slotTotal} 枚`, 'blue', c.outro);
+        this._notice(`老虎机结束 共 ${this.slotTotal} ${this.unit('blue')}`, 'blue', c.outro);
         this.events.push({ type: 'special', name: 'blue', phase: 'summary', total: this.slotTotal });
       }
     } else if (this.phaseT >= c.outro) {

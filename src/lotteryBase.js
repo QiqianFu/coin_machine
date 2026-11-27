@@ -8,7 +8,8 @@
 //     { type: 'start', mode }                               一次抽奖开始了（只用来播音效）
 //     { type: 'result', mode, index, seg, show, x, y, z }   出结果了，按 seg.reward 发奖：
 //         seg = { label, text, reward }；reward 三选一（可以组合 coins + ball）：
-//           { coins: N }             发 N 枚硬币（小额从出币口出，大额直接入账，见 rules._pay）
+//           { coins: N }             面值 N：自动拆成 ceil(N/2) 分 + floor(N/2) 枚硬币（硬币小额从出币口出，大额直接入账，见 rules._pay）
+//           { coins: C, points: P }  写了 points（哪怕是 0）就不拆：P 分 + C 枚硬币（见 src/prize.js）
 //           { ball: 'red'|'blue' }   往台面上掉一个小球
 //           { super: true }          这一格本身不发东西（表示进入了下一阶段，只显示横幅）
 //         mode: 'normal' | 'super'（super 的奖励无论多少都直接入账）；index 是统计用的格号，没有就给 -1；
@@ -19,7 +20,7 @@
 //   lottery.pending  排着队还没开始的次数（HUD 上显示）
 //
 // seg.reward 不必来自固定的奖励表：比如「接到几枚就发几枚」可以当场拼一个
-//   { label: `接到 ${n} 枚`, text: `×${n}`, reward: { coins: n } }
+//   { label: `接到 ${n} 枚 ${prizeLabel({ coins: n })}`, text: `×${n}`, reward: { coins: n } }（prizeLabel 在 src/prize.js）
 export class LotteryBase {
   constructor(cfg, rng = Math.random) {
     this.cfg = cfg; // 这一关的 levelN.wheel.js

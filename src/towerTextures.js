@@ -131,13 +131,16 @@ export function discTexture(t, items) {
     ctx.textBaseline = 'middle';
     t.holes.forEach((h, k) => {
       const st = prizeStyle(items[k]);
-      const text = String(items[k].text ?? '');
+      // 文字可以用 '\n' 分行（「5分\n5币」）：几行上下排开，中心还在原来的位置
+      const lines = String(items[k].text ?? '').split('\n');
+      const longest = Math.max(...lines.map((l) => l.length));
+      const fs = Math.round(hubR * (lines.length > 1 ? 0.12 : longest > 3 ? 0.15 : 0.18));
       ctx.save();
       ctx.translate(C + Math.cos(h.angle) * hubR * 0.72, C + Math.sin(h.angle) * hubR * 0.72);
       ctx.rotate(h.angle - Math.PI / 2);
-      ctx.font = `900 ${Math.round(hubR * (text.length > 3 ? 0.15 : 0.18))}px ${FONT_EN}, ${FONT_CJK}`;
+      ctx.font = `900 ${fs}px ${FONT_EN}, ${FONT_CJK}`;
       ctx.fillStyle = mix(st.color, '#ffffff', 0.7);
-      ctx.fillText(text, 0, 0);
+      lines.forEach((l, i) => ctx.fillText(l, 0, (i - (lines.length - 1) / 2) * fs * 1.05));
       ctx.restore();
     });
   } else {
@@ -189,10 +192,17 @@ export function bandTexture(items, aspect) {
     ctx.fillRect(x0 - 3, 0, 6, H);
     ctx.fillRect(x0 + cw - 3, 0, 6, H);
 
-    const text = String(item.text ?? '');
-    const size = Math.round(H * 0.7);
+    // 环带只有一行高：分行的文字（「5分\n5币」）并成一行，太宽就缩字号
+    const text = String(item.text ?? '').replace(/\n/g, ' ');
+    let size = Math.round(H * 0.7);
     const cjk = /[^\x00-\xff×]/.test(text);
     ctx.font = `900 ${size}px ${cjk ? FONT_CJK : FONT_EN}`;
+    const fitW = cw * 0.62; // 两侧还要留给小图标
+    const w0 = ctx.measureText(text).width;
+    if (w0 > fitW) {
+      size = Math.floor((size * fitW) / w0);
+      ctx.font = `900 ${size}px ${cjk ? FONT_CJK : FONT_EN}`;
+    }
     ctx.lineJoin = 'round';
     ctx.strokeStyle = 'rgba(6,6,12,0.95)';
     ctx.lineWidth = size * 0.2;

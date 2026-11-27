@@ -76,7 +76,9 @@
 
 接口和事件格式写在 `src/lotteryBase.js` 的文件头。最少要做的：覆盖 `update(dt)`，在出结果时调
 `this.emitResult(mode, index, seg, pos)`，其中 `seg = { label, text, reward: { coins } | { ball } | { super: true } }`。
-`reward.coins` 不到 `payout.creditFrom`（15）枚的从出币口（也就是你的 `dropCoin`）一枚一枚出来，再多的直接入账。
+`reward: { coins: N }` 是面值，规则层自动拆成 ceil(N/2) 分 + floor(N/2) 枚硬币；写了 `points`（哪怕是 0）就按 `{ coins, points }` 原样发，不拆（`src/prize.js`）。
+拆完的硬币不到 `payout.creditFrom`（15）枚的从出币口（也就是你的 `dropCoin`）一枚一枚出来，再多的直接入账。
+`label` / `text` 要让玩家看得出给多少分、多少币，用 `prize.js` 的 `coinSeg` / `prizeLabel` / `prizeText` 生成。
 参考实现：`src/ballLottery.js`（把转盘塔包装成抽奖机）。
 
 ## 画面侧：入口里的 `view = (ctx) => ext`

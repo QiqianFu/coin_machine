@@ -23,7 +23,7 @@ export default {
 
   rules: {
     startCoins: 80,
-    goal: 1500,
+    goal: 1200, // 攒够多少积分过关（随手估的，没实测）
     dropCooldown: 0.26,
     startBalls: ['red', 'blue'],
   },

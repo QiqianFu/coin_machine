@@ -444,8 +444,8 @@ export class WheelScreen {
       this.lampsPhase = -1;
     }
 
-    // 这一轮狂热累计出了多少枚：+N（滑轨下面那个空当里）
-    this.feverDigits = new Digits(atlas, 4, cfg.layout.firstRow * 0.72, L_LAMP);
+    // 这一轮狂热累计了多少：+N分 / +N枚（滑轨下面那个空当里）
+    this.feverDigits = new Digits(atlas, 6, cfg.layout.firstRow * 0.72, L_LAMP);
     this.feverDigits.material.color.set(0xffd8a0);
     put(S, this.feverDigits.group, center.x, gapY(-1), L_LAMP);
     this.feverKick = 0;
@@ -489,7 +489,7 @@ export class WheelScreen {
       this.lamps.instanceColor.needsUpdate = true;
     }
 
-    this.feverDigits.set(`+${f.total}`);
+    this.feverDigits.set(`+${f.total}${show.unit ? show.unit('red') : ''}`);
     this.feverKick = Math.max(0, this.feverKick - dt * 3);
     this.feverDigits.group.scale.setScalar(1 + 0.45 * this.feverKick);
   }

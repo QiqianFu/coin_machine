@@ -9,9 +9,12 @@
 //   rain: N    金币雨：N 枚硬币从星轮底下倒到推板上
 //   more: N    （超级表）流星雨再加 N 个金球
 // 普通表里 reward.super 那一格 = 进入「流星雨」：外圈翻成超级表、反转加速，superBalls 个金球接连落进盘里，
-// 金球都落完了才翻回来。超级表的奖励无论多少都直接入账。
+// 金球都落完了才翻回来。超级表的奖励（硬币那一半）无论多少都直接入账。
+// 硬币奖和第一关一样拆成一半积分一半硬币（coinSeg，见 src/prize.js）。「金币雨」倒下来的是真的硬币，不拆，
+// 被推下前沿时照样每枚 +1 分。红色狂热进筐加分，蓝色老虎机给硬币（沿用第一关的 red.payAs / blue.payAs）。
 // color 是这一格在外圈上的底色（画面用）。
 import level1 from './level1.wheel.js';
+import { coinSeg, prizeLabel } from '../prize.js';
 
 export default {
   ...level1,
@@ -30,41 +33,41 @@ export default {
 
   // 16 个坑（顺序 = 沿外圈逆时针）
   normal: [
-    { label: '硬币 ×2', text: '×2', icon: 'coin', color: '#2f7cf6', reward: { coins: 2 } },
+    coinSeg(2, 'coin', { color: '#2f7cf6' }),
     { label: '红色小球', text: '红球', icon: 'ballRed', color: '#e8344a', reward: { ball: 'red' } },
-    { label: '硬币 ×5', text: '×5', icon: 'coin', color: '#22b35e', reward: { coins: 5 } },
+    coinSeg(5, 'coin', { color: '#22b35e' }),
     { label: '分裂！再来 2 球', text: '分裂', icon: 'star', color: '#9b4dff', reward: {}, multi: 2 },
-    { label: '硬币 ×3', text: '×3', icon: 'coin', color: '#f0b320', reward: { coins: 3 } },
+    coinSeg(3, 'coin', { color: '#f0b320' }),
     { label: '蓝色小球', text: '蓝球', icon: 'ballBlue', color: '#1f9be0', reward: { ball: 'blue' } },
-    { label: '硬币 ×10', text: '×10', icon: 'coins', color: '#22b35e', reward: { coins: 10 } },
+    coinSeg(10, 'coins', { color: '#22b35e' }),
     { label: '金币雨 ×12', text: '金币雨', icon: 'coins', color: '#ff7a1a', reward: {}, rain: 12 },
     { label: '流星雨！', text: '流星', icon: 'crown', color: '#ffd21f', reward: { super: true }, jackpot: true },
-    { label: '硬币 ×2', text: '×2', icon: 'coin', color: '#2f7cf6', reward: { coins: 2 } },
+    coinSeg(2, 'coin', { color: '#2f7cf6' }),
     { label: '红色小球', text: '红球', icon: 'ballRed', color: '#e8344a', reward: { ball: 'red' } },
-    { label: '硬币 ×5', text: '×5', icon: 'coin', color: '#22b35e', reward: { coins: 5 } },
+    coinSeg(5, 'coin', { color: '#22b35e' }),
     { label: '分裂！再来 2 球', text: '分裂', icon: 'star', color: '#9b4dff', reward: {}, multi: 2 },
-    { label: '硬币 ×3', text: '×3', icon: 'coin', color: '#f0b320', reward: { coins: 3 } },
+    coinSeg(3, 'coin', { color: '#f0b320' }),
     { label: '蓝色小球', text: '蓝球', icon: 'ballBlue', color: '#1f9be0', reward: { ball: 'blue' } },
-    { label: '硬币 ×8', text: '×8', icon: 'coins', color: '#22b35e', reward: { coins: 8 } },
+    coinSeg(8, 'coins', { color: '#22b35e' }),
   ],
 
   // 流星雨阶段：外圈翻过来，全是大奖
   super: [
-    { label: '硬币 ×10', text: '×10', icon: 'coins', color: '#c98a12', reward: { coins: 10 } },
-    { label: '硬币 ×20', text: '×20', icon: 'coins', color: '#e0a21c', reward: { coins: 20 } },
-    { label: '硬币 ×15', text: '×15', icon: 'coins', color: '#c98a12', reward: { coins: 15 } },
+    coinSeg(10, 'coins', { color: '#c98a12' }),
+    coinSeg(20, 'coins', { color: '#e0a21c' }),
+    coinSeg(15, 'coins', { color: '#c98a12' }),
     { label: '流星 +3！', text: '+3球', icon: 'star', color: '#ff4fd8', reward: { super: true }, more: 3 },
-    { label: '硬币 ×30', text: '×30', icon: 'coins', color: '#e0a21c', reward: { coins: 30 } },
-    { label: '硬币 ×10', text: '×10', icon: 'coins', color: '#c98a12', reward: { coins: 10 } },
-    { label: '金币雨 ×30', text: '金币雨', icon: 'coins', color: '#ff7a1a', reward: { coins: 10 }, rain: 30 },
-    { label: '硬币 ×20', text: '×20', icon: 'coins', color: '#e0a21c', reward: { coins: 20 } },
-    { label: '大奖！硬币 ×100', text: '×100', icon: 'crown', color: '#ff2d2d', reward: { coins: 100 }, jackpot: true },
-    { label: '硬币 ×15', text: '×15', icon: 'coins', color: '#c98a12', reward: { coins: 15 } },
-    { label: '硬币 ×50', text: '×50', icon: 'coins', color: '#e0a21c', reward: { coins: 50 } },
+    coinSeg(30, 'coins', { color: '#e0a21c' }),
+    coinSeg(10, 'coins', { color: '#c98a12' }),
+    { label: `金币雨 ×30 ${prizeLabel({ coins: 10 })}`, text: '金币雨', icon: 'coins', color: '#ff7a1a', reward: { coins: 10 }, rain: 30 },
+    coinSeg(20, 'coins', { color: '#e0a21c' }),
+    coinSeg(100, 'crown', { color: '#ff2d2d', jackpot: true }),
+    coinSeg(15, 'coins', { color: '#c98a12' }),
+    coinSeg(50, 'coins', { color: '#e0a21c' }),
     { label: '流星 +3！', text: '+3球', icon: 'star', color: '#ff4fd8', reward: { super: true }, more: 3 },
-    { label: '硬币 ×20', text: '×20', icon: 'coins', color: '#e0a21c', reward: { coins: 20 } },
-    { label: '硬币 ×10', text: '×10', icon: 'coins', color: '#c98a12', reward: { coins: 10 } },
-    { label: '硬币 ×30', text: '×30', icon: 'coins', color: '#e0a21c', reward: { coins: 30 } },
-    { label: '硬币 ×25', text: '×25', icon: 'coins', color: '#c98a12', reward: { coins: 25 } },
+    coinSeg(20, 'coins', { color: '#e0a21c' }),
+    coinSeg(10, 'coins', { color: '#c98a12' }),
+    coinSeg(30, 'coins', { color: '#e0a21c' }),
+    coinSeg(25, 'coins', { color: '#c98a12' }),
   ],
 };

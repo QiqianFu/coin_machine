@@ -12,10 +12,10 @@
 //        levels 可选：{ list: [{ id, name }], current, onChange(id) }，对应面板里的「关卡」按钮
 //        perf 可选：{ presets, mode, onChange(mode) }，对应面板里的「性能」三个按钮
 //        面板默认收起，点右上角的图标展开 / 收起，Esc 也能收起
-//   ui.setLevel({ id, name, subtitle, goal })
+//   ui.setLevel({ id, name, subtitle, goal })      goal = 过关要的积分
 //   ui.renderHud(state)             可以每帧调用（内部只在数值变化时才动 DOM）；所有字段都可以缺省
 //        balance       持有硬币
-//        won / goal    过关进度（goal 缺省时用 setLevel 给的）
+//        score / goal  过关进度：当前积分 / 过关要的积分（goal 缺省时用 setLevel 给的）。通关看积分，不看硬币
 //        guardLeft     护栏剩余秒数（0 = 没有）
 //        spinsPending  还在排队的转盘次数
 //        balls         { red, blue } 已经收集到的红 / 蓝小球数
@@ -26,6 +26,7 @@
 //        specialColor  可选：特殊状态小条的颜色 'red' / 'blue' / 'gold'。缺省时按名字里的「红」「蓝」猜，猜不到用金色
 //        payoutPending 可选：还没从出币口出来的奖励硬币数（> 0 时显示「奖励出币中 ×N」）
 //   ui.pop()                        余额数字弹一下
+//   ui.popScore()                   积分数字弹一下
 //   ui.setPerf(text)                调节面板里的性能读数
 //   ui.toast(text, cls?)            屏幕上方的提示条。cls：'super'（金色大奖）
 //   ui.float(text, x, y, cls?)      浮动文字，x / y 是屏幕像素。cls：'lost' / 'big' / 'basket'，可再叠加 'red' / 'blue' 上色
@@ -300,16 +301,16 @@ export class Ui {
       if (balance === 0) this._showHint(false); // 没币可投，别再提示
     }
 
-    // 过关进度
-    const won = count(s.won);
+    // 过关进度：积分
+    const score = count(s.score);
     const goal = count(s.goal) || this._goal;
-    if (won !== c.won || goal !== c.goal) {
-      $('hud-won').textContent = won;
+    if (score !== c.score || goal !== c.goal) {
+      $('hud-score').textContent = score;
       $('hud-goal').textContent = goal;
-      const ratio = goal > 0 ? Math.min(1, won / goal) : 0;
+      const ratio = goal > 0 ? Math.min(1, score / goal) : 0;
       $('hud-bar').style.width = `${(ratio * 100).toFixed(1)}%`;
-      $('hud-goal-box').classList.toggle('done', goal > 0 && won >= goal);
-      c.won = won;
+      $('hud-goal-box').classList.toggle('done', goal > 0 && score >= goal);
+      c.score = score;
       c.goal = goal;
     }
 
@@ -426,6 +427,16 @@ export class Ui {
     const v = $('hud-balance').parentElement;
     v.classList.remove('pop');
     void v.offsetWidth; // 连续得币时重新起播
+    v.classList.add('pop');
+  }
+
+  popScore() {
+    const now = performance.now();
+    if (now - (this._popScoreAt || 0) < 90) return;
+    this._popScoreAt = now;
+    const v = $('hud-score-box');
+    v.classList.remove('pop');
+    void v.offsetWidth;
     v.classList.add('pop');
   }
 

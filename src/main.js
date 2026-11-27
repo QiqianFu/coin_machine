@@ -6,6 +6,7 @@ import { Sim } from './sim.js';
 import { View } from './view.js';
 import { Ui } from './ui.js';
 import { Rules } from './rules.js';
+import { prizeLabel } from './prize.js';
 import { Sfx } from './audio.js';
 import { PERF_PRESETS, loadPerfMode, savePerfMode } from './perf.js';
 
@@ -122,6 +123,9 @@ class Game {
   get won() {
     return this.rules.won;
   }
+  get score() {
+    return this.rules.score;
+  }
   get balls() {
     return this.rules.balls;
   }
@@ -183,7 +187,7 @@ class Game {
             sfx.feverHit();
             view.flashBasket();
             view.burst(e.x, e.y, e.z + 0.4, 34, 0xff4050, 6);
-            this._float(`进筐 +${e.pay}`, e.x, e.y + 0.9, e.z + 0.3, 'basket');
+            this._float(`进筐 +${e.pay}${rules.unit('red')}`, e.x, e.y + 0.9, e.z + 0.3, 'basket');
           } else {
             // 不是从出币口出来的硬币（正常没有）：只溅一点火星
             view.burst(e.x, e.y, e.z + 0.4, 4, 0x8a8a9a, 2);
@@ -193,7 +197,7 @@ class Game {
         case 'win': {
           sfx.win(e.value);
           view.burst(e.x, 0.2, frontZ + 0.2, 8, 0xffd060);
-          this._float(`+${e.value}`, e.x, 0.6, frontZ + 0.3, '');
+          this._float(`+${e.value}币 +1分`, e.x, 0.6, frontZ + 0.3, ''); // 前沿掉一枚：硬币进余额，另加 1 分（见 'score'）
           ui.pop();
           break;
         }
@@ -241,7 +245,9 @@ class Game {
             if (phys) {
               const color = r.ball === 'red' ? 0xff5060 : r.ball === 'blue' ? 0x50a0ff : 0xffc23a;
               view.burst(e.x, e.y + 0.3, e.z, e.seg.jackpot ? 90 : sup ? 50 : 24, color, sup ? 6 : 4.5);
-              this._float(e.seg.text, e.x, e.y + 1.0, e.z, r.ball === 'red' ? 'big red' : r.ball === 'blue' ? 'big blue' : 'basket');
+              // 有硬币奖就飘「+5分 +5币」，否则飘格子上的字（格子文字可能分行，并成一行）
+              const txt = r.coins ? prizeLabel(r) : String(e.seg.text ?? '').replace(/\n/g, ' ');
+              this._float(txt, e.x, e.y + 1.0, e.z, r.ball === 'red' ? 'big red' : r.ball === 'blue' ? 'big blue' : 'basket');
             } else if (sup) {
               // 超级奖：指针那里喷一把金色火花
               view.burst(0, basketY + 3.3, screenZ, e.seg.jackpot ? 80 : 40, 0xffc23a, 6);
@@ -253,7 +259,7 @@ class Game {
           if (e.credit) {
             // 大奖直接入账：不出币，余额跳一下
             sfx.payoutBig();
-            ui.toast(`+${e.n} 枚 直接入账`, 'super');
+            ui.toast(`+${e.n}币 直接入账`, 'super');
             ui.pop();
           } else if (e.big) {
             // 出币口先喷一大把，后面每出一枚还有小火花（见 'drop'）
@@ -261,6 +267,10 @@ class Game {
             view.burst(tip.x, tip.y, tip.z, 50, 0xffd060, 6);
             sfx.payoutBig();
           }
+          break;
+        case 'score':
+          // 加了积分（前沿掉币、抽奖、特殊状态）：HUD 的积分数字弹一下；飘字由各自的事件负责
+          ui.popScore();
           break;
         case 'ballReward':
           sfx.ballReward();
@@ -271,14 +281,14 @@ class Game {
           if (e.phase === 'start') {
             ui.toast(
               red
-                ? `${c.name}！免费连射 ${c.shots} 枚，进筐每枚 +${c.perBasket}`
-                : `${c.name}！免费转 ${c.spins} 次`,
+                ? `${c.name}！免费连射 ${c.shots} 枚，进筐每枚 +${c.perBasket}${rules.unit('red')}`
+                : `${c.name}！免费转 ${c.spins} 次，${rules.payAs('blue') === 'points' ? '赢积分' : '赢硬币'}`,
               'super',
             );
             sfx.specialEnter(e.name);
             view.burst(0, basketY, screenZ, 70, red ? 0xff4050 : 0x40a0ff, 7);
           } else if (e.phase === 'summary') {
-            ui.toast(`${c.name}结束：共 ${e.total} 枚`, 'super');
+            ui.toast(`${c.name}结束：共 ${e.total} ${rules.unit(e.name)}`, 'super');
             sfx.specialEnd();
           }
           break;
@@ -300,7 +310,7 @@ class Game {
           ui.showOverlay({
             title: `第 ${this.cfg.id} 关完成！`,
             text:
-              `累计赢得 ${rules.won} 枚，共投入 ${rules.dropped} 枚。\n` +
+              `积分 ${rules.score} / ${this.cfg.rules.goal}，累计赢得 ${rules.won} 枚硬币，共投入 ${rules.dropped} 枚。\n` +
               (next ? `下一关：${next.cfg.name}。` : `第 ${this.cfg.id + 1} 关的机器还在组装中，敬请期待。`),
             primary: next ? [`去第 ${next.cfg.id} 关`, () => gotoLevel(next.cfg.id)] : stay,
             secondary: next ? stay : ['重新开始', () => location.reload()],
@@ -323,7 +333,7 @@ class Game {
     this.ui.showOverlay({
       title: '硬币用完了',
       text:
-        `这一局赢得 ${this.rules.won} / ${this.cfg.rules.goal} 枚。\n` +
+        `这一局得了 ${this.rules.score} / ${this.cfg.rules.goal} 分。\n` +
         (this.sim.roulette ? '试试瞄准移动的篮筐，穿过去左边的转盘塔就会放一个球。' : '试试瞄准移动的篮筐，穿过去就能转一次转盘。'),
       primary: ['再来一局', () => location.reload()],
       secondary: [
@@ -439,7 +449,7 @@ class Game {
   // ---------- 界面 ----------
 
   _renderHud() {
-    // 字段见 rules.hud()：balance, won, goal, guardLeft, spinsPending, balls, ballGoal, special, specialLeft, payoutPending
+    // 字段见 rules.hud()：balance, score, won, goal, guardLeft, spinsPending, balls, ballGoal, special, specialLeft, payoutPending
     this.ui.renderHud(this.rules.hud());
   }
 

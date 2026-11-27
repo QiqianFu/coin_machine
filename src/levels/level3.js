@@ -17,7 +17,7 @@ export default {
 
   rules: {
     startCoins: 60,
-    goal: 1200,
+    goal: 900, // 攒够多少积分过关（随手估的，没实测）
     dropCooldown: 0.22, // 左右两条进币轨轮流出，可以比别的关快一点
     startBalls: ['red', 'blue'],
   },
