@@ -39,6 +39,8 @@
 `src/machines/common/coinRail.js`（物理）+ `coinRailView.js`（画面）：两片半高的金属片夹着一条正好一枚硬币厚的缝，
 硬币立着夹在中间顺着斜轨滚下来，滚出轨口后倒在台面上。**第三关起所有进币口都用它，保持同一个款式**。
 用法见两个文件的文件头。`rail.offset` 可以让整条轨每步平移（小幅度左右摆）。
+`drop()` 返回的「乘客」还没有刚体，但垫了一个只读的 `body`（`translation` / `linvel` / `rotation`），脚本可以把它当硬币读；出轨后变成真硬币，`src` 会带过去。
+`coinRailView` 每条轨有十几个独立网格，介意 draw call 的话在自己的画面扩展里按材质合并（第三关 `_compactRail`）。
 出轨后立着不倒的硬币多的话，调大 `tip`，或者让出口离台面高一点、速度慢一点。
 
 ## 物理侧：`cfg.simExt = (sim) => ext`
