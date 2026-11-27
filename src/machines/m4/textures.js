@@ -452,7 +452,7 @@ function ballDot(x, px, py, r, color, hi) {
 export const SCREEN_W = 1024;
 export const SCREEN_H = 592;
 
-// 平时：奖励说明
+// 平时：很短的图例（红 = 币、黑 = 分、绿 0 = 超级）。规则的完整说明在新手教程里（src/tutorial.js），屏幕上不写大段字
 export function idleScreenTexture(wheelCfg) {
   const W = SCREEN_W;
   const H = SCREEN_H;
@@ -467,14 +467,12 @@ export function idleScreenTexture(wheelCfg) {
     draw(150, y);
     glowText(x, text, 230, y + 2, 54, color, glow, { align: 'left', maxW: W - 320 });
   };
-  row(176, (px, py) => ballDot(x, px, py, 38, '#c0101e', '#ff9aa0'), '红格写几 → 给几枚硬币', '#ffd6d6', '#ff3a4c');
-  row(298, (px, py) => ballDot(x, px, py, 38, '#0a0a10', '#8a90a4'), '黑格写几 → 加几分', '#eef2ff', '#8a9ad0');
-  row(420, (px, py) => {
-    ballDot(x, px, py, 38, '#0a8a40', '#9affc0');
+  row(196, (px, py) => ballDot(x, px, py, 40, '#c0101e', '#ff9aa0'), '红格 = 硬币', '#ffd6d6', '#ff3a4c');
+  row(326, (px, py) => ballDot(x, px, py, 40, '#0a0a10', '#8a90a4'), '黑格 = 积分', '#eef2ff', '#8a9ad0');
+  row(456, (px, py) => {
+    ballDot(x, px, py, 40, '#0a8a40', '#9affc0');
     glowText(x, '0', px, py + 2, 44, '#ffffff', null);
-  }, `绿 0 → 超级轮盘 ${wheelCfg.superBalls} 球齐发 数字 ×${wheelCfg.superMult}`, '#c8ffd8', '#1fc868');
-  const g = wheelCfg.ballGoal;
-  glowText(x, `带小球的格子再送同色球 · 集齐 ${g} 红球 → ${wheelCfg.red.name}（币）· ${g} 黑球 → ${wheelCfg.blue.name}（分）`, W / 2, 530, 32, '#ffe9a0', null, { maxW: W - 70 });
+  }, '绿 0 = 超级轮盘', '#c8ffd8', '#1fc868');
   screenVignette(x, W, H);
   return texture(c);
 }
@@ -487,10 +485,9 @@ export function superScreenTexture(wheelCfg) {
   screenBase(x, W, H, '#7a2a00', '#4a1200', '#6a1a06', 'rgba(255, 200, 60, 0.16)');
   glowText(x, wheelCfg.superName, W / 2, 96, 104, '#fff2a8', '#ffb02e');
   glowText(x, `${wheelCfg.superBalls} 球齐发 · 盘上数字 ×${wheelCfg.superMult}`, W / 2, 226, 56, '#ffe9c0', '#ff7a1a', { maxW: W - 100 });
-  glowText(x, '红格 = 硬币　黑格 = 积分　绿 0 = 再来一批', W / 2, 336, 54, '#ffffff', '#ff7a1a', { maxW: W - 100 });
+  glowText(x, '红 = 币　黑 = 分　绿 0 = 再来一批', W / 2, 346, 54, '#ffffff', '#ff7a1a', { maxW: W - 100 });
   const cb = wheelCfg.combo;
-  if (cb) glowText(x, `${cb.need} 个球同色：红 +${cb.coins} 币 · 黑 +${cb.points} 分`, W / 2, 446, 50, '#ffe27a', '#ff3fb4', { maxW: W - 100 });
-  glowText(x, '大额硬币直接入账', W / 2, 536, 38, '#ffd0a0', null);
+  if (cb) glowText(x, `${cb.need} 球同色：红 +${cb.coins} 币 · 黑 +${cb.points} 分`, W / 2, 466, 50, '#ffe27a', '#ff3fb4', { maxW: W - 100 });
   screenVignette(x, W, H);
   return texture(c);
 }
@@ -542,7 +539,7 @@ export function slotScreenTexture(blue, win) {
     x.closePath();
     x.fill();
   }
-  glowText(x, `三个数相加 = ${blue.payAs === 'points' ? '积分' : '出币数'}　三个一样再 ×${blue.tripleMult}`, W / 2, H - 44, 40, '#ffe9a0', null, { maxW: W - 90 });
+  glowText(x, `三连 ×${blue.tripleMult}`, W / 2, H - 44, 44, '#ffe9a0', null, { maxW: W - 90 });
   screenVignette(x, W, H);
   return texture(c);
 }

@@ -394,7 +394,7 @@ export function buildInlet({ scene, view, sim, cfg, M, parts, root }) {
       x.font = `800 27px ${FONT_CJK}`;
       x.textAlign = 'center';
       x.fillStyle = active ? '#7dff9a' : '#ffffff';
-      x.fillText('↑ ↓ / W S 调俯仰　Q E 调朝向', 256, 222);
+      x.fillText(active ? '调整中' : '进币轨角度', 256, 222); // 按键说明在新手教程里
       tex.needsUpdate = true;
     };
     draw(rail.pitch, rail.yaw, false);

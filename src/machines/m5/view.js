@@ -208,18 +208,8 @@ export function createM5View(ctx) {
   // ================= 进币轨 =================
   // 照第三关的进币口做（m5/inlet.js）：坐在左侧墙顶上、背靠左立柱的蓝色斜顶进币盒 + 共用的 CoinRailView + 斜撑 + 盒上的灯。
   // 玩家调角度时轨道绕万向节转，盒子按整个角度范围算尺寸（见 inlet.js 文件头）
+  // 进币轨的角度玩家能调（↑ ↓ / W S 俯仰，Q E 朝向）：按键说明在新手教程里（src/tutorial.js），画面上不再常驻
   const inlet = buildInlet({ scene, view, sim, cfg, M, parts, root });
-  // 进币轨的角度玩家能调（↑ ↓ / W S 俯仰，Q E 朝向）：底部那行投币提示（index.html 的 #hint，投过币就淡出）后面补一句。
-  // 换关是整页刷新，所以只在这一关加
-  {
-    const keyHint = typeof document !== 'undefined' && document.querySelector('#hint .by-key');
-    if (keyHint && !keyHint.querySelector('.m5-aim')) {
-      const s = document.createElement('span');
-      s.className = 'm5-aim';
-      s.innerHTML = '<i>·</i><kbd>↑</kbd><kbd>↓</kbd><kbd>Q</kbd><kbd>E</kbd>调进币轨的角度';
-      keyHint.append(s);
-    }
-  }
 
   // ================= 左翼：接币板 =================
   const boardGroup = new THREE.Group();
@@ -763,7 +753,7 @@ export function createM5View(ctx) {
 
       // ---- 计数牌（只在内容变了的时候重画）----
       if (ballCatchT > 0) {
-        sign.draw('接到银球！', '★', '大奖盘的储球斗放球 →', '#ffe27a');
+        sign.draw('接到银球！', '★', '大奖盘放球 →', '#ffe27a');
       } else if (raining) {
         let caught = 0;
         let total = 0;
@@ -778,7 +768,7 @@ export function createM5View(ctx) {
         sign.draw(
           mega ? '超级暴雨！' : top > 0 ? `硬币雨 ${top + 1} 连击！` : '硬币雨！',
           `${caught}/${total}`,
-          manual ? '← → 或 A D 移动篮子' : '篮子自动摆动中 · 按 ← → 接管',
+          manual ? '手动接币' : '自动摆动中',
           mega ? '#ffd34a' : top > 0 ? '#ff7ad9' : '#7fe0ff',
         );
       } else if (lot && lot.lastCatch && lot.lastCatch.serial > 0) {
@@ -787,8 +777,8 @@ export function createM5View(ctx) {
         const how = c.mega || c.n > (cfg.rain.pourMax || 0) ? '硬币直接入账' : '硬币从进币轨倒回台面';
         sign.draw(`上一阵接到 ${c.n} 枚`, c.n > 0 ? prizeLabel({ coins: c.n }) : '0', how, '#ffd34a');
       } else {
-        // 没下雨的时候，第三行在「怎么下雨」和「进币轨能调」之间轮换
-        sign.draw('接币板', '等雨来', Math.floor(time / 4) % 2 ? '↑ ↓ Q E 调进币轨的角度' : '硬币掉进斜坡上的洞 → 下雨', '#7fe0ff');
+        // 没下雨的时候只写一句短的（怎么下雨、怎么调进币轨都在新手教程里）
+        sign.draw('接币板', '等雨来', '进洞就下雨', '#7fe0ff');
       }
 
       // ---- 钢珠：进球管里的（沿路径摆的）+ 盘上的（真算的）----

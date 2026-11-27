@@ -82,14 +82,14 @@
     <div id="floats"></div>
     <div id="toasts"></div>
 
-    <!-- 投币提示：很淡的一行，投过币就淡出 -->
+    <!-- 投币提示：很淡的一行，投过币就淡出（规则都在教程里，这里只提醒怎么投） -->
     <div id="hint" hidden>
-      <span class="by-key"><kbd>空格</kbd>投币，按住连投<i>·</i>也可以点一下画面</span>
-      <span class="by-touch">点一下画面投币<i>·</i>拖动旋转视角</span>
+      <span class="by-key"><kbd>空格</kbd>投币</span>
+      <span class="by-touch">轻触画面投币</span>
     </div>
 
-    <!-- 右上角：设置图标（无边框）+ 物理调节面板（默认收起） -->
-    <button id="panel-toggle" type="button" hidden aria-label="物理调节" aria-controls="panel" aria-expanded="false" title="物理调节">
+    <!-- 右上角：设置图标（无边框）+ 设置面板（默认收起） -->
+    <button id="panel-toggle" type="button" hidden aria-label="设置" aria-controls="panel" aria-expanded="false" title="设置">
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="12" r="3" />
@@ -99,49 +99,93 @@
         </g>
       </svg>
     </button>
-    <aside id="panel" hidden>
-      <h2>物理调节</h2>
+    <aside id="panel" hidden aria-label="设置">
+      <header class="panel-head">
+        <h2>设置</h2>
+        <button type="button" id="panel-close" class="icon" aria-label="关闭设置" title="关闭（Esc）">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+        </button>
+      </header>
 
-      <label>
-        <span>弹性 <b id="v-rest"></b></span>
-        <input id="s-rest" type="range" min="0" max="0.7" step="0.01" />
-      </label>
-      <div class="presets">
-        <button type="button" data-rest="0.04">真实硬币</button>
-        <button type="button" data-rest="0.25">街机</button>
-        <button type="button" data-rest="0.6">果冻</button>
-      </div>
-
-      <label>
-        <span>摩擦 <b id="v-fric"></b></span>
-        <input id="s-fric" type="range" min="0.05" max="0.8" step="0.01" />
-      </label>
-
-      <label>
-        <span>推板速度 <b id="v-push"></b></span>
-        <input id="s-push" type="range" min="0.4" max="2" step="0.05" />
-      </label>
-
-      <div class="row">
+      <div class="row quick">
         <button type="button" id="btn-sound" class="on" aria-pressed="true">音效：开</button>
         <button type="button" id="btn-camera">重置视角</button>
+        <button type="button" id="btn-tutorial">看教程</button>
       </div>
 
-      <h2>关卡</h2>
-      <div class="presets" id="level-btns"></div>
+      <h3>关卡</h3>
+      <div class="levels" id="level-btns"></div>
 
-      <h2>性能</h2>
-      <div class="presets">
-        <button type="button" data-perf="high">高画质</button>
-        <button type="button" data-perf="mid">均衡</button>
-        <button type="button" data-perf="low">省电</button>
+      <h3 class="cheat-title">作弊 <span id="cheat-note" class="cheat-note" aria-live="polite"></span></h3>
+      <div class="cheats" id="cheat-btns">
+        <button type="button" data-cheat="coins"><i class="coin" aria-hidden="true"></i>+20 硬币</button>
+        <button type="button" data-cheat="score"><b aria-hidden="true">★</b>+100 积分</button>
+        <button type="button" data-cheat="spin"><b aria-hidden="true">◎</b>抽奖一次</button>
+        <button type="button" data-cheat="super"><b aria-hidden="true">✦</b><span>超级抽奖</span></button>
+        <button type="button" data-cheat="red" class="red"><i class="dot" aria-hidden="true"></i><span>集满红球</span></button>
+        <button type="button" data-cheat="blue" class="blue"><i class="dot" aria-hidden="true"></i><span>集满蓝球</span></button>
+        <button type="button" data-cheat="clear" class="gold"><b aria-hidden="true">♛</b>直接过关</button>
+        <button type="button" data-cheat="restart" class="warn"><b aria-hidden="true">↺</b>重开本关</button>
       </div>
-      <p class="hint" id="perf-desc"></p>
 
-      <p class="perf" id="perf"></p>
-      <p class="hint">空格投一枚，按住连投；点 / 轻触一下画面也能投币。</p>
-      <p class="hint">拖动画面旋转视角，滚轮 / 双指缩放。</p>
+      <details class="advanced" id="advanced">
+        <summary>高级</summary>
+
+        <label>
+          <span>弹性 <b id="v-rest"></b></span>
+          <input id="s-rest" type="range" min="0" max="0.7" step="0.01" />
+        </label>
+        <div class="presets">
+          <button type="button" data-rest="0.04">真实硬币</button>
+          <button type="button" data-rest="0.25">街机</button>
+          <button type="button" data-rest="0.6">果冻</button>
+        </div>
+
+        <label>
+          <span>摩擦 <b id="v-fric"></b></span>
+          <input id="s-fric" type="range" min="0.05" max="0.8" step="0.01" />
+        </label>
+
+        <label>
+          <span>推板速度 <b id="v-push"></b></span>
+          <input id="s-push" type="range" min="0.4" max="2" step="0.05" />
+        </label>
+
+        <h4>画质</h4>
+        <div class="presets">
+          <button type="button" data-perf="high">高画质</button>
+          <button type="button" data-perf="mid">均衡</button>
+          <button type="button" data-perf="low">省电</button>
+        </div>
+        <p class="hint" id="perf-desc"></p>
+        <p class="perf" id="perf"></p>
+      </details>
     </aside>
+
+    <!-- 新手教程：半透明分步弹窗，spot 是画面上的高亮框（ui.showTutorial） -->
+    <div id="tutorial" hidden>
+      <div class="tut-dim" id="tut-dim"></div>
+      <div class="tut-spot" id="tut-spot" hidden></div>
+      <section class="tut-card" id="tut-card" role="dialog" aria-modal="true" aria-labelledby="tut-title">
+        <header class="tut-head">
+          <span class="tut-badge" id="tut-badge">新手教程</span>
+          <span class="tut-count" id="tut-count"></span>
+          <button type="button" class="tut-skip" id="tut-skip">跳过</button>
+        </header>
+        <div class="tut-body">
+          <span class="tut-icon" id="tut-icon" aria-hidden="true"></span>
+          <div>
+            <h3 id="tut-title"></h3>
+            <p id="tut-text"></p>
+          </div>
+        </div>
+        <footer class="tut-foot">
+          <div class="tut-dots" id="tut-dots" aria-hidden="true"></div>
+          <button type="button" class="ghost" id="tut-prev">上一步</button>
+          <button type="button" id="tut-next">下一步</button>
+        </footer>
+      </section>
+    </div>
 
     <!-- 过关 / 币用完 -->
     <div id="overlay" hidden>

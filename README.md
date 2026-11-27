@@ -36,9 +36,11 @@
 | ↑ ↓ / W S | 第五关：调进币轨的俯仰 |
 | Q E | 第五关：调进币轨的朝向 |
 | 拖动 / 双指 | 旋转、缩放视角 |
-| Esc | 关闭面板 |
+| Esc | 关闭面板 / 跳过教程 |
 
-右上角的面板可以切换关卡，也可以在网址后面加 `?level=N` 直接进入第 N 关。
+第一次进入每一关会弹出分步的新手教程（→ / 回车下一步，← 上一步，Esc 跳过），讲这一关怎么投币、怎么得分、抽奖装置和特殊操作。
+
+右上角的设置面板可以切换关卡、再看一遍教程、开关音效，里面还有一组「作弊」按钮（+20 硬币、+100 积分、抽奖一次、超级抽奖、集满小球、直接过关、重开本关）；物理和画质在折叠的「高级」里。也可以在网址后面加 `?level=N` 直接进入第 N 关。
 
 ### 运行
 
@@ -57,6 +59,7 @@ src/
   sim.js, layout.js       推币机核心物理（不依赖 three，能在 Node 里无头运行）
   rules.js                奖励规则状态机：余额、积分、抽奖、特殊模式
   view.js, ui.js, main.js 画面、界面、入口
+  tutorial.js             每关的新手教程内容
   levels/                 每关的配置（levelN.js）、奖励表（levelN.wheel.js）、开局快照（levelN.init.js）
   machines/               第三关起每关自己的机关（m3 / m4 / m5）和共用零件（common）
 scripts/                  无头测试和工具脚本
@@ -103,9 +106,11 @@ A browser coin pusher game built with **three.js + Rapier**. Every coin and ball
 | ↑ ↓ / W S | Level 5: rail pitch |
 | Q E | Level 5: rail yaw |
 | Drag / pinch | Orbit and zoom the camera |
-| Esc | Close the panel |
+| Esc | Close the panel / skip the tutorial |
 
-Switch levels from the panel in the top-right corner, or open `?level=N` directly.
+The first time you enter each level, a step-by-step tutorial pops up (→ / Enter next, ← back, Esc skip) explaining how to drop coins, score, trigger that level's draw, and any special controls.
+
+The settings panel in the top-right corner switches levels, replays the tutorial, and toggles sound. It also has a "cheats" group (+20 coins, +100 points, free draw, super draw, fill a ball set, clear the level, restart the level); physics and graphics options live under "Advanced". You can also open `?level=N` directly.
 
 ### Run
 
@@ -124,6 +129,7 @@ src/
   sim.js, layout.js       core pusher physics (no three.js, runs headless in Node)
   rules.js                reward state machine: balance, points, draws, special modes
   view.js, ui.js, main.js rendering, HUD, entry point
+  tutorial.js             per-level tutorial pages
   levels/                 per-level config, prize tables, and opening snapshots
   machines/               level-specific machines from level 3 on (m3 / m4 / m5) and shared parts (common)
 scripts/                  headless tests and tools

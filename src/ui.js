@@ -8,10 +8,23 @@
 //        onUnlock()  任何一次用户交互（浏览器要求交互后才能出声）
 //        页面上没有投币按钮：空格投币（按住连投），或者点 / 轻触一下画面；拖动画面是旋转视角，不算投币。
 //        弹窗开着的时候空格不投币。
-//   ui.bindPanel({ sim, sfx, onResetCamera, perf, levels })   调节面板（弹性 / 摩擦 / 推板速度 / 音效 / 重置视角 / 性能档位 / 换关）
+//   ui.bindPanel({ sim, sfx, onResetCamera, onTutorial, perf, levels, cheats })   设置面板
+//        常用：音效 / 重置视角 / 看教程（onTutorial）；关卡：换关；作弊；折叠的「高级」：弹性 / 摩擦 / 推板速度 / 画质
 //        levels 可选：{ list: [{ id, name }], current, onChange(id) }，对应面板里的「关卡」按钮
-//        perf 可选：{ presets, mode, onChange(mode) }，对应面板里的「性能」三个按钮
+//        perf 可选：{ presets, mode, onChange(mode) }，对应「高级」里的画质三个按钮
+//        cheats 可选：{ labels: { 按钮名: 文字 }, titles: { 按钮名: 悬停说明 }, run(name) }。
+//               按钮名见 index.html 的 data-cheat（coins / score / spin / super / red / blue / clear / restart）；
+//               run 返回一句话（显示在「作弊」标题旁边，一会儿就淡出），返回 false / 空 就不提示
 //        面板默认收起，点右上角的图标展开 / 收起，Esc 也能收起
+//   ui.showTutorial({ pages, resolve, onClose })    新手教程（半透明分步弹窗，一步一页：上一步 / 下一步 / 跳过）
+//        pages   见 src/tutorial.js 的页面格式 { icon, title, text, touchText?, target? }
+//        resolve(target) → { left, top, right, bottom } | null   把页面的 target（世界坐标那种）换算成屏幕矩形；
+//                界面元素（target.el）ui 自己量。每帧都会调，会动的东西高亮框会跟着走
+//        onClose(skipped)  走完或跳过时调用（skipped = 是不是点了「跳过」）
+//        键盘：→ / 回车 / 空格 下一步，← 上一步，Esc 跳过
+//   ui.tutorialOpen                 教程开着（main.js 这时暂停物理，不投币）
+//   ui.cheatNote(text)              作弊按钮旁边的小提示
+//   ui.closePanel()                 收起设置面板
 //   ui.setLevel({ id, name, subtitle, goal })      goal = 过关要的积分
 //   ui.renderHud(state)             可以每帧调用（内部只在数值变化时才动 DOM）；所有字段都可以缺省
 //        balance       持有硬币
@@ -30,8 +43,8 @@
 //   ui.setPerf(text)                调节面板里的性能读数
 //   ui.toast(text, cls?)            屏幕上方的提示条。cls：'super'（金色大奖）
 //   ui.float(text, x, y, cls?)      浮动文字，x / y 是屏幕像素。cls：'lost' / 'big' / 'basket'，可再叠加 'red' / 'blue' 上色
-//   ui.showOverlay({ title, text, primary: [label, fn], secondary: [label, fn] }) / ui.hideOverlay() / ui.overlayOpen
-//        secondary 可以不传（只显示一个按钮）
+//   ui.showOverlay({ title, text, primary: [label, fn], secondary: [label, fn], tone }) / ui.hideOverlay() / ui.overlayOpen
+//        secondary 可以不传（只显示一个按钮）；tone：'win'（过关，金色彩带）| 'over'（币用完）
 //   ui.ready()                      加载完成：隐藏 loading，显示 HUD
 //   ui.fail(message)                加载失败
 //   ui.frameCamera(view)            按当前界面占位重新取景（窗口大小变化时也会自动调用）
@@ -95,6 +108,11 @@ export class Ui {
 
     // 空格：按一下投一枚，按住连投
     window.addEventListener('keydown', (e) => {
+      if (this.tutorialOpen) {
+        // 教程开着：方向键 / 回车 / 空格翻页，Esc 跳过；都不投币
+        if (this._tutKey(e)) e.preventDefault();
+        return;
+      }
       if (e.code === 'Escape') {
         this._setPanel(false);
         return;
@@ -109,7 +127,7 @@ export class Ui {
     });
     window.addEventListener('keyup', (e) => {
       if (e.code !== 'Space') return;
-      if (this.overlayOpen) e.preventDefault();
+      if (this.overlayOpen || this.tutorialOpen) e.preventDefault();
       release();
     });
 
@@ -162,19 +180,52 @@ export class Ui {
 
   // ---------- 调节面板 ----------
 
-  bindPanel({ sim, sfx, onResetCamera, perf, levels }) {
+  bindPanel({ sim, sfx, onResetCamera, onTutorial, perf, levels, cheats }) {
     // 换关：每关一个按钮，点了就重新加载到那一关
     const lv = $('level-btns');
     if (lv && levels) {
       for (const l of levels.list) {
         const b = document.createElement('button');
         b.type = 'button';
-        b.textContent = `${l.id} · ${l.name}`;
+        const n = document.createElement('b');
+        n.textContent = l.id;
+        const t = document.createElement('span');
+        t.textContent = l.name;
+        b.append(n, t);
+        b.title = `第 ${l.id} 关 · ${l.name}`;
         b.classList.toggle('on', l.id === levels.current);
+        if (l.id === levels.current) b.setAttribute('aria-current', 'true');
         b.addEventListener('click', () => {
           if (l.id !== levels.current) levels.onChange(l.id);
         });
         lv.appendChild(b);
+      }
+    }
+
+    // 作弊：按钮写在 index.html（data-cheat），文字可以按关卡换（集满黑球、流星雨之类）
+    const cheatBox = $('cheat-btns');
+    if (cheatBox) {
+      if (!cheats) cheatBox.hidden = true;
+      for (const b of cheatBox.querySelectorAll('button[data-cheat]')) {
+        const name = b.dataset.cheat;
+        if (cheats) {
+          const label = cheats.labels && cheats.labels[name];
+          if (label) {
+            const span = b.querySelector('span');
+            if (span) span.textContent = label;
+          }
+          const title = cheats.titles && cheats.titles[name];
+          if (title) b.title = title;
+          if (cheats.hide && cheats.hide.includes(name)) b.hidden = true;
+        }
+        b.addEventListener('click', () => {
+          if (!cheats) return;
+          const msg = cheats.run(name);
+          b.classList.remove('flash');
+          void b.offsetWidth;
+          b.classList.add('flash');
+          if (msg) this.cheatNote(msg);
+        });
       }
     }
 
@@ -254,7 +305,32 @@ export class Ui {
     showSound();
 
     $('btn-camera').addEventListener('click', onResetCamera);
+    const tut = $('btn-tutorial');
+    if (tut) {
+      tut.hidden = !onTutorial;
+      tut.addEventListener('click', () => {
+        this._setPanel(false);
+        if (onTutorial) onTutorial();
+      });
+    }
     $('panel-toggle').addEventListener('click', () => this._setPanel($('panel').hidden));
+    $('panel-close').addEventListener('click', () => this._setPanel(false));
+  }
+
+  // 作弊按钮点完的小提示：显示在「作弊」标题旁边，1.6 秒后淡出
+  cheatNote(text) {
+    const el = $('cheat-note');
+    if (!el) return;
+    el.textContent = text;
+    el.classList.remove('show');
+    void el.offsetWidth;
+    el.classList.add('show');
+    clearTimeout(this._cheatT);
+    this._cheatT = setTimeout(() => el.classList.remove('show'), 1600);
+  }
+
+  closePanel() {
+    this._setPanel(false);
   }
 
   _setPanel(open) {
@@ -279,6 +355,12 @@ export class Ui {
         el.style.setProperty('--c-deep', sk.cssDeep || sk.css);
         el.style.setProperty('--c-ring', sk.css + '99');
         el.style.setProperty('--c-glow', sk.css + 'cc');
+      }
+      // 设置面板里「集满 X 球」按钮上的小球也换色
+      const cb = document.querySelector(`.cheats button.${color}`);
+      if (cb && sk.css) {
+        cb.style.setProperty(`--ball-${color}`, sk.css);
+        cb.style.setProperty(`--ball-${color}-deep`, sk.cssDeep || sk.css);
       }
     }
     $('hud-level').textContent = `第 ${id} 关`;
@@ -459,7 +541,7 @@ export class Ui {
   _showHint(show) {
     const el = $('hint');
     if (!el) return;
-    if (show && (this.overlayOpen || this._hud.balance === 0)) return; // 这时候投不了，别提示
+    if (show && (this.overlayOpen || this.tutorialOpen || this._hud.balance === 0)) return; // 这时候投不了，别提示
     el.classList.toggle('show', show);
   }
 
@@ -505,9 +587,10 @@ export class Ui {
     return !$('overlay').hidden;
   }
 
-  showOverlay({ title, text, primary, secondary } = {}) {
+  showOverlay({ title, text, primary, secondary, tone = '' } = {}) {
     this.holding = false;
     this._showHint(false);
+    $('overlay').dataset.tone = tone;
     $('ov-title').textContent = title || '';
     $('ov-text').textContent = text || '';
     const set = (id, pair) => {
@@ -523,6 +606,219 @@ export class Ui {
 
   hideOverlay() {
     $('overlay').hidden = true;
+  }
+
+  // ---------- 新手教程 ----------
+
+  get tutorialOpen() {
+    return !!this._tut;
+  }
+
+  showTutorial({ pages, resolve, onClose } = {}) {
+    if (!pages || !pages.length) return;
+    if (this._tut) this._tutClose(true);
+    this.holding = false;
+    this._showHint(false);
+    this._setPanel(false);
+    const root = $('tutorial');
+    const dots = $('tut-dots');
+    dots.textContent = '';
+    for (let i = 0; i < pages.length; i++) dots.appendChild(document.createElement('i'));
+    this._tut = { pages, i: -1, resolve, onClose, raf: 0, place: '' };
+    clearTimeout(this._tutHideT);
+    root.hidden = false;
+    root.classList.remove('out');
+    $('tut-prev').onclick = () => this._tutGo(this._tut.i - 1);
+    $('tut-next').onclick = () => this._tutGo(this._tut.i + 1);
+    $('tut-skip').onclick = () => this._tutClose(true);
+    this._tutGo(0);
+    const tick = () => {
+      if (!this._tut) return;
+      this._tut.raf = requestAnimationFrame(tick);
+      this._tutTrack();
+    };
+    tick();
+    setTimeout(() => {
+      if (this._tut) $('tut-next').focus({ preventScroll: true });
+    }, 60);
+  }
+
+  // 教程里的按键。返回 true = 吃掉这个键
+  _tutKey(e) {
+    const t = this._tut;
+    if (!t) return false;
+    if (e.code === 'Escape') {
+      this._tutClose(true);
+      return true;
+    }
+    if (e.repeat) return e.code === 'Space';
+    if (e.code === 'ArrowRight' || e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space') {
+      // 焦点在「上一步 / 跳过」按钮上时回车交给按钮自己
+      const f = document.activeElement;
+      if (e.code !== 'Space' && f && (f.id === 'tut-prev' || f.id === 'tut-skip')) return false;
+      this._tutGo(t.i + 1);
+      return true;
+    }
+    if (e.code === 'ArrowLeft') {
+      this._tutGo(t.i - 1);
+      return true;
+    }
+    return e.code === 'Space';
+  }
+
+  _tutGo(i) {
+    const t = this._tut;
+    if (!t) return;
+    if (i >= t.pages.length) {
+      this._tutClose(false);
+      return;
+    }
+    i = Math.max(0, i);
+    if (i === t.i) return;
+    const back = i < t.i;
+    t.i = i;
+    const page = t.pages[i];
+    const touch = document.body.classList.contains('touch');
+    $('tut-title').textContent = page.title || '';
+    $('tut-text').innerHTML = (touch && page.touchText) || page.text || ''; // 文字都是 tutorial.js 里自己写的
+    $('tut-icon').innerHTML = ICONS[page.icon] || ICONS.star;
+    $('tut-icon').dataset.icon = page.icon || 'star';
+    $('tut-count').textContent = `${i + 1} / ${t.pages.length}`;
+    [...$('tut-dots').children].forEach((d, k) => {
+      d.classList.toggle('on', k === i);
+      d.classList.toggle('done', k < i);
+    });
+    $('tut-prev').disabled = i === 0;
+    const last = i === t.pages.length - 1;
+    const next = $('tut-next');
+    next.textContent = last ? '开始玩！' : '下一步';
+    next.classList.toggle('go', last);
+    $('tut-skip').hidden = last;
+    // 翻页动画：卡片里的内容从翻页方向滑进来
+    const card = $('tut-card');
+    card.classList.remove('flip', 'flip-back');
+    void card.offsetWidth;
+    card.classList.add(back ? 'flip-back' : 'flip');
+    t.place = '';
+    this._tutTrack(true);
+  }
+
+  // 这一页要高亮的东西在屏幕上的矩形（没有 / 不在屏幕上就是 null）
+  _tutRect(page) {
+    const tg = page && page.target;
+    if (!tg) return null;
+    let r = null;
+    if (tg.el) {
+      const el = document.querySelector(tg.el);
+      if (el && !el.hidden && el.getClientRects().length) {
+        const b = el.getBoundingClientRect();
+        if (b.width > 0 && b.height > 0) r = padRect({ left: b.left, top: b.top, right: b.right, bottom: b.bottom }, tg.pad ?? 6);
+      }
+    } else if (this._tut.resolve) {
+      r = this._tut.resolve(tg);
+    }
+    if (!r || !Number.isFinite(r.left + r.top + r.right + r.bottom)) return null;
+    // 限制在屏幕里（留 6 像素）；整个都在屏幕外就当没有
+    const W = window.innerWidth;
+    const H = window.innerHeight;
+    if (r.right < 0 || r.left > W || r.bottom < 0 || r.top > H) return null;
+    const m = 6;
+    r = { left: Math.max(m, r.left), top: Math.max(m, r.top), right: Math.min(W - m, r.right), bottom: Math.min(H - m, r.bottom) };
+    // 太小的东西给个最小尺寸，好看见
+    const minS = 44;
+    for (const [a, b] of [
+      ['left', 'right'],
+      ['top', 'bottom'],
+    ]) {
+      if (r[b] - r[a] < minS) {
+        const c = (r[a] + r[b]) / 2;
+        r[a] = c - minS / 2;
+        r[b] = c + minS / 2;
+      }
+    }
+    return r;
+  }
+
+  // 每帧：高亮框跟着目标走；卡片只在翻页 / 窗口变了的时候重新摆（不然会跟着移动的篮筐晃）
+  _tutTrack(force = false) {
+    const t = this._tut;
+    if (!t) return;
+    const r = this._tutRect(t.pages[t.i]);
+    const root = $('tutorial');
+    const spot = $('tut-spot');
+    root.classList.toggle('has-spot', !!r);
+    spot.hidden = !r;
+    if (r) {
+      const s = spot.style;
+      s.left = `${r.left.toFixed(1)}px`;
+      s.top = `${r.top.toFixed(1)}px`;
+      s.width = `${(r.right - r.left).toFixed(1)}px`;
+      s.height = `${(r.bottom - r.top).toFixed(1)}px`;
+    }
+    const key = `${t.i}|${window.innerWidth}x${window.innerHeight}|${r ? 1 : 0}`;
+    if (!force && key === t.place) return;
+    t.place = key;
+    this._tutPlace(r);
+  }
+
+  // 卡片摆在高亮框旁边放得下的一侧（下 → 上 → 右 → 左），都放不下就压在它上面、靠离它中心远的那一头；没有高亮就居中
+  _tutPlace(r) {
+    const card = $('tut-card');
+    const W = window.innerWidth;
+    const H = window.innerHeight;
+    const cw = card.offsetWidth;
+    const ch = card.offsetHeight;
+    const m = 12; // 离屏幕边
+    const gap = 18; // 离高亮框（箭头在这条缝里）
+    const clampX = (v) => Math.min(W - m - cw, Math.max(m, v));
+    const clampY = (v) => Math.min(H - m - ch, Math.max(m, v));
+    let x = (W - cw) / 2;
+    let y = (H - ch) / 2;
+    let side = 'none';
+    if (r) {
+      const cx = (r.left + r.right) / 2;
+      const cy = (r.top + r.bottom) / 2;
+      if (r.bottom + gap + ch <= H - m) {
+        side = 'below';
+        x = clampX(cx - cw / 2);
+        y = r.bottom + gap;
+      } else if (r.top - gap - ch >= m) {
+        side = 'above';
+        x = clampX(cx - cw / 2);
+        y = r.top - gap - ch;
+      } else if (r.right + gap + cw <= W - m) {
+        side = 'right';
+        x = r.right + gap;
+        y = clampY(cy - ch / 2);
+      } else if (r.left - gap - cw >= m) {
+        side = 'left';
+        x = r.left - gap - cw;
+        y = clampY(cy - ch / 2);
+      } else {
+        x = clampX(cx - cw / 2);
+        y = cy > H / 2 ? m : H - m - ch;
+      }
+      // 箭头对准目标中心
+      card.style.setProperty('--ax', `${Math.min(cw - 26, Math.max(26, cx - x)).toFixed(0)}px`);
+      card.style.setProperty('--ay', `${Math.min(ch - 26, Math.max(26, cy - y)).toFixed(0)}px`);
+    }
+    card.dataset.side = side;
+    card.style.left = `${Math.round(x)}px`;
+    card.style.top = `${Math.round(y)}px`;
+  }
+
+  _tutClose(skipped) {
+    const t = this._tut;
+    if (!t) return;
+    cancelAnimationFrame(t.raf);
+    this._tut = null;
+    const root = $('tutorial');
+    root.classList.add('out');
+    this._tutHideT = setTimeout(() => {
+      if (!this._tut) root.hidden = true;
+    }, 240);
+    if (t.onClose) t.onClose(skipped);
+    setTimeout(() => this._showHint(true), 500);
   }
 
   // ---------- 加载 / 取景 ----------
@@ -634,6 +930,25 @@ export class Ui {
     }
   }
 }
+
+// 矩形往外扩 p 像素
+function padRect(r, p) {
+  return { left: r.left - p, top: r.top - p, right: r.right + p, bottom: r.bottom + p };
+}
+
+// 教程卡片上的小图标（内联 SVG，颜色在 style.css 里按 .tut-icon[data-icon] 给）
+const svg = (body) => `<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
+const ICONS = {
+  star: svg('<path fill="currentColor" d="M12 2.5l2.9 6.1 6.6.9-4.8 4.6 1.2 6.6L12 17.5l-5.9 3.2 1.2-6.6L2.5 9.5l6.6-.9z"/>'),
+  coin: svg('<circle cx="12" cy="12" r="8.5" fill="currentColor" opacity=".25"/><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/>'),
+  score: svg('<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 19h16M7 15l3-4 3 2.5L18 7"/><path fill="currentColor" d="M15.5 6H19v3.5z"/>'),
+  basket: svg('<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M3.5 9h17l-2.2 10H5.7z"/><path fill="none" stroke="currentColor" stroke-width="1.5" d="M8 9l1 10M12 9v10M16 9l-1 10M4.6 13.5h14.8"/><circle cx="12" cy="5" r="2.4" fill="currentColor"/>'),
+  wheel: svg('<circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M12 3.4v17.2M3.4 12h17.2M5.9 5.9l12.2 12.2M18.1 5.9L5.9 18.1"/><circle cx="12" cy="12" r="2.6" fill="currentColor"/>'),
+  ball: svg('<circle cx="8" cy="13" r="5" fill="#ff4d63"/><circle cx="16.5" cy="11" r="5" fill="#4d9dff"/><circle cx="6.5" cy="11.3" r="1.3" fill="#fff" opacity=".8"/><circle cx="15" cy="9.3" r="1.3" fill="#fff" opacity=".8"/>'),
+  keys: svg('<rect x="2.5" y="12" width="6" height="6" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="9" y="12" width="6" height="6" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="15.5" y="12" width="6" height="6" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="9" y="5" width="6" height="6" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.6"/><path fill="currentColor" d="M12 6.6l1.6 2.2h-3.2zM4.1 15l2.2-1.6v3.2zM19.9 15l-2.2-1.6v3.2z"/>'),
+  gear: svg('<circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M12 2.8l1.6 2.4 2.8-.7.6 2.8 2.6 1.2-1.1 2.6 1.1 2.6-2.6 1.2-.6 2.8-2.8-.7L12 21.2l-1.6-2.4-2.8.7-.6-2.8-2.6-1.2 1.1-2.6-1.1-2.6L7 9.1l.6-2.8 2.8.7z"/>'),
+  rain: svg('<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M4 15h16l-2 5H6z"/><circle cx="7" cy="5" r="1.8" fill="currentColor"/><circle cx="12.5" cy="8" r="1.8" fill="currentColor"/><circle cx="17" cy="4" r="1.8" fill="currentColor"/><circle cx="10" cy="12" r="1.5" fill="currentColor" opacity=".7"/>'),
+};
 
 // 主要靠触屏操作的设备？（有鼠标 / 触控板的触屏笔记本算键盘设备）
 function detectTouch() {

@@ -9,6 +9,7 @@ import { Rules } from './rules.js';
 import { prizeLabel } from './prize.js';
 import { Sfx } from './audio.js';
 import { PERF_PRESETS, loadPerfMode, savePerfMode } from './perf.js';
+import { tutorialPages, tutorialSeen, markTutorialSeen } from './tutorial.js';
 
 // 关卡列表：自动收集 levels/level*.entry.js（每关一个，导出 { cfg, init, wheel, view? }），按 cfg.id 排序。
 // 加新关卡只要加文件，不用改这里
@@ -49,7 +50,8 @@ const ui = new Ui();
 async function boot() {
   await RAPIER.init();
   const level = pickLevel();
-  const { cfg, init, wheel, view: viewExt } = LEVELS.find((l) => l.cfg.id === level);
+  const entry = LEVELS.find((l) => l.cfg.id === level);
+  const { cfg, init, wheel, view: viewExt } = entry;
 
   const sim = new Sim(RAPIER, cfg);
   if (init) {
@@ -65,13 +67,14 @@ async function boot() {
 
   const view = new View(document.getElementById('scene'), sim, cfg, wheel, viewExt || null);
   const sfx = new Sfx();
-  const game = new Game(cfg, wheel, sim, view, sfx, ui);
+  const game = new Game(cfg, wheel, sim, view, sfx, ui, entry.tutorial);
   window.__game = game; // 方便在控制台里调试
 
   ui.ready();
-  if (sim.roulette) ui.toast('硬币穿过篮筐，左边的转盘塔就会放出一个球', '');
   ui.onResize(() => view.resize());
   ui.frameCamera(view);
+  // 第一次进这一关：等加载画面淡出后自动走一遍新手教程（看过的记在 localStorage，设置里可以再看）
+  if (!tutorialSeen(cfg.id)) setTimeout(() => game.showTutorial(), 650);
 
   let last = performance.now();
   const loop = (now) => {
@@ -86,8 +89,9 @@ async function boot() {
 }
 
 class Game {
-  constructor(cfg, wheelCfg, sim, view, sfx, ui) {
+  constructor(cfg, wheelCfg, sim, view, sfx, ui, tutorial = null) {
     this.cfg = cfg;
+    this.tutorial = tutorial; // 关卡入口自己给的教程页（可选，见 tutorial.js）
     this.wheelCfg = wheelCfg;
     this.sim = sim;
     this.view = view;
@@ -105,12 +109,30 @@ class Game {
     ui.bindInput({ onPress: () => this.tryDrop(), onUnlock: () => sfx.unlock() });
     this.frameInterval = 1000 / 60;
     this.setPerf(loadPerfMode());
+    const skin = wheelCfg.ballSkin || {};
+    const ballName = (c) => (skin[c] && skin[c].name) || (c === 'red' ? '红球' : '蓝球');
+    const superName = wheelCfg.superName || '超级转盘';
     ui.bindPanel({
       sim,
       sfx,
       onResetCamera: () => ui.frameCamera(view),
+      onTutorial: () => this.showTutorial(),
       perf: { presets: PERF_PRESETS, mode: this.perfMode, onChange: (m) => this.setPerf(m) },
       levels: { list: LEVELS.map((l) => ({ id: l.cfg.id, name: l.cfg.name })), current: cfg.id, onChange: gotoLevel },
+      cheats: {
+        labels: { super: superName, red: `集满${ballName('red')}`, blue: `集满${ballName('blue')}` },
+        titles: {
+          coins: '手里的硬币 +20',
+          score: '积分 +100',
+          spin: '不用进筐，直接抽奖一次',
+          super: `直接进入${superName}`,
+          red: `补满${ballName('red')}，进入${wheelCfg.red.name}`,
+          blue: `补满${ballName('blue')}，进入${wheelCfg.blue.name}`,
+          clear: '积分直接补到过关',
+          restart: '恢复开局：硬币、积分、小球、台面全部重来',
+        },
+        run: (name) => this.cheat(name),
+      },
     });
     ui.setLevel({ id: cfg.id, name: cfg.name, subtitle: cfg.subtitle, goal: cfg.rules.goal, ballSkin: wheelCfg.ballSkin });
     this._renderHud();
@@ -303,20 +325,10 @@ class Game {
         case 'guard':
           sfx.guard(e.on);
           break;
-        case 'cleared': {
+        case 'cleared':
           sfx.fanfare();
-          const next = LEVELS.find((l) => l.cfg.id === this.cfg.id + 1); // 下一关
-          const stay = ['继续玩这一关', () => ui.hideOverlay()];
-          ui.showOverlay({
-            title: `第 ${this.cfg.id} 关完成！`,
-            text:
-              `积分 ${rules.score} / ${this.cfg.rules.goal}，累计赢得 ${rules.won} 枚硬币，共投入 ${rules.dropped} 枚。\n` +
-              (next ? `下一关：${next.cfg.name}。` : `第 ${this.cfg.id + 1} 关的机器还在组装中，敬请期待。`),
-            primary: next ? [`去第 ${next.cfg.id} 关`, () => gotoLevel(next.cfg.id)] : stay,
-            secondary: next ? stay : ['重新开始', () => location.reload()],
-          });
+          this._showCleared();
           break;
-        }
       }
     }
     rules.events.length = 0;
@@ -331,22 +343,140 @@ class Game {
     if (!this.rules.broke) return;
     this.over = true;
     this.ui.showOverlay({
+      tone: 'over',
       title: '硬币用完了',
-      text:
-        `这一局得了 ${this.rules.score} / ${this.cfg.rules.goal} 分。\n` +
-        (this.sim.roulette ? '试试瞄准移动的篮筐，穿过去左边的转盘塔就会放一个球。' : '试试瞄准移动的篮筐，穿过去就能转一次转盘。'),
-      primary: ['再来一局', () => location.reload()],
-      secondary: [
-        '借 20 枚继续',
-        () => {
-          this.rules.balance += 20;
-          this.rules.lastActivity = this.sim.time;
-          this.over = false;
-          this.ui.hideOverlay();
-          this._renderHud();
-        },
-      ],
+      text: `这一局得了 ${this.rules.score} / ${this.cfg.rules.goal} 分。\n玩法忘了的话，设置里可以再看一遍教程。`,
+      primary: ['再来一局', () => gotoLevel(this.cfg.id)],
+      secondary: ['借 20 枚继续', () => this._addCoins(20)],
     });
+  }
+
+  // 过关弹窗
+  _showCleared() {
+    const ui = this.ui;
+    const rules = this.rules;
+    const next = LEVELS.find((l) => l.cfg.id === this.cfg.id + 1); // 下一关
+    const stay = ['继续玩这一关', () => ui.hideOverlay()];
+    ui.closePanel();
+    ui.showOverlay({
+      tone: 'win',
+      title: `第 ${this.cfg.id} 关完成！`,
+      text:
+        `积分 ${rules.score} / ${this.cfg.rules.goal}，累计赢得 ${rules.won} 枚硬币，共投入 ${rules.dropped} 枚。\n` +
+        (next ? `下一关：${next.cfg.name}。` : `第 ${this.cfg.id + 1} 关的机器还在组装中，敬请期待。`),
+      primary: next ? [`去第 ${next.cfg.id} 关`, () => gotoLevel(next.cfg.id)] : stay,
+      secondary: next ? stay : ['重新开始', () => gotoLevel(this.cfg.id)],
+    });
+  }
+
+  // 手里加硬币（借币 / 作弊）：币用完的弹窗开着的话顺手关掉，接着玩
+  _addCoins(n) {
+    this.rules.balance += n;
+    this.rules.lastActivity = this.sim.time;
+    if (this.over) {
+      this.over = false;
+      this.ui.hideOverlay();
+    }
+    this.ui.pop();
+    this._renderHud();
+  }
+
+  // ---------- 作弊（设置面板里的「作弊」一组）----------
+  // 返回一句提示（ui 显示在按钮旁边）
+  cheat(name) {
+    const rules = this.rules;
+    const w = this.wheelCfg;
+    const ballName = (c) => ((w.ballSkin || {})[c] || {}).name || (c === 'red' ? '红球' : '蓝球');
+    switch (name) {
+      case 'coins':
+        this._addCoins(20);
+        return '+20 硬币';
+      case 'score':
+        rules.debugScore(100);
+        return '+100 分';
+      case 'clear': {
+        if (rules.cleared) {
+          this._showCleared();
+          return '已经过关了';
+        }
+        rules.debugScore(Math.max(1, this.cfg.rules.goal - rules.score)); // 下一步规则层发 'cleared'，弹过关窗
+        return '过关！';
+      }
+      case 'spin':
+        rules.debugSpin();
+        return '抽奖 +1';
+      case 'super':
+        rules.debugSpin('super');
+        return `${w.superName || '超级转盘'}！`;
+      case 'red':
+      case 'blue':
+        rules.debugFillBalls(name);
+        this._renderHud();
+        return `${ballName(name)}集齐 → ${w[name].name}`;
+      case 'restart': {
+        // 防误触：2 秒内再点一次才重开。整页重新加载这一关：硬币、积分、小球、台面快照都回到开局（教程看过了不会再弹）
+        const now = performance.now();
+        if (now - (this._restartAt || -1e9) > 2000) {
+          this._restartAt = now;
+          return '再点一次确认重开';
+        }
+        gotoLevel(this.cfg.id);
+        return '重开中…';
+      }
+    }
+    return '';
+  }
+
+  // ---------- 新手教程 ----------
+
+  // 走一遍这一关的教程（首次进关自动调，设置里的「看教程」也调它）。教程开着时 frame() 不走物理
+  showTutorial() {
+    const cfg = this.cfg;
+    const pages = this.tutorial
+      ? this.tutorial({ cfg, wheel: this.wheelCfg })
+      : tutorialPages({ cfg, wheel: this.wheelCfg, inlet: (g) => this._inletPoints(g) });
+    this.ui.showTutorial({
+      pages,
+      resolve: (tg) => this._screenRect(tg),
+      onClose: () => markTutorialSeen(cfg.id),
+    });
+  }
+
+  // 投币口附近的几个点（教程「投币」那页高亮用）
+  _inletPoints() {
+    const t = this._chuteTip();
+    return [
+      { x: t.x - 0.6, y: t.y + 0.6, z: t.z },
+      { x: t.x + 0.6, y: t.y - 1.0, z: t.z },
+    ];
+  }
+
+  // 教程页的 target.world（一组世界坐标）→ 投到屏幕上的包围框，外扩 target.pad 像素
+  _screenRect(tg) {
+    if (!tg || typeof tg.world !== 'function') return null;
+    let pts;
+    try {
+      pts = tg.world(this);
+    } catch (err) {
+      console.warn('[教程] 高亮目标算不出来', err);
+      return null;
+    }
+    if (!pts || !pts.length) return null;
+    let l = Infinity;
+    let t = Infinity;
+    let r = -Infinity;
+    let b = -Infinity;
+    for (const p of pts) {
+      const q = this.view.project(p.x, p.y, p.z);
+      if (!Number.isFinite(q.x) || !Number.isFinite(q.y)) continue;
+      l = Math.min(l, q.x);
+      r = Math.max(r, q.x);
+      t = Math.min(t, q.y);
+      b = Math.max(b, q.y);
+    }
+    if (!(r >= l && b >= t)) return null;
+    const pad = tg.pad ?? 12;
+    return { left: l - pad, top: t - pad, right: r + pad, bottom: b + pad };
   }
 
   // ---------- 每帧 ----------
@@ -356,6 +486,8 @@ class Game {
     this.acc += dt;
     const t0 = performance.now();
     let n = 0;
+    // 新手教程开着：游戏暂停（物理不走、不投币），画面照常画
+    if (this.ui.tutorialOpen) this.acc = 0;
     // 需要玩家操控的关卡机关：把指针 / 方向键状态交给它
     if (sim.ext && sim.ext.setInput) sim.ext.setInput(this.ui.input);
     while (this.acc >= sim.dt && n < 6) {

@@ -260,6 +260,13 @@ export class Rules {
     return { ...this.balls };
   }
 
+  // 作弊：把一种颜色的小球补到正好集齐（马上排一次特殊状态）
+  debugFillBalls(color) {
+    if (color !== 'red' && color !== 'blue') return { ...this.balls };
+    const need = this.cfg.ballGoal - (this.balls[color] - this._reserved[color]);
+    return this.debugBalls(color, Math.max(1, need));
+  }
+
   // 直接发一笔奖励硬币。pour = true：不管多少都从出币口出（测试用）；否则和正常奖励一样，大额直接入账
   debugPay(n, pour = false) {
     this._pay(n, 'debug', pour);

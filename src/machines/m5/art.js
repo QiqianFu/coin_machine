@@ -253,8 +253,9 @@ export function buildAtlas(info) {
   region('discPanel', (w, h) => drawDiscPanel(ctx, w, h, info));
   region('crown', (w, h) => drawCrown(ctx, w, h, info));
   region('railBack', (w, h) => drawRailBack(ctx, w, h));
-  region('baseL', (w, h) => drawPlate(ctx, w, h, '#35e6ff', '#ff3fb4', ['◀', '▶'], '移动篮子 · 接住硬币雨', '← →  或  A D'));
-  region('baseR', (w, h) => drawPlate(ctx, w, h, '#ffc23a', '#ff3348', ['●'], '接到银球 · 大奖盘放球', '球落进哪一格 就奖哪一格'));
+  // 两翼底座的铭牌只当招牌（玩法说明在新手教程里，src/tutorial.js）
+  region('baseL', (w, h) => drawPlate(ctx, w, h, '#35e6ff', '#ff3fb4', ['◀', '▶'], '接住硬币雨', 'CATCH THE COIN RAIN'));
+  region('baseR', (w, h) => drawPlate(ctx, w, h, '#ffc23a', '#ff3348', ['●'], '银球大奖', 'SILVER BALL JACKPOT'));
   region('crestL', (w, h) => drawCrest(ctx, w, h, '接 币 板', 'COIN RAIN', ['#0b2a7a', '#1466d8', '#35e6ff'], '#35e6ff'));
   region('crestR', (w, h) => drawCrest(ctx, w, h, '大 奖 盘', 'JACKPOT DISC', ['#7a0b2a', '#e02a4a', '#ffb020'], '#ffc23a'));
   region('pylon', (w, h) => {
@@ -426,7 +427,7 @@ function drawDiscPanel(ctx, w, h, info) {
   ctx.roundRect(8, ty0, w - 16, ty1 - ty0, 18);
   ctx.fill();
   neonFrame(ctx, 8, ty0, w - 16, ty1 - ty0, 18, '#ffc23a', 4);
-  glowText(ctx, '球落进哪一格 · 就奖哪一格', w / 2, ty0 + 24, 24, '#fff3c4', '#ffb020', { font: FONT_CJK, strokeW: 0.1 });
+  glowText(ctx, '大 奖 一 览', w / 2, ty0 + 24, 24, '#fff3c4', '#ffb020', { font: FONT_CJK, strokeW: 0.1 });
   const cols = 5;
   const rows = Math.ceil(prizes.length / cols);
   const gx = 16;
