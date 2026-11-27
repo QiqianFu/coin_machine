@@ -1,7 +1,7 @@
 // 第五关的机身（不动的部分）：一台三联的大机器。
 //
-//   中间   推币机本体（核心画的）+ 这里画的：背板、显示器两边的立柱和柱顶的灯球、显示器下面挂进币轨的横梁、
-//          进币区的花背板、顶上的拱形招牌
+//   中间   推币机本体（核心画的）+ 这里画的：背板、显示器两边的立柱和柱顶的灯球、显示器的金色下框、
+//          进币区的花背板、顶上的拱形招牌（进币轨和它的进币盒在 view.js 里）
 //   左翼   接币板的外框：两根边柱、顶梁、弧形牌、底下的漏币口和落地的底座（板面上的东西在 view.js 里）
 //   右翼   和左翼一样的外框，里面是大奖盘的灯牌（奖励表）；盘装在灯牌前面的立柱上，储球斗用支架挂在灯牌上
 //   折页柱 两翼和中间之间各一根落地的彩环圆柱，把三块连成一体
@@ -81,13 +81,8 @@ export function buildCabinet({ cfg, sim, disc, parts, bulbs }) {
   P.add('shell', box(-BACK, BACK, g.shelfTopY, topY, zWall - 1.2, zWall - 0.012));
   // 进币区的花背板：推板顶面 ~ 显示器下沿
   P.add('paintGlow', quad(-g.halfW, g.halfW, g.shelfTopY, scrY0 - 0.1, zWall - 0.004, atlasUV('railBack')));
-  // 横梁：进币轨的小车挂在它上面（两头埋进立柱）。上面压一条金色的显示器下框
-  const beamY = scrY0 - 0.24;
-  P.add('chrome', box(-g.halfW - 0.1, g.halfW + 0.1, beamY - 0.13, beamY + 0.13, zWall - 0.01, zWall + 0.3));
+  // 显示器下框：一条金色的压条
   P.add('gold', box(-g.halfW, g.halfW, scrY0 - 0.1, scrY0 + 0.02, zWall - 0.01, zWall + 0.16));
-  for (const s of [-1, 1]) {
-    P.add('gold', box(s * (g.halfW - 0.5), s * g.halfW, beamY - 0.3, beamY + 0.02, zWall - 0.01, zWall + 0.34)); // 横梁两头的托座
-  }
 
   // 立柱：显示器两边，从侧墙顶一直到顶罩
   const pylonZ = sim.layout.glassZ1; // 立柱正面（核心在这个面上贴了一条竖灯带）
@@ -281,5 +276,5 @@ export function buildCabinet({ cfg, sim, disc, parts, bulbs }) {
   // 大奖盘朝玩家的那一侧
   framePoints.push(V(DL.center.x + Rc + 0.2, T0.wallTopY, DL.center.z + 1.5), V(DL.center.x, T0.y - 1.2, DL.center.z + Rc + 0.2));
 
-  return { ML, MR, MRi, crown, beamY, scrY0, slabW, Rc, dLocal, wingTop, framePoints, V };
+  return { ML, MR, MRi, crown, scrY0, slabW, Rc, dLocal, wingTop, framePoints, V };
 }
