@@ -1,7 +1,7 @@
 // 第五关（硬币暴雨机）的画面扩展：入口里的 view = (ctx) => createM5View(ctx)。只读 sim / sim.ext / rules 的状态。
 //
 // 整台机器是三联的（机身的固定部分在 cabinet.js，贴图在 art.js，造几何体的小工具在 kit.js）：
-//   中间   推币机本体。这里画：推板前端带 3 个洞的斜坡（跟着推板走）、固定在左边的进币轨（共用的 CoinRailView + 进币盒 + 斜撑）
+//   中间   推币机本体。这里画：推板前端带 3 个洞的斜坡（跟着推板走）、固定在左边的进币轨（inlet.js：照第三关款式的进币盒 + 共用的 CoinRailView + 斜撑）
 //   左翼   接币板：背板、钉子、导流斜板、前玻璃、篮子、硬币雨、板顶的计数牌
 //   右翼   大奖盘：碗、带洞的转盘、盘沿下跟着转的奖牌环、玻璃罩、漏斗、储球斗和往下的进球管、球
 //   灯     机身上一串串的灯泡（一个 InstancedMesh，靠改每颗的颜色做追逐）、霓虹管、两盏不投影的点光源
@@ -12,10 +12,10 @@
 // 性能：不动的零件按材质合并（Parts），整关比核心多约 65 个 draw call（含阴影那一遍；不算阴影约 48 个）；贴图只画一次，
 // 计数牌只在数字变了的时候重画；灯泡只在追逐走了一格或者模式变了的时候才改颜色。
 import * as THREE from 'three';
-import { CoinRailView } from '../common/coinRailView.js';
 import { CatchBoard } from './board.js';
 import { buildCabinet, WING } from './cabinet.js';
-import { Parts, glassMaterial, merge, box, cyl, lathe, rod, ring, ball, tube, quad, prism, TAU, DEG } from './kit.js';
+import { buildInlet } from './inlet.js';
+import { Parts, glassMaterial, merge, box, cyl, lathe, rod, ring, ball, tube, quad, TAU, DEG } from './kit.js';
 import { buildAtlas, atlasUV, slopeTexture, discTexture, bandTexture, bowlTexture, ballTexture, signCanvas, prizeColor } from './art.js';
 
 const MAX_BOARD_COINS = 220;
@@ -205,83 +205,9 @@ export function createM5View(ctx) {
   }
 
   // ================= 进币轨 =================
-  // 轨本身是三关共用的款式（CoinRailView），固定在左边。这里加上：上端的进币盒（坐在左侧墙顶上、背靠左立柱，
-  // 硬币从它里面滚出来，盖住硬币出现的那一瞬间）和轨下面的斜撑（顶在左侧墙的内侧面上）。
+  // 照第三关的进币口做（m5/inlet.js）：坐在左侧墙顶上、背靠左立柱的蓝色斜顶进币盒 + 共用的 CoinRailView + 斜撑 + 盒上的灯。
   // 全部按 rail.from / to / dir 摆（由 level5.js 的 rail 段的 exit / length / pitch / yaw 换算来），改参数画面跟着变
-  const rail = ext.rail;
-  const railView = new CoinRailView({ scene, view, mats: M, rail, box: false }); // 进币盒自己画（见下面），共用的那个黑盒子太大
-  const railGlow = lit(0xffc23a);
-  {
-    const R = cfg.coin.radius;
-    const d = rail.dir;
-    const F = rail.from;
-    const xWall = -g.halfW; // 左侧墙的内侧面
-    const yTop = g.sideH; // 左侧墙的墙顶
-    const pylonZ = sim.layout.glassZ1; // 左立柱的正面
-    const BACK = g.halfW + g.sideT + 0.3; // 机身外壳的半宽（和 cabinet.js 一致）
-    // 沿轨道量 s 处的硬币中心
-    const at = (s) => V(F.x + d.x * s, F.y + d.y * s, F.z + d.z * s);
-    // 轨道穿过进币盒朝里那一面（x = xi）的位置
-    const xi = xWall;
-    const sIn = (xi - F.x) / d.x;
-    const pIn = at(sIn);
-    if (pIn.y - R - 0.06 < yTop) console.warn(`[第五关] 进币轨经过墙内沿时太低（硬币中心 y = ${pIn.y.toFixed(2)}，要高于 ${(yTop + R + 0.06).toFixed(2)}）：轨底会扎进墙顶`);
-    if (F.x + R * Math.abs(d.x) > xi) console.warn('[第五关] 进币轨的上端伸出了进币盒（轨道太短或太陡）：硬币出现的那一瞬间会被看见');
-    // 进币盒：x 从机身外沿到墙的内侧面，z 从左立柱的正面（往外偏的时候会埋进立柱里）到轨道前面，
-    // 盒顶是斜的（里低外高，跟着轨道的坡），侧面看是个梯形
-    const xo = Math.min(-BACK, F.x - R - 0.25);
-    const zs = [F.z, pIn.z];
-    const z0 = Math.min(pylonZ - 0.02, Math.min(...zs) - 0.32);
-    const z1 = Math.max(...zs) + 0.34;
-    const yi = pIn.y + R + 0.18; // 朝里那一面的高度：盖过轨道上的硬币
-    const yo = Math.max(yi, F.y + R + 0.3); // 朝外那一面：盖过刚出现的硬币
-    const outline = [
-      [xo, yTop],
-      [xi, yTop],
-      [xi, yi],
-      [xo, yo],
-    ];
-    parts.add('wall', prism(outline, z0, z1));
-    // 朝里那一面上的出币缝（深色的口子，轨道从这里伸出来）
-    parts.add('dark', box(xi - 0.02, xi + 0.012, pIn.y - R - 0.1, pIn.y + R + 0.06, pIn.z - 0.17, pIn.z + 0.17));
-    // 四周的金边：正面的一圈 + 斜顶的两条棱 + 朝里那一面的竖棱
-    const e = 0.045;
-    parts.add('gold', rod(V(xo, yo, z1), V(xi, yi, z1), e));
-    parts.add('gold', rod(V(xo, yo, z0), V(xi, yi, z0), e));
-    parts.add('gold', rod(V(xi, yTop, z1), V(xi, yi, z1), e));
-    parts.add('gold', rod(V(xi, yi, z0), V(xi, yi, z1), e));
-    parts.add('gold', box(xo - 0.02, xi + 0.02, yTop, yTop + 0.12, z0, z1 + 0.03)); // 底座的金箍（压在墙顶上）
-    // 斜顶上一块条纹板
-    {
-      const slope = Math.atan2(yo - yi, xi - xo);
-      const len = Math.hypot(xi - xo, yo - yi);
-      const strip = quad(-len / 2 + 0.08, len / 2 - 0.08, -(z1 - z0) / 2 + 0.08, (z1 - z0) / 2 - 0.08, 0, atlasUV('trim'));
-      strip.rotateX(-Math.PI / 2); // 平放，朝上
-      strip.rotateZ(-slope);
-      strip.translate((xo + xi) / 2, (yo + yi) / 2 + 0.012, (z0 + z1) / 2);
-      parts.add('paintGlow', strip);
-    }
-    // 盒顶的信号灯底座
-    parts.add('gold', cyl(0.13, 0.17, 0, 0.2, 14).translate(xo + 0.32, yo - 0.12 + (0.32 * (yo - yi)) / (xo - xi), (z0 + z1) / 2));
-
-    // 斜撑：两根并排的圆杆，从左侧墙的内侧面（墙顶往下一点）顶住轨道靠出口的那一段，下面托一根横销
-    const sB = Math.max(sIn + 0.3, rail.len - 0.5);
-    const pB = at(sB);
-    const under = pB.y - R - 0.07; // 轨条底下
-    const ax = rail.axis; // 硬币的轴（水平、垂直于轨道）
-    const anchorY = Math.min(yTop - 0.45, under - 0.6 * Math.max(0.3, pB.x - xWall)); // 斜着往上顶，大约 30°
-    for (const k of [-1, 1]) {
-      const o = 0.075 * k;
-      parts.add('chrome', rod(V(xWall + 0.02, anchorY, pB.z + ax.z * o), V(pB.x + ax.x * o, under - 0.03, pB.z + ax.z * o), 0.035));
-    }
-    parts.add('chrome', rod(V(pB.x - ax.x * 0.16, under, pB.z - ax.z * 0.16), V(pB.x + ax.x * 0.16, under, pB.z + ax.z * 0.16), 0.035));
-    parts.add('gold', box(xWall - 0.02, xWall + 0.05, anchorY - 0.13, anchorY + 0.13, pB.z - 0.16, pB.z + 0.16)); // 墙上的安装座
-
-    // 进币盒正面：底下一条彩色饰条，上面一个圆灯（每放进一枚硬币闪一下）
-    parts.add('paintGlow', quad(xo + 0.06, xi - 0.06, yTop + 0.16, yTop + 0.36, z1 + 0.006, atlasUV('trim')));
-    const lamp = new THREE.Mesh(new THREE.CircleGeometry(0.2, 28).translate((xo + xi) / 2, (yTop + 0.36 + Math.min(yi, yo)) / 2, z1 + 0.012), railGlow);
-    root.add(lamp);
-  }
+  const inlet = buildInlet({ scene, view, sim, cfg, M, parts, root });
 
   // ================= 左翼：接币板 =================
   const boardGroup = new THREE.Group();
@@ -749,8 +675,7 @@ export function createM5View(ctx) {
       holeRings.instanceColor.needsUpdate = true;
 
       // ---- 进币轨 ----
-      railView.update(dt);
-      railGlow.color.setRGB(1, 0.76, 0.23).multiplyScalar(0.5 + 0.2 * Math.sin(time * 3) ** 2 + 1.5 * rail.kick);
+      inlet.update(dt, time, rules);
 
       // ---- 篮子 ----
       basketGroup.position.x = board.basketX;

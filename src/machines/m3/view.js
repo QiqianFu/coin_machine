@@ -8,7 +8,7 @@
 //   进球管    从储球斗座里出来，贴着顶罩正面一路往下斜到盘顶正上方汇合，再拐下来朝后扎进玻璃；
 //             每根管子有两副卡箍 + 支杆固定在顶罩上，汇合处背后有一块锁在顶罩上的盾牌
 //   进币轨    共用零件（machines/common/coinRailView.js）。上端藏在坐在侧墙顶上的进币盒里，下面有一根斜撑顶在墙的内侧
-//   接币斗    出币槽正中间：两块侧板从台面前端面一直接到前挡板，前后都锁在机身上
+//   接币斗    出币槽正中间：第四关款式的金色篮圈 + 网兜，两根支脚从前挡板顶上伸过来托住
 //
 // 光影：盘面、外圈、钉子、小转盘、球都是受光照的 PBR 材质，钉子 / 小转盘 / 球 / 坑壁会往盘面上投影；
 // 只有灯泡、霓虹灯带、落坑高亮这些「发光的」用不受光照的材质。
@@ -810,60 +810,89 @@ class M3View {
     }
   }
 
-  // ---------- 出币槽里的接币斗 ----------
+  // ---------- 出币槽里的接币斗：照第四关的篮子做（m4/view.js 的 _buildBasket） ----------
+  // 金色的圆角篮圈（内侧净宽 = 判定的范围 2 × halfOpen）+ 往下收的网兜，两根支脚从前挡板顶上伸过来托住，
+  // 两侧各一根带灯的小立柱。篮圈前后占满出币槽（z0 ~ z1，两头各留一点不碰墙），和判定「前后不用判」对得上
 
   _buildBasket() {
     const P = this.P;
     const bk = this.cfg.basket;
     const L = this.sim.layout;
-    const w = bk.halfOpen; // 斗口内侧半宽 = 判定的半宽
-    const t = 0.07;
-    const z0 = bk.z0; // 台面前端面
-    const z1 = bk.z1; // 前挡板的背面
-    const yB = bk.y + 0.07; // 靠台面那一头的斗沿（在台面前沿的金色灯条下面）
-    const yF = bk.y - 0.17; // 靠前挡板那一头
-    const yFloor = L.gutter.bottomY;
-    const apronTop = -1.0;
-    // 两块侧板：从台面前端面一直接到前挡板，外面镀金，里面一层红色的衬
-    for (const s of [-1, 1]) {
-      const pts = [
-        [z0, yFloor],
-        [z1, yFloor],
-        [z1, yF],
-        [z0, yB],
+    const tube = 0.075;
+    const a = bk.halfOpen + tube; // 篮圈管心的半宽：内侧净宽正好是判定范围
+    const b = (bk.z1 - bk.z0) / 2 - tube - 0.06; // 篮圈管心的半深：外沿离台面前端面 / 前挡板的背面各 0.06
+    const zc = (bk.z0 + bk.z1) / 2;
+    const apronTop = -1.0; // 出币槽前挡板的顶面（核心 view.js）
+    // 圆角矩形的一圈点（篮圈的局部坐标，y = 0）
+    const loop = [];
+    {
+      const r = Math.min(0.34, a - 0.05, b - 0.05);
+      const corners = [
+        [a - r, b - r, 0],
+        [-(a - r), b - r, Math.PI / 2],
+        [-(a - r), -(b - r), Math.PI],
+        [a - r, -(b - r), Math.PI * 1.5],
       ];
-      P.metal.push(tint(extrudeZY(pts, Math.min(s * w, s * (w + t)), Math.max(s * w, s * (w + t))), GOLD));
-      P.paint.push(tint(extrudeZY(pts.map(([z, y]) => [z + (z === z0 ? 0.012 : -0.012), y === yFloor ? y : y - 0.03]), Math.min(s * w, s * (w - 0.012)), Math.max(s * w, s * (w - 0.012))), RED));
-      // 把侧板锁在台面前端面和前挡板上的角码
-      P.metal.push(tint(box(s * (w + t), s * (w + t + 0.16), yB - 0.5, yB - 0.12, z0, z0 + 0.05), CHROME));
-      P.metal.push(tint(sphere(0.045, s * (w + t + 0.09), yB - 0.31, z0 + 0.05, 8, 6), GOLD));
-      P.metal.push(tint(box(s * (w + t), s * (w + t + 0.16), apronTop - 0.4, apronTop - 0.06, z1 - 0.05, z1), CHROME));
-      // 斗沿两个前角各一根小灯柱，立在前挡板顶上
-      P.metal.push(tint(cylY(0.05, 0.065, apronTop, yF + 0.2, s * (w + t + 0.05), z1 + 0.12, 10), GOLD));
-      this._addBulb(s * (w + t + 0.05), yF + 0.28, z1 + 0.12, G_BASKET, s < 0 ? 0 : 1, 2, s, 1.25);
+      for (const [cx, cz, a0] of corners) {
+        for (let i = 0; i <= 6; i++) {
+          const t = a0 + (i / 6) * (Math.PI / 2);
+          loop.push(V3(cx + Math.cos(t) * r, 0, cz + Math.sin(t) * r));
+        }
+      }
     }
-    // 背板的衬（贴在台面前端面上）和前板（从前挡板顶接到斗沿）
-    P.paint.push(tint(box(-w, w, yFloor, yB - 0.03, z0, z0 + 0.012), RED));
-    P.metal.push(tint(box(-w - t, w + t, apronTop, yF, z1 - 0.06, z1), GOLD));
-    // 斗口一圈发光的边（进筐时闪）
-    this.basketMat = new THREE.MeshBasicMaterial({ color: 0xffd060, toneMapped: false });
+    const curve = new THREE.CatmullRomCurve3(loop, true, 'catmullrom', 0.2);
+    this.basketMat = new THREE.MeshStandardMaterial({ color: GOLD, roughness: 0.22, metalness: 1, emissive: 0x000000 });
+    const g = new THREE.Group();
+    g.position.set(0, bk.y, zc);
+    const hoop = new THREE.Mesh(new THREE.TubeGeometry(curve, 80, tube, 10, true), this.basketMat);
+    hoop.castShadow = true;
+    g.add(hoop);
+    // 网兜：从篮圈往下收的一圈细杆（交叉着连到底下的小圈）+ 底下一个小圈
     {
-      const x = w + t / 2;
-      const a = V3(-x, yB + 0.02, z0 + 0.03);
-      const b = V3(-x, yF + 0.02, z1 - 0.03);
-      const c2 = V3(x, yF + 0.02, z1 - 0.03);
-      const d = V3(x, yB + 0.02, z0 + 0.03);
-      const rim = new THREE.Mesh(merge([rod(a, b, 0.045, 8), rod(b, c2, 0.045, 8), rod(c2, d, 0.045, 8), rod(d, a, 0.045, 8)], false), this.basketMat);
-      this.scene.add(rim);
+      const net = [];
+      const depth = 0.58;
+      const k = 0.55;
+      const N = 14;
+      const lowAt = (u) => {
+        const q = curve.getPointAt(((u % 1) + 1) % 1);
+        return V3(q.x * k, -depth, q.z * k);
+      };
+      for (let i = 0; i < N; i++) {
+        const p = curve.getPointAt(i / N);
+        net.push(rod(p, lowAt((i + 1.5) / N), 0.014, 4));
+        net.push(rod(p, lowAt((i - 1.5) / N), 0.014, 4));
+      }
+      const low = new THREE.CatmullRomCurve3(loop.map((p) => V3(p.x * k, -depth, p.z * k)), true, 'catmullrom', 0.2);
+      net.push(new THREE.TubeGeometry(low, 40, 0.02, 5, true));
+      g.add(new THREE.Mesh(merge(net, false), new THREE.MeshBasicMaterial({ color: 0xfff2c0, toneMapped: false })));
     }
-    // 立在前挡板顶上的牌子，往后仰着朝向玩家
+    // 进筐时篮圈里亮一下
+    this.basketGlow = new THREE.Mesh(
+      new THREE.ShapeGeometry(new THREE.Shape(loop.map((p) => new THREE.Vector2(p.x, -p.z)))),
+      new THREE.MeshBasicMaterial({ color: 0xffd060, transparent: true, opacity: 0, toneMapped: false, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }),
+    );
+    this.basketGlow.rotation.x = -Math.PI / 2;
+    this.basketGlow.renderOrder = 8;
+    g.add(this.basketGlow);
+    this.scene.add(g);
+    // 两根支脚：从前挡板的顶上伸过来托住篮圈的前沿；挡板顶上篮圈两侧各一根带灯的小立柱
+    for (const s of [-1, 1]) {
+      const top = V3(s * a * 0.6, bk.y, zc + b);
+      const foot = V3(s * a * 0.6, apronTop, L.trayZ + 0.08);
+      P.metal.push(tint(rod(foot, top, 0.045, 8), GOLD));
+      P.metal.push(tint(box(foot.x - 0.12, foot.x + 0.12, apronTop, apronTop + 0.05, foot.z - 0.08, foot.z + 0.08), GOLD));
+      const px = s * (a + 0.55);
+      P.metal.push(tint(cylY(0.05, 0.05, apronTop, apronTop + 0.75, px, L.trayZ + 0.15, 8), GOLD));
+      this._addBulb(px, apronTop + 0.86, L.trayZ + 0.15, G_BASKET, s < 0 ? 0 : 1, 2, s, 1.5);
+    }
+    // 立在前挡板顶上的牌子，往后仰着朝向玩家。比原来的斗矮一截、仰得更多：顶边要低过篮圈的前沿，不然把网兜挡住了
     {
-      const pw = 1.5;
-      const ph = 0.56;
-      const tilt = -0.5;
-      const g = panel(pw, ph, ATLAS.lucky, ATLAS.size);
-      g.translate(0, ph / 2, 0).rotateX(tilt).translate(0, apronTop, L.trayZ + 0.26);
-      P.atlas.push(g);
+      const ph = 0.34;
+      const pw = ph * (512 / 192); // 贴图那一块的宽高比
+      const tilt = -0.7;
+      const g2 = panel(pw, ph, ATLAS.lucky, ATLAS.size);
+      g2.translate(0, ph / 2, 0).rotateX(tilt).translate(0, apronTop, L.trayZ + 0.26);
+      P.atlas.push(g2);
       const back = new THREE.BoxGeometry(pw + 0.08, ph + 0.04, 0.04);
       back.translate(0, ph / 2, -0.026).rotateX(tilt).translate(0, apronTop, L.trayZ + 0.26);
       P.metal.push(tint(back, GOLD));
@@ -1069,7 +1098,8 @@ class M3View {
     // 接币斗
     this._basketFlash = Math.max(0, this._basketFlash - dt * 1.6);
     const bf = this._basketFlash;
-    this.basketMat.color.setRGB(1, 0.72 + 0.28 * bf, 0.25 + 0.75 * bf).multiplyScalar(0.75 + 0.25 * Math.sin(t * 3.2) + 0.8 * bf * (0.5 + 0.5 * Math.sin(t * 30)));
+    this.basketMat.emissive.setRGB(1, 0.6, 0.1).multiplyScalar(0.4 + 0.15 * Math.sin(t * 3) + bf * 1.6);
+    this.basketGlow.material.opacity = bf * 0.85;
     this.basketLight.intensity = 3 + 16 * bf;
 
     // 霓虹：两组错开呼吸，流星雨时变金，中奖时猛亮
