@@ -1,0 +1,137 @@
+# coin_machine · 推币机
+
+[中文](#中文) | [English](#english)
+
+---
+
+## 中文
+
+一个用 **three.js + Rapier** 做的网页推币机游戏。台面上的每一枚硬币、每一个小球都是真实的刚体物理：硬币被推板推下前沿就是赢到手，掉进篮子就触发抽奖，抽奖装置里的球也是真的在盘上滚，落进哪一格就发哪一格的奖。
+
+### 五个关卡
+
+| 关 | 名字 | 玩法 |
+|---|---|---|
+| 1 | 新手机 ROOKIE PUSHER | 经典两层推币机：钉板 + 会左右摆的篮筐，进筐转一次显示器上的转盘 |
+| 2 | 双层转盘机 TWIN ROULETTE | 左边一座实体转盘塔：进筐后塔顶螺旋管滚出一个球，落进第一层的特殊洞会掉到第二层抢大奖 |
+| 3 | 星轮弹珠机 STAR WHEEL | 左右两条进币轨，出币槽里一个实体小篮子；抽奖是一面竖直的大星轮，球在钉阵里弹来弹去落进外圈的坑 |
+| 4 | 横推轮盘机 SIDE SHUFFLE ROULETTE | 俯视视角，推板左右推；旁边一台水平的赌场轮盘，红格数字 = 硬币，黑格数字 = 积分 |
+| 5 | 硬币暴雨机 COIN STORM | 进币轨的俯仰和朝向可以自己调；推板前端斜坡上的洞触发硬币暴雨，左边的篮子左右移动接硬币 |
+
+### 规则
+
+- 攒够**积分**过关（不是比手上的硬币数）。
+- 推板前沿每掉下一枚硬币：+1 分，硬币也进余额。
+- 抽奖奖励一半积分、一半硬币（第四关红格只给硬币、黑格只给积分）。
+- 集齐 3 个红球 / 蓝球（第四关是黑球）进入特殊模式：红色狂热、蓝色老虎机。
+
+### 操作
+
+| 按键 | 作用 |
+|---|---|
+| 空格 / 点击画面 | 投币（按住连投） |
+| ← → / A D | 第三关：选从哪条轨投币；第五关：移动接币篮 |
+| ↑ ↓ / W S | 第五关：调进币轨的俯仰 |
+| Q E | 第五关：调进币轨的朝向 |
+| 拖动 / 双指 | 旋转、缩放视角 |
+| Esc | 关闭面板 |
+
+右上角的面板可以切换关卡，也可以在网址后面加 `?level=N` 直接进入第 N 关。
+
+### 运行
+
+需要 Node.js 20 以上。
+
+```bash
+npm install
+npm run dev      # 开发服务器
+npm run build    # 打包到 dist/
+```
+
+### 目录
+
+```
+src/
+  sim.js, layout.js       推币机核心物理（不依赖 three，能在 Node 里无头运行）
+  rules.js                奖励规则状态机：余额、积分、抽奖、特殊模式
+  view.js, ui.js, main.js 画面、界面、入口
+  levels/                 每关的配置（levelN.js）、奖励表（levelN.wheel.js）、开局快照（levelN.init.js）
+  machines/               第三关起每关自己的机关（m3 / m4 / m5）和共用零件（common）
+scripts/                  无头测试和工具脚本
+NOTES.md                  开发笔记：结构、物理踩坑、调参说明
+```
+
+### 测试
+
+```bash
+node scripts/rules-test.mjs                          # 规则层单元测试
+LEVEL=3 node scripts/sim-test.mjs 120 - 0.5 0 snap   # 某一关的物理冒烟测试
+node scripts/make-initial.mjs 3                      # 改了几何 / 物理后重新生成开局快照
+```
+
+---
+
+## English
+
+A browser coin pusher game built with **three.js + Rapier**. Every coin and ball is a real rigid body: coins pushed off the front edge are yours, coins that drop into the basket trigger a draw, and the draw itself is physical too — a real ball rolls around a wheel and pays out whichever pocket it lands in.
+
+### Five levels
+
+| # | Name | What's special |
+|---|---|---|
+| 1 | Rookie Pusher | Classic two-tier pusher: peg board and a swinging basket; each basket hit spins the on-screen wheel |
+| 2 | Twin Roulette | A physical two-tier roulette tower: a ball rolls down a spiral feed; the special hole on tier 1 drops it to the jackpot tier |
+| 3 | Star Wheel | Two coin rails and a physical hoop basket; the draw is a giant vertical star wheel with a peg field and spinning pockets |
+| 4 | Side Shuffle Roulette | Top-down view with a sideways pusher and a flat casino roulette beside it: red numbers pay coins, black numbers pay points |
+| 5 | Coin Storm | You aim the coin rail (pitch and yaw); holes on the pusher's front ramp trigger coin storms, caught by a basket you move left and right |
+
+### Rules
+
+- Clear a level by reaching the **point** goal (not by hoarding coins).
+- Every coin pushed off the front edge: +1 point, and the coin goes to your balance.
+- Draw prizes pay half points, half coins (level 4: red pays coins only, black pays points only).
+- Collect 3 red / blue balls (black on level 4) to enter a special mode: Red Fever or Blue Slots.
+
+### Controls
+
+| Key | Action |
+|---|---|
+| Space / click | Drop a coin (hold to keep dropping) |
+| ← → / A D | Level 3: choose a rail; level 5: move the catch basket |
+| ↑ ↓ / W S | Level 5: rail pitch |
+| Q E | Level 5: rail yaw |
+| Drag / pinch | Orbit and zoom the camera |
+| Esc | Close the panel |
+
+Switch levels from the panel in the top-right corner, or open `?level=N` directly.
+
+### Run
+
+Requires Node.js 20+.
+
+```bash
+npm install
+npm run dev      # dev server
+npm run build    # production build into dist/
+```
+
+### Layout
+
+```
+src/
+  sim.js, layout.js       core pusher physics (no three.js, runs headless in Node)
+  rules.js                reward state machine: balance, points, draws, special modes
+  view.js, ui.js, main.js rendering, HUD, entry point
+  levels/                 per-level config, prize tables, and opening snapshots
+  machines/               level-specific machines from level 3 on (m3 / m4 / m5) and shared parts (common)
+scripts/                  headless tests and tools
+NOTES.md                  dev notes (Chinese): architecture, physics pitfalls, tuning
+```
+
+### Tests
+
+```bash
+node scripts/rules-test.mjs                          # rules unit tests
+LEVEL=3 node scripts/sim-test.mjs 120 - 0.5 0 snap   # physics smoke test for one level
+node scripts/make-initial.mjs 3                      # regenerate a level's opening snapshot after geometry/physics changes
+```
