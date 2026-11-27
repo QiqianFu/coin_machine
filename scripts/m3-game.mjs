@@ -32,7 +32,7 @@ for (let i = 0; i < steps; i++) {
     const t = sim.time.toFixed(1);
     if (e.type === 'drop' && e.who === 'player') {
       n.drop++;
-      if (e.coin.body.translation().x < 0) n.dropL++;
+      if (e.coin.side < 0) n.dropL++; // e.coin 是进币轨上的「乘客」，side 是它在哪条轨上
       else n.dropR++;
     } else if (e.type === 'basket') n.basket++;
     else if (e.type === 'ballFeed') n.feed++;
@@ -56,7 +56,7 @@ for (let i = 0; i < steps; i++) {
 }
 
 console.log(`第三关整局 ${seconds}s（按住连投）：`);
-console.log(`  投币 ${n.drop}（左炮 ${n.dropL} / 右炮 ${n.dropR}），进筐 ${n.basket}，进球管 ${n.feed}，闸门放行 ${n.spin}，落坑出结果 ${n.result}`);
+console.log(`  投币 ${n.drop}（左轨 ${n.dropL} / 右轨 ${n.dropR}），进筐 ${n.basket}，进球管 ${n.feed}，闸门放行 ${n.spin}，落坑出结果 ${n.result}`);
 console.log(`  发硬币奖励 ${n.payout} 次（其中直接入账 ${n.credit}），奖励小球掉下 ${n.ballReward}，红 / 蓝特殊状态 ${n.special} 次，流星雨 ${n.superOn} 次`);
 console.log(`  特效：分裂 ${fx.multi}，金币雨 ${fx.rain}，流星雨入口 ${fx.super}，流星 +3 ${fx.more}`);
 console.log(`  盘里同时最多 ${maxDisc} 个球；星轮兜底：抖动 ${disc.nudges}，强制判定 ${disc.forced}`);

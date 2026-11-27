@@ -5,7 +5,8 @@
 //   两个小转盘 钉阵正中的上方 / 下方各一个，盘沿有 3 个 V 形凹口，球正好卡进去，被带着转一段再甩出去
 //   外圈      一整圈「坑」（pockets 个，等宽），每个坑一种奖励；这一圈整体在转。
 //             球最后被重力带到下半圈，落进哪个坑发哪个奖
-//   进球管    从机器右前方的储球斗出发，绕着一根看不见的轴盘旋上升，越过盘顶，从正上方扎进盘面的玻璃里
+//   进球管    储球斗在机顶右边，管子一路往下斜到盘顶正上方，再拐下来朝后扎进盘面的玻璃里（全程往下，球靠重力滚）
+//             左边还有一根镜像的「奖励球管」（bonusPath）：只是画面，分裂球 / 流星球物理上直接在管口出现
 //
 // 哪些是真算的、哪些是摆的：
 //   进球管里的球是「摆」的（沿固定路径按速度走，管子不会卡球），到管口才交给物理引擎。
@@ -135,21 +136,17 @@ export function buildDiscLayout(cfg) {
     }
   }
 
-  // 进球管：储球斗 → 盘旋上升的螺旋 → 越过盘顶 → 从正上方扎进盘面。控制点是世界坐标
+  // 进球管：机顶的储球斗 → 往下斜到盘顶正上方 → 拐下来朝后扎进盘面。控制点是世界坐标，必须一路往下
   const f = cfg.feed;
-  const ctrl = [];
-  for (const p of f.lead) ctrl.push({ x: p[0], y: p[1], z: p[2] });
-  const h = f.helix;
-  const hn = Math.round(h.turns * 10);
-  for (let i = 0; i <= hn; i++) {
-    const u = i / hn;
-    const a = h.a0 + h.dir * u * h.turns * TAU;
-    ctrl.push({ x: h.cx + h.r * Math.cos(a), y: h.y0 + (h.y1 - h.y0) * u, z: h.cz + h.r * Math.sin(a) });
-  }
-  for (const p of f.tail) ctrl.push({ x: p[0], y: p[1], z: p[2] });
   const entry = { x: 0, y: ring.Rin - cfg.entryDrop }; // 管口（盘的局部坐标）
+  const ctrl = f.points.map((p) => ({ x: p[0], y: p[1], z: p[2] }));
   ctrl.push({ x: c.x + entry.x, y: c.y + entry.y, z: c.z });
   const path = new Path(catmull(ctrl, 10));
+  for (let i = 1; i < path.points.length; i++) {
+    if (path.points[i].y > path.points[i - 1].y + 1e-9) throw new Error('进球管必须全程往下走：第 ' + i + ' 个采样点比前一个高');
+  }
+  // 奖励球管：进球管关于盘心的竖直线镜像（只给画面用）
+  const bonusPath = new Path(path.points.map((p) => ({ x: 2 * c.x - p.x, y: p.y, z: p.z })));
 
   return {
     center: c,
@@ -164,6 +161,7 @@ export function buildDiscLayout(cfg) {
     spinners,
     entry,
     path,
+    bonusPath,
     gateS: path.len - f.gateBack,
     seatR: ring.Rout - rb - 0.02, // 坑底的球心半径
   };
