@@ -231,12 +231,24 @@ export class CasinoLottery extends LotteryBase {
 
   // ---------- 轮盘的结果 ----------
 
+  // 台面上还有几个这种颜色的小球
+  _ballsOnBed(type) {
+    let n = 0;
+    for (const c of this.ext.sim.coins) if (c.kind === 'ball' && c.type === type && c.state === 'live') n++;
+    return n;
+  }
+
   _wheelEvents() {
     const w = this.wheel;
     for (const e of w.events) {
       if (e.type !== 'result') continue;
       const mode = e.ball.tag ? e.ball.tag.mode : 'normal';
-      const seg = this.cfg[mode][e.index];
+      let seg = this.cfg[mode][e.index];
+      // 保险：台面上同一种颜色的小球已经多到 ballCap 个，这一格就只给硬币
+      // （正常玩台面上稳定在每种二十来个，到不了；核心每种颜色最多只画 40 个）
+      if (seg.reward.ball && this._ballsOnBed(seg.reward.ball) >= (this.cfg.ballCap ?? Infinity)) {
+        seg = { ...seg, label: seg.label.replace(/ \+ .球$/, ''), reward: { coins: seg.reward.coins } };
+      }
       if (mode === 'super') {
         this.superLive--;
         this.superHits[seg.color]++;

@@ -159,17 +159,17 @@ export class Display {
       this.slotTriple = false;
     }
 
-    // ---- 共用：结果横幅 ----
+    // ---- 共用：结果横幅（压在屏幕底边：不挡老虎机中线上的那一排数字）----
     this.banner = makeBanner();
     const bw = W * 0.92;
     const bh = bw / this.banner.aspect;
-    this.bannerMesh = put(this.group, new THREE.Mesh(new THREE.PlaneGeometry(bw, bh), overlay({ map: this.banner.texture, opacity: 0 })), 0, Y(0.52), 6);
+    this.bannerMesh = put(this.group, new THREE.Mesh(new THREE.PlaneGeometry(bw, bh), overlay({ map: this.banner.texture, opacity: 0 })), 0, Y(0.845), 6);
     this.bannerMesh.visible = false;
     this.bannerT = -1;
     this.bannerDur = 0;
     this.lastNotice = 0;
 
-    // ---- 共用：「出币 ×N」计数牌（屏幕底边，横幅不在的时候显示）----
+    // ---- 共用：「出币 ×N」计数牌（和横幅同一个位置，横幅不在的时候显示）----
     {
       const pt = payoutPlateTexture();
       const g = new THREE.Group();
@@ -182,7 +182,7 @@ export class Display {
       this.plateDigits.group.position.set((pt.digitsX - 0.5) * pw, -ph * 0.02, LAYER * 0.5);
       this.plateDigits.material.color.set(0xffe27a);
       g.add(this.plateDigits.group);
-      this.plate = put(this.group, g, 0, Y(0.88), 7);
+      this.plate = put(this.group, g, 0, Y(0.88), 5);
       this.plateDigits.cells.forEach((m) => (m.renderOrder += 0.05));
       this.plate.visible = false;
       this.plateA = 0;
@@ -261,7 +261,7 @@ export class Display {
       this.plateKick = 1;
       this.lastPending = pending;
     }
-    const plateOn = pending > 0;
+    const plateOn = pending > 0 && this.bannerT < 0;
     this.plateA += ((plateOn ? 1 : 0) - this.plateA) * Math.min(1, dt * 12);
     this.plate.visible = this.plateA > 0.02;
     if (this.plate.visible) {

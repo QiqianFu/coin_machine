@@ -49,10 +49,10 @@ const AXIS_Z = new THREE.Vector3(0, 0, 1);
 // 舞台上各样东西的尺寸（舞台坐标：u 画面右，w 朝镜头）
 const ST = {
   floorY: -3.56, // 地台顶面：比核心下半截机身的顶面（−3.5）低一点点，免得两个面叠在一起闪
-  floor: { u0: -15.2, u1: 16.4, w0: -13.6, w1: 12.5 },
+  floor: { u0: -16.0, u1: 17.3, w0: -13.6, w1: 12.5 },
   boardW: -12.6, // 背景板中面的 w
   boardT: 0.5,
-  board: { u0: -13.9, u1: 15.15, shoulder: 9.4, halo: 1.3 }, // halo：光环比轮盘的灯箱圈大出多少
+  board: { u0: -14.55, u1: 15.85, shoulder: 9.4, halo: 1.3 }, // halo：光环比轮盘的灯箱圈大出多少
   pylon: { gap: 0.85, hu: 0.5, hw: 0.6, above: 1.55 }, // 立柱：离轮盘外沿多远、半宽、半深、柱头高出盘心多少
   sign: { u: -10.2, y: 6.3, w: 6.5 }, // 招牌（左肩）
   display: { u: 11.1, y: 6.25, w: 7.3 }, // 显示屏（右肩）
@@ -358,12 +358,15 @@ export class M4View {
     const d = f.w1 - f.w0;
     const map = floorTexture();
     map.repeat.set(w / 3.2, d / 3.2);
+    // 做成一整块厚台子（一直到核心机身的底）：只铺一张薄片的话，转到侧面会从它的边沿底下看到核心那截黑色的机身
+    // 台面是一张贴地毯的平面，台身是合并进深色零件里的一个盒子
     const geo = new THREE.PlaneGeometry(w, d);
     geo.rotateX(-Math.PI / 2);
     const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map, roughness: 0.45, metalness: 0.35, envMapIntensity: 0.8 }));
     m.position.set((f.u0 + f.u1) / 2, ST.floorY, (f.w0 + f.w1) / 2);
     m.receiveShadow = true;
     this.stage.add(m);
+    this.addS('dark', box(f.u0, f.u1, ST.floorY - 11, ST.floorY - 0.02, f.w0, f.w1));
     // 地台左右两条边上的霓虹
     for (const [u, key] of [[f.u0 + 0.3, 'neonA'], [f.u1 - 0.3, 'neonB']]) {
       this.addS(key, box(u - 0.06, u + 0.06, ST.floorY, ST.floorY + 0.07, f.w0 + 0.4, f.w1 - 0.4));
@@ -441,7 +444,7 @@ export class M4View {
       const p = inset(at((i / nb) * total), 0.36);
       this.bulb(this.S(p.x, p.y, zf + 0.1), 'board', i, nb + 1, 1.25);
     }
-    const neon = contour.map((p) => inset(p, 0.95));
+    const neon = contour.map((p) => inset(p, 0.68));
     for (let i = 1; i < neon.length; i++) {
       const a = new THREE.Vector3(neon[i - 1].x, neon[i - 1].y, zf + 0.07);
       const b = new THREE.Vector3(neon[i].x, neon[i].y, zf + 0.07);

@@ -80,6 +80,9 @@ export default {
   },
   blue: { ...level1.blue, name: '黑色老虎机' },
 
+  // 保险：台面上同一种颜色的小球达到这么多个，落格就先只给硬币（见 m4/lottery.js）
+  ballCap: 28,
+
   // 超级阶段：几个球同时甩出；同色连击的门槛和奖励（一批里同一种颜色的球数够 need 个）
   superBalls: 5,
   combo: { need: 4, coins: 50 },
