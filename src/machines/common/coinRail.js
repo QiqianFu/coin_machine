@@ -43,6 +43,17 @@ export class CoinRail {
     const last = this.riders[this.riders.length - 1];
     if (last && last.s < this.gap) return null;
     const r = { id: ++this.serial, s: 0, v: this.v0, x: 0, y: 0, z: 0, spin: 0, src: undefined, kind: 'rider' };
+    // 乘客还没有刚体，但调用方（比如 scripts/sim-test.mjs）会把 dropCoin() 的返回值当硬币读，
+    // 所以垫一个只读的 body 和几个硬币上常读的字段
+    r.radius = this.sim.cfg.coin.radius;
+    r.state = 'live';
+    r.planar = false;
+    r.body = {
+      translation: () => ({ x: r.x, y: r.y, z: r.z }),
+      linvel: () => ({ x: this.dir.x * r.v, y: this.dir.y * r.v, z: this.dir.z * r.v }),
+      rotation: () => this.rot,
+      isSleeping: () => false,
+    };
     this._place(r);
     this.riders.push(r);
     return r;
