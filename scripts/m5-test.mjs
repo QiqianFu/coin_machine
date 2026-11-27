@@ -1,7 +1,7 @@
 // 第五关（硬币暴雨机）机关的无头测试。
 //   node scripts/m5-test.mjs [项目] [参数]
 //     holes [秒=300]     斜坡上的洞：从开局快照连投，进洞率、各洞分布、卡在洞口 / 斜坡 / 斜坡空腔里的硬币
-//     board [阵数=60]    接币板：每阵雨多少枚、自动摆动的篮子平均接到多少、多久落完、卡在钉子上的（轻推次数）
+//     board [阵数=60]    接币板：每阵雨多少枚、自动摆动的篮子平均接到多少、用方向键追着接能接到多少、多久落完、卡在钉子上的（轻推次数）
 //     disc [球数=400]    圆盘：各洞分布、从甩进盘里到落洞的用时、卡球（兜底抖动）/ 强制判定次数；burst 测连放
 //     chain [秒=240]     带规则的整局：投币 → 进洞 → 硬币雨 → 接币发奖 → 接到球 → 圆盘 → 发奖，确认整条链路走得通
 //     all                全部跑一遍（参数用默认值）
@@ -61,13 +61,39 @@ function testHoles(seconds = Number(arg ?? 300)) {
   let inCavity = 0; // 采样时在空腔里（坡面以下、挡板后面）却没被收走的
   let through = 0; // 被斜坡 / 挡板穿过（在挡板后面贴着台面）的
   let samples = 0;
+  // 进币轨：每枚硬币滚出轨口 0.7 秒后落在哪里（x 分 8 档）、落稳之后是不是还立着
+  const riders = [];
+  const landX = new Array(8).fill(0);
+  let landed = 0;
+  let landedUpright = 0;
+  let offShelf = 0; // 没落在推板顶上（直接掉到了第二层）
+  let refused = 0;
   const t0 = sim.time;
   while (sim.time - t0 < seconds) {
     if (sim.time >= next) {
-      if (sim.dropCoin()) dropped++;
-      next = sim.time + 0.3;
+      const r = sim.dropCoin();
+      if (r) {
+        dropped++;
+        riders.push({ r, t: -1 });
+        next = sim.time + 0.3;
+      } else refused++;
     }
     sim.step();
+    for (let i = riders.length - 1; i >= 0; i--) {
+      const it = riders[i];
+      if (!it.r.coin) continue;
+      if (it.t < 0) it.t = sim.time;
+      if (sim.time - it.t < 0.7) continue;
+      riders.splice(i, 1);
+      const c = it.r.coin;
+      if (c.state !== 'live') continue;
+      const p = c.body.translation();
+      const q = c.body.rotation();
+      landed++;
+      landX[Math.max(0, Math.min(7, Math.floor(p.x + 4)))]++;
+      if (Math.abs(1 - 2 * (q.x * q.x + q.z * q.z)) < 0.5) landedUpright++;
+      if (p.y < level.geo.shelfTopY - 0.1) offShelf++;
+    }
     for (const e of sim.events) {
       if (e.type === 'basket') basket++;
       else if (e.type === 'win') win++;
@@ -105,6 +131,14 @@ function testHoles(seconds = Number(arg ?? 300)) {
       }
     }
   }
+  console.log(`进币轨：出轨 0.7s 后的落点 x 分布（-4 ~ 4 每 1 一档）[${landX.join(', ')}]，这时还立着的 ${landedUpright} / ${landed}，没落在推板上的 ${offShelf}，轨口被占没投出去 ${refused} 次`);
+  let standing = 0;
+  for (const c of sim.coins) {
+    if (c.state !== 'live' || c.kind !== 'coin') continue;
+    const q = c.body.rotation();
+    if (Math.abs(1 - 2 * (q.x * q.x + q.z * q.z)) < 0.5 && sim.isAtRest(c)) standing++;
+  }
+  console.log(`结束时台面上立着静止的硬币 ${standing} 枚`);
   console.log(`投入 ${dropped}，进洞 ${basket}（各洞 ${ap.holeCount.join(' / ')}），进洞率 ${((basket / dropped) * 100).toFixed(1)}%（按投币数）`);
   console.log(`经过斜坡的硬币 ${fellOff}，其中进洞 ${((basket / Math.max(1, fellOff)) * 100).toFixed(1)}%；出币 ${win}，侧漏 ${lost}`);
   console.log(`斜坡上同一枚硬币连续静止最长 ${maxSlopeStill.toFixed(2)}s；洞口轻推兜底 ${ap.nudges} 次`);
@@ -138,7 +172,7 @@ function testBoard(rains = Number(arg ?? 60)) {
     // 连击的那几阵：上一阵撒完就接着下；单独的：等落完
     for (;;) {
       const t0 = performance.now();
-      board.setControl(null, null, board.time);
+      board.setControl(null, board.time);
       board.step(dt);
       stepMs += performance.now() - t0;
       steps++;
@@ -179,19 +213,23 @@ function testBoard(rains = Number(arg ?? 60)) {
   console.log(`一阵雨从开始到全部落完：${stat(durs)}`);
   console.log(`板上同时最多 ${maxItems} 个；卡住轻推 ${s.nudges} 次，超时强制结算 ${s.forced} 次；每步 ${(stepMs / steps).toFixed(3)}ms`);
 
-  // 篮子跟着「最低的那枚硬币」走（模拟一个认真接的玩家），对比一下
+  // 用方向键追「最低的那枚硬币」（模拟一个认真接的玩家：硬币在篮子左边就按 ←，在右边就按 →），对比一下
   const b2 = new CatchBoard(RAPIER, bc, rngFrom(SEED + 12));
+  const keys = { left: false, right: false };
   for (let k = 0; k < 20; k++) {
     b2.rain({ coins: rc.coins, ball: false, combo: 0, spawnRate: rc.spawnRate });
     while (b2.busy) {
       let low = null;
       for (const it of b2.items) if (it.y > bc.basket.y && (!low || it.y < low.y)) low = it;
-      b2.setControl(null, low ? low.x : null, b2.time);
+      const d = low ? low.x - b2.basketX : 0;
+      keys.left = d < -0.15;
+      keys.right = d > 0.15;
+      b2.setControl(keys, b2.time);
       b2.step(dt);
       b2.events.length = 0;
     }
   }
-  console.log(`（对照）篮子一直追最低那枚硬币：接币率 ${((b2.stats.caught / (b2.stats.caught + b2.stats.missed)) * 100).toFixed(1)}%，卡住轻推 ${b2.stats.nudges} 次`);
+  console.log(`（对照）用方向键一直追最低那枚硬币：接币率 ${((b2.stats.caught / (b2.stats.caught + b2.stats.missed)) * 100).toFixed(1)}%，卡住轻推 ${b2.stats.nudges} 次`);
 
   // 压力：最高连击的雨一阵接一阵、不停地下 120 秒（再加 6 阵 70 枚的超级暴雨）
   const b3 = new CatchBoard(RAPIER, bc, rngFrom(SEED + 13));
@@ -210,7 +248,7 @@ function testBoard(rains = Number(arg ?? 60)) {
       k++;
     }
     const t0 = performance.now();
-    b3.setControl(null, null, b3.time);
+    b3.setControl(null, b3.time);
     b3.step(dt);
     maxMs = Math.max(maxMs, performance.now() - t0);
     maxN = Math.max(maxN, b3.items.length);
@@ -381,7 +419,7 @@ function testChain(seconds = Number(arg ?? 240)) {
     .map(([k, t]) => `${k} ${(t - t0).toFixed(1)}s`)
     .join(' → ');
   console.log(`首次出现：${fmt}`);
-  console.log(`玩家投币 ${n.drop}，进洞 ${n.basket}（${((n.basket / n.drop) * 100).toFixed(1)}%），硬币雨 ${n.rainStart} 阵（结算 ${n.rainResult}，其中灌回台面 ${n.poured}、直接入账 ${n.rainResult - n.poured}），最高连击 ${n.maxCombo + 1} 连`);
+  console.log(`玩家投币 ${n.drop}，进洞 ${n.basket}（${((n.basket / n.drop) * 100).toFixed(1)}%），硬币雨 ${n.rainStart} 阵（结算 ${n.rainResult}，其中倒回台面 ${n.poured}、直接入账 ${n.rainResult - n.poured}），最高连击 ${n.maxCombo + 1} 连`);
   console.log(`接币板：撒出 ${b.spawned}，接到 ${b.caught}；球 ${b.ballsSpawned} 个，接到 ${n.ballCaught} 个 → 圆盘结果 ${n.disc} 次（各洞 ${n.discByHole.join(' ')}），其中超级暴雨 ${n.storm} 次、暴雨结算 ${n.megaResult} 次`);
   console.log(`发奖：共 ${n.payoutCoins} 枚（直接入账 ${n.credited}），进入超级阶段 ${n.modeSuper} 次，红 / 蓝特殊状态 ${n.specials} 次`);
   console.log(

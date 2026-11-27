@@ -1,4 +1,4 @@
-// 接币板：机器左边那块超大的钉子板。不依赖渲染，可以在 Node 里无头跑（scripts/m5-test.mjs）。
+// 接币板：机器左翼那块超大的钉子板。不依赖渲染，可以在 Node 里无头跑（scripts/m5-test.mjs）。
 //
 // 用独立的 Rapier world，坐标是板面的局部坐标：x 横向（-halfW ~ halfW），y 向上（0 = 板底），板面在 z = 0。
 // 硬币（竖着的圆柱）和球都锁在板面内运动：只能 x / y 平移、绕 z 转（NOTES 4.2，和第一关钉板里的硬币一样），
@@ -6,7 +6,7 @@
 //
 // 硬币雨：rain(spec) 排一阵雨，硬币按 spawnRate 从板顶随机位置撒下来，雨里可能混进一个球。
 // 板底有一个篮子（两个筐沿是实体圆柱，运动学刚体），中心穿过两个筐沿之间就算接到。
-// 篮子由玩家操控（方向键 / 指针，见 setControl），没人操控时自己慢慢左右摆。
+// 篮子由玩家用方向键操控（← → / A D，见 setControl），没人按键时自己慢慢左右摆。
 // 每枚硬币最后都会「结算」：接到（caught）或者从板底掉出去（missed）。一阵雨的东西都结算完了就发 rainDone。
 //
 // 事件（外部读完后清空 events）：
@@ -41,12 +41,13 @@ export class CatchBoard {
     const bk = cfg.basket;
     this.basketX = 0;
     this.basketV = 0;
-    this.control = { mode: 'auto', target: 0, keys: 0, lastT: -1e9 };
+    this.control = { mode: 'auto', keys: 0, lastT: -1e9 };
     this._autoPhase = 0;
+    this._lastDir = 1; // 最近一次按键的方向
 
     // 统计（测试用）
     this.stats = { spawned: 0, caught: 0, missed: 0, ballsSpawned: 0, ballsCaught: 0, nudges: 0, forced: 0 };
-    this.caughtSerial = 0; // 接到的硬币累计数（画面用它判断要不要往滑道里放一枚）
+    this.caughtSerial = 0; // 接到的硬币累计数
 
     this.pegs = [];
     this._build();
@@ -171,20 +172,20 @@ export class CatchBoard {
     return r ? r.left : 0;
   }
 
-  // 玩家操控。input: { left, right }（方向键），aim: 指针对准的板面局部 x（没对准板就是 null）
-  setControl(input, aim, now) {
+  // 玩家操控：只认方向键。input: { left, right }（← → / A D 是否按着）。
+  // 松开之后篮子先停在原地，idleAfter 秒没再按才切回自动摆动
+  setControl(input, now) {
     const ct = this.control;
     const keys = (input && input.right ? 1 : 0) - (input && input.left ? 1 : 0);
     ct.keys = keys;
     if (keys) {
       ct.mode = 'keys';
       ct.lastT = now;
-    } else if (aim !== null && aim !== undefined) {
-      ct.mode = 'aim';
-      ct.target = aim;
-      ct.lastT = now;
-    } else if (now - ct.lastT > this.cfg.basket.idleAfter) {
+    } else if (ct.mode === 'keys' && now - ct.lastT > this.cfg.basket.idleAfter) {
       ct.mode = 'auto';
+      // 自动摆动的相位从篮子现在的位置接上（保持刚才的运动方向），切回去的时候不会突然掉头
+      const k = Math.max(-1, Math.min(1, this.basketX / (this.cfg.basket.range * 0.92)));
+      this._autoPhase = this._lastDir < 0 ? Math.PI - Math.asin(k) : Math.asin(k);
     }
   }
 
@@ -205,12 +206,9 @@ export class CatchBoard {
     let x = this.basketX;
     if (ct.mode === 'keys') {
       x += ct.keys * bk.keySpeed * dt;
-    } else if (ct.mode === 'aim') {
-      const d = ct.target - x;
-      const m = bk.maxSpeed * dt;
-      x += Math.max(-m, Math.min(m, d * Math.min(1, dt * 14)));
+      if (ct.keys) this._lastDir = ct.keys;
     } else {
-      // 自动：慢慢左右摆（速度上限 autoSpeed）。相位按当前位置接上，切回自动时不会跳
+      // 自动：慢慢左右摆（速度上限 autoSpeed）
       this._autoPhase += (dt * 2 * Math.PI) / bk.autoPeriod;
       const target = bk.range * 0.92 * Math.sin(this._autoPhase);
       const d = target - x;
