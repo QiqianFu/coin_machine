@@ -5,7 +5,7 @@
 // 海岸线上一圈会动的浪花是在地面材质的着色器里加的（onBeforeCompile，按世界高度画一条白边）。
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { heightAt, grooveHeight, massifHeight, terrainGrid } from './mountain.js';
+import { heightAt, grooveHeight, massifHeight } from './mountain.js';
 import { frondTexture, rockTexture, waveNormalTexture, grainTexture } from './islandTextures.js';
 
 const TAU = Math.PI * 2;
@@ -58,13 +58,16 @@ export function groundAt(cfg, x, z) {
   return smax(y, hm - (1 - inland) * 12, 0.9);
 }
 
-// 推币机（核心画的机身）占的俯视轮廓：这块地挖掉。悬崖面（z = cliffZ）往后是山
-function machineOutline(sim) {
+// 推币机（核心画的机身）占的俯视轮廓：这块地挖掉。悬崖面（z = cliffZ）往后是山。
+// 轮廓就是机身外壳的外侧面（直墙外壳 |x| = 5.5、腰外壁、前角实心块 |x| = outerHalfW、前挡板外沿），
+// 往里缩 inset：地面的切口藏在 0.3 厚的外壳里面（近侧的外壳是透明亚克力，看得见切口是一条直线贴着墙）。
+// 轮廓是凸多边形（俯视逆时针 / 顺时针都行，clipOutside 自己判断）
+function machineOutline(sim, inset = 0) {
   const g = sim.cfg.geo;
   const L = sim.layout;
-  const BACK = g.halfW + g.sideT + 0.3;
-  const OUT = L.outerHalfW;
-  const FRONT = L.trayZ + 0.3;
+  const BACK = g.halfW + g.sideT + 0.3 - inset;
+  const OUT = L.outerHalfW - inset;
+  const FRONT = L.trayZ + 0.3 - inset;
   const cz = sim.cfg.mountain.cliffZ;
   return [
     [-BACK, cz],
@@ -78,29 +81,153 @@ function machineOutline(sim) {
   ];
 }
 
-function inPoly(poly, x, z) {
-  let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const [xi, zi] = poly[i];
-    const [xj, zj] = poly[j];
-    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+// 凸多边形 P 被直线 (a → b) 分成两半：side > 0 的一侧和另一侧（Sutherland–Hodgman）
+function splitByLine(P, a, b, sign) {
+  const ex = b[0] - a[0];
+  const ez = b[1] - a[1];
+  const f = (p) => sign * (ex * (p[1] - a[1]) - ez * (p[0] - a[0])); // > 0 = 多边形里面那一侧
+  const ins = [];
+  const outs = [];
+  for (let i = 0; i < P.length; i++) {
+    const p = P[i];
+    const q = P[(i + 1) % P.length];
+    const fp = f(p);
+    const fq = f(q);
+    if (fp >= 0) ins.push(p);
+    if (fp <= 0) outs.push(p);
+    if ((fp > 0 && fq < 0) || (fp < 0 && fq > 0)) {
+      const t = fp / (fp - fq);
+      const r = [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+      ins.push(r);
+      outs.push(r);
+    }
   }
-  return inside;
+  return [ins, outs];
+}
+
+const polyArea = (P) => {
+  let s = 0;
+  for (let i = 0; i < P.length; i++) {
+    const p = P[i];
+    const q = P[(i + 1) % P.length];
+    s += p[0] * q[1] - q[0] * p[1];
+  }
+  return s / 2;
+};
+
+// 一个凸多边形（这里是网格的三角形）减去凸多边形 poly：返回落在 poly 外面的几块凸多边形
+function clipOutside(tri, poly, sign) {
+  const outs = [];
+  let rest = tri;
+  for (let i = 0; i < poly.length && rest.length >= 3; i++) {
+    const [ins, out] = splitByLine(rest, poly[i], poly[(i + 1) % poly.length], sign);
+    if (out.length >= 3 && Math.abs(polyArea(out)) > 1e-7) outs.push(out);
+    rest = ins;
+  }
+  return outs;
 }
 
 // ---------- 地面 ----------
-
+// 高度场网格，推币机占的地方**按轮廓精确地切掉**（以前是整格整格地删，切口是一级一级的台阶，
+// 透过近侧的亚克力还能看到台阶缝里的海）：完全在轮廓外的格子原样保留，压在轮廓线上的三角形
+// 用 clipOutside 切成几块，新顶点的高度照样按 groundAt 算。轮廓里面另铺一块平的「机底」（buildFloor）。
 function buildGround(cfg, sim, uniforms) {
   const isl = cfg.island;
   const m = cfg.mountain;
-  const poly = machineOutline(sim);
+  const poly = machineOutline(sim, 0.1);
+  const sign = Math.sign(polyArea(poly));
   const dom = isl.grid;
-  const keep = (x, z) => !inPoly(poly, x, z);
-  const grid = terrainGrid(m, dom, keep, (x, z) => groundAt(cfg, x, z));
+  const H = (x, z) => groundAt(cfg, x, z);
+  const nx = Math.round((dom.x1 - dom.x0) / dom.dx);
+  const nz = Math.round((dom.z1 - dom.z0) / dom.dz);
+  const verts = [];
+  for (let j = 0; j <= nz; j++) {
+    const z = dom.z0 + ((dom.z1 - dom.z0) * j) / nz;
+    for (let i = 0; i <= nx; i++) {
+      const x = dom.x0 + ((dom.x1 - dom.x0) * i) / nx;
+      verts.push(x, H(x, z), z);
+    }
+  }
+  const id = (i, j) => j * (nx + 1) + i;
+  // 轮廓的包围盒：盒子外面的格子直接保留
+  let bx0 = Infinity;
+  let bx1 = -Infinity;
+  let bz0 = Infinity;
+  let bz1 = -Infinity;
+  for (const [x, z] of poly) {
+    bx0 = Math.min(bx0, x);
+    bx1 = Math.max(bx1, x);
+    bz0 = Math.min(bz0, z);
+    bz1 = Math.max(bz1, z);
+  }
+  const inside = (x, z) => {
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i];
+      const b = poly[(i + 1) % poly.length];
+      if (sign * ((b[0] - a[0]) * (z - a[1]) - (b[1] - a[1]) * (x - a[0])) < 0) return false;
+    }
+    return true;
+  };
+  const extra = new Map(); // 切出来的新顶点：按坐标去重
+  const vid = (x, z) => {
+    const k = `${Math.round(x * 1e4)},${Math.round(z * 1e4)}`;
+    let v = extra.get(k);
+    if (v === undefined) {
+      v = verts.length / 3;
+      verts.push(x, H(x, z), z);
+      extra.set(k, v);
+    }
+    return v;
+  };
+  const indices = [];
+  for (let j = 0; j < nz; j++) {
+    for (let i = 0; i < nx; i++) {
+      const a = id(i, j);
+      const b = id(i + 1, j);
+      const c = id(i, j + 1);
+      const d = id(i + 1, j + 1);
+      const x0 = verts[a * 3];
+      const x1 = verts[b * 3];
+      const z0 = verts[a * 3 + 2];
+      const z1 = verts[c * 3 + 2];
+      if (x1 < bx0 || x0 > bx1 || z1 < bz0 || z0 > bz1) {
+        indices.push(a, c, b, b, c, d);
+        continue;
+      }
+      for (const t of [[a, c, b], [b, c, d]]) {
+        const P = t.map((k) => [verts[k * 3], verts[k * 3 + 2]]);
+        const allIn = P.every(([x, z]) => inside(x, z));
+        if (allIn) continue;
+        const pieces = clipOutside(P, poly, sign);
+        // 整个三角形都在外面：原样保留（共用网格顶点，法线连续）
+        if (pieces.length === 1 && pieces[0].length === 3 && Math.abs(Math.abs(polyArea(pieces[0])) - Math.abs(polyArea(P))) < 1e-6) {
+          indices.push(...t);
+          continue;
+        }
+        for (const piece of pieces) {
+          // 切出来的块保持和原三角形同样的绕向（法线朝上）
+          const pts = Math.sign(polyArea(piece)) === Math.sign(polyArea(P)) ? piece : piece.slice().reverse();
+          const ids = pts.map(([x, z]) => vid(x, z));
+          for (let k = 1; k + 1 < ids.length; k++) indices.push(ids[0], ids[k], ids[k + 1]);
+        }
+      }
+    }
+  }
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(grid.vertices, 3));
-  geo.setIndex(grid.indices);
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+  geo.setIndex(indices);
   geo.computeVertexNormals();
+  // 切出来的新顶点只连着几个小三角形，算出来的法线不准：改成按高度函数差分的法线
+  {
+    const nor = geo.attributes.normal;
+    const e = 0.08;
+    for (const v of extra.values()) {
+      const x = verts[v * 3];
+      const z = verts[v * 3 + 2];
+      const n = new THREE.Vector3(H(x - e, z) - H(x + e, z), 2 * e, H(x, z - e) - H(x, z + e)).normalize();
+      nor.setXYZ(v, n.x, n.y, n.z);
+    }
+  }
   // 顶点色
   const pos = geo.attributes.position;
   const nor = geo.attributes.normal;
@@ -179,7 +306,8 @@ function buildGround(cfg, sim, uniforms) {
           float b = vWP.y - (uSea + sw);
           float foam = smoothstep(-0.16, -0.02, b) * (1.0 - smoothstep(0.02, 0.2, b));
           float lace = 0.55 + 0.45 * sin(vWP.x * 3.1 + vWP.z * 2.3 - uTime * 2.2);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 1.0, 0.97), foam * lace);
+          // 主要的泡沫在海面着色器里画（按水深）；这里只在沙子上留一道淡淡的湿边
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 1.0, 0.97), foam * lace * 0.35);
         }`,
       );
   };
@@ -187,6 +315,86 @@ function buildGround(cfg, sim, uniforms) {
   mesh.receiveShadow = true;
   mesh.castShadow = true;
   return mesh;
+}
+
+// 推币机轮廓里面的「机底」：一块平的深色湿沙（低过台面底、篮子的网兜），透过近侧的亚克力看进去、
+// 从漏币槽口往下看，看到的是它而不是海；轮廓的两侧和前面再从地面高度垂一圈「裙边」下来接到机底（都藏在外壳里）
+function buildFloor(cfg, sim) {
+  const poly = machineOutline(sim, 0.1);
+  const fy = -1.62;
+  const pos = [];
+  const tri = (a, b, c) => pos.push(...a, ...b, ...c);
+  const sign = Math.sign(polyArea(poly));
+  const P = poly.map(([x, z]) => [x, fy, z]);
+  for (let k = 1; k + 1 < P.length; k++) {
+    // 俯视看要朝上：按轮廓的绕向决定顶点顺序
+    if (sign > 0) tri(P[0], P[k + 1], P[k]);
+    else tri(P[0], P[k], P[k + 1]);
+  }
+  // 裙边：第 0 条边是悬崖脚（悬崖面自己画），其余每条边按 0.25 一段
+  for (let i = 1; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.25));
+    for (let k = 0; k < n; k++) {
+      const p = [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n];
+      const q = [a[0] + ((b[0] - a[0]) * (k + 1)) / n, a[1] + ((b[1] - a[1]) * (k + 1)) / n];
+      const p1 = [p[0], groundAt(cfg, p[0], p[1]), p[1]];
+      const q1 = [q[0], groundAt(cfg, q[0], q[1]), q[1]];
+      const p0 = [p[0], fy, p[1]];
+      const q0 = [q[0], fy, q[1]];
+      tri(p1, p0, q1);
+      tri(q1, p0, q0);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.computeVertexNormals();
+  const mat = new THREE.MeshStandardMaterial({ color: 0x7a6446, roughness: 1, metalness: 0, side: THREE.DoubleSide });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+// 水深图：把「海平面 − 地面高度」烘成一张贴图（只在岛的地面网格范围里），海面着色器按它画浅水的颜色、
+// 透明度和岸边的泡沫。按像素插值，岸线是平滑的曲线，和网格的疏密无关
+function depthTexture(cfg, sim) {
+  const isl = cfg.island;
+  const dom = isl.grid;
+  const poly = machineOutline(sim, -0.4);
+  const NX = 448;
+  const NZ = Math.round((NX * (dom.z1 - dom.z0)) / (dom.x1 - dom.x0));
+  const data = new Uint8Array(NX * NZ * 4);
+  for (let j = 0; j < NZ; j++) {
+    const z = dom.z0 + ((j + 0.5) / NZ) * (dom.z1 - dom.z0);
+    for (let i = 0; i < NX; i++) {
+      const x = dom.x0 + ((i + 0.5) / NX) * (dom.x1 - dom.x0);
+      // 机身占的地方算陆地（海面在那里完全不画）
+      const d = inPoly(poly, x, z) ? -1 : isl.seaY - groundAt(cfg, x, z);
+      const k = (j * NX + i) * 4;
+      // r：水深（−0.5 ~ 3.5 映射到 0 ~ 255）
+      data[k] = Math.max(0, Math.min(255, Math.round(((d + 0.5) / 4) * 255)));
+      data[k + 1] = 0;
+      data[k + 2] = 0;
+      data[k + 3] = 255;
+    }
+  }
+  const tex = new THREE.DataTexture(data, NX, NZ, THREE.RGBAFormat);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  return { tex, dom };
+}
+
+function inPoly(poly, x, z) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, zi] = poly[i];
+    const [xj, zj] = poly[j];
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+  }
+  return inside;
 }
 
 // ---------- 悬崖面 + 石唇 ----------
@@ -271,8 +479,9 @@ function buildCliff(cfg, sim, mountain, rockMat) {
 
 // ---------- 海 ----------
 
-function buildSea(cfg, uniforms) {
+function buildSea(cfg, sim, uniforms) {
   const isl = cfg.island;
+  const depth = depthTexture(cfg, sim);
   const S = 320;
   const geo = new THREE.PlaneGeometry(S, S, 96, 96);
   geo.rotateX(-Math.PI / 2);
@@ -300,16 +509,51 @@ function buildSea(cfg, uniforms) {
     roughness: 0.32,
     metalness: 0.05,
     normalMap: nm,
-    normalScale: new THREE.Vector2(0.3, 0.3),
+    normalScale: new THREE.Vector2(0.17, 0.17),
     transparent: true,
     opacity: 0.84,
     depthWrite: false,
   });
-  // 浅水的地方透一点（下面的沙滩看得见），波纹的法线贴图两层反向滚动
+  // 按水深图（depthTexture）上色：岸边透明、浅水青绿、深一点变蓝，岸线上一道会动的白泡沫 + 外面一两道往岸上推的浪线；
+  // 波纹的法线贴图两层反向滚动
+  const dom = depth.dom;
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = uniforms.uTime;
+    sh.uniforms.uDepth = { value: depth.tex };
+    sh.uniforms.uDom = { value: new THREE.Vector4(dom.x0, dom.z0, 1 / (dom.x1 - dom.x0), 1 / (dom.z1 - dom.z0)) };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSeaWP;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSeaWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime;')
+      .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform sampler2D uDepth;\nuniform vec4 uDom;\nvarying vec3 vSeaWP;')
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        {
+          vec2 duv = vec2((vSeaWP.x - uDom.x) * uDom.z, (vSeaWP.z - uDom.y) * uDom.w);
+          // 网格范围的边上地面已经到最深（海平面以下 2.4），往外按 2.4 接上，不留一圈色差
+          vec2 edge = min(duv, 1.0 - duv);
+          float inDom = smoothstep(0.0, 0.03, min(edge.x, edge.y));
+          float dep = mix(2.4, texture2D(uDepth, clamp(duv, 0.0, 1.0)).r * 4.0 - 0.5, inDom);
+          // 浪：水深在岸边来回涨落一点
+          float swell = 0.05 * sin(uTime * 1.3 + vSeaWP.x * 0.35 + vSeaWP.z * 0.27);
+          float d = dep - swell;
+          vec3 shallow = vec3(0.30, 0.78, 0.70);
+          vec3 lagoon = vec3(0.05, 0.55, 0.62);
+          vec3 col = mix(shallow, lagoon, smoothstep(0.05, 1.3, d));
+          col = mix(col, diffuseColor.rgb, smoothstep(0.9, 2.2, d));
+          // 岸线上的泡沫：一条软边 + 碎花边
+          float lace = 0.55 + 0.45 * sin(vSeaWP.x * 3.1 + vSeaWP.z * 2.3 - uTime * 2.2) * sin(vSeaWP.z * 2.7 - vSeaWP.x * 1.3 + uTime * 1.4);
+          float foam = (1.0 - smoothstep(0.0, 0.16, d)) * smoothstep(-0.06, 0.02, d);
+          // 往岸上推的浪线（离岸越近越密，深水里没有）
+          float wl = sin(d * 9.0 + uTime * 2.4);
+          foam += smoothstep(0.82, 0.97, wl) * (1.0 - smoothstep(0.15, 0.75, d)) * 0.6 * lace;
+          col = mix(col, vec3(0.97, 0.99, 1.0), clamp(foam * (0.6 + 0.4 * lace), 0.0, 1.0));
+          diffuseColor.rgb = col;
+          // 岸边（水很浅）透明，水下的沙子看得见；离岸越远越不透明
+          diffuseColor.a = clamp(mix(0.18, opacity, smoothstep(0.0, 1.1, d)) + foam * 0.8, 0.0, 1.0) * smoothstep(-0.08, 0.0, d);
+        }`,
+      )
       .replace(
         '#include <normal_fragment_maps>',
         `vec3 mapN = texture2D( normalMap, vNormalMapUv + vec2(uTime * 0.012, uTime * 0.007) ).xyz * 2.0 - 1.0;
@@ -501,12 +745,13 @@ export function buildIsland({ scene, sim, cfg }) {
   rockMap.repeat.set(1, 1);
   const rockMat = new THREE.MeshStandardMaterial({ map: rockMap, color: 0xb8aa98, roughness: 0.92 });
   const ground = buildGround(cfg, sim, uniforms);
-  const sea = buildSea(cfg, uniforms);
+  const floor = buildFloor(cfg, sim);
+  const sea = buildSea(cfg, sim, uniforms);
   const [cliff, lipTop] = buildCliff(cfg, sim, sim.ext.mountain, rockMat);
   const palms = buildPalms(cfg, uniforms);
   const rocks = buildRocks(cfg, rockMat);
   const gulls = buildGulls();
-  scene.add(ground, sea, cliff, lipTop, ...palms.meshes, rocks, gulls.group);
+  scene.add(ground, floor, sea, cliff, lipTop, ...palms.meshes, rocks, gulls.group);
   return {
     ground,
     sea,
