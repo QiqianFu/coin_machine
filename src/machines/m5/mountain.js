@@ -12,6 +12,9 @@
 import * as THREE from 'three';
 import { fbm, ridged, iceSlopeTexture, neonSign, flakeTexture, auroraTexture } from './snowArt.js';
 import { box, cyl, lathe, rod, ring, ball, merge, TAU, DEG } from './kit.js';
+import { createPines } from '../../scenery/pine.js';
+import { createRocks } from '../../scenery/rocks.js';
+import { loadPerfMode } from '../../perf.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 // 沟顶后面那道冰壁（显示器嵌在里面）：半宽、顶的高度
@@ -111,6 +114,8 @@ export function buildMountain({ scene, view, sim, cfg, M, parts, bulbs, root }) 
   // 接币板的板面（世界坐标里的一条斜线）：山脚不能伸到板前面
   const cb = Math.cos(bc.yaw);
   const sb = Math.sin(bc.yaw);
+  // 左翼（接币板 + 两边的冰岩柱）在它自己坐标里的半宽：冰岩柱外沿是 W + 0.7 ~ 1.1 再加锯齿
+  const W_WING = bc.halfW + 1.35;
   const boardZAt = (x) => {
     // 板面 z = origin.z − lx·sin(yaw)，lx = (x − origin.x)/cos(yaw)
     const lx = (x - bc.origin.x) / cb;
@@ -150,7 +155,12 @@ export function buildMountain({ scene, view, sim, cfg, M, parts, bulbs, root }) 
       if (Math.abs(x) < BACK + 0.25) return -20;
       const lip = Math.min(h, lipH(x) + Math.max(0, Math.abs(x) - 5.2) * 2.3);
       h = Math.min(h, lip - (z - wallZ) * 1.6);
-      if (x < 0 && z > boardZAt(x) - 1.3) return -20;
+      // 接币板前面挖掉；板的右边（板和机身之间）不挖，让山脚接着往前、往下延伸，把机身和左翼之间那道空档填上
+      if (x < 0 && z > boardZAt(x) - 1.3) {
+        const dx = x - bc.origin.x;
+        const dz = z - bc.origin.z;
+        if (dx * cb - dz * sb < W_WING) return -20;
+      }
       if (x > 0 && Math.hypot(x - C.x, z - C.z) < 5.2) return -20;
     }
     // 金库的平台
@@ -175,6 +185,8 @@ export function buildMountain({ scene, view, sim, cfg, M, parts, bulbs, root }) 
     return h;
   };
 
+  const quality = loadPerfMode();
+  const seam = [];
   {
     const X0 = -22;
     const X1 = 22;
@@ -243,8 +255,26 @@ export function buildMountain({ scene, view, sim, cfg, M, parts, bulbs, root }) 
     geo.setIndex(idx);
     const m = new THREE.Mesh(geo, mats.terrain);
     m.receiveShadow = true;
-    m.castShadow = true;
+    // 山体不投影（阴影那一遍省 1.2 万个三角形）：山在机器后面，主光从前上方来，它的影子基本只落在它自己身上
+    m.castShadow = false;
     root.add(m);
+    // 山脚的切口：后挡板以前、被机身 / 接币板 / 冰湖挖掉的那一圈网格边（有效顶点旁边就是挖掉的格子）。
+    // 这条边是 0.42 一格的锯齿，近看是拼接缝，雪岩就沿着它撒（见下面「雪岩」）
+    for (let j = 0; j < nz; j++) {
+      for (let i = 0; i < nx; i++) {
+        const k = map[j * nx + i];
+        if (k < 0) continue;
+        const z = Z0 + j * STEP_Z;
+        if (z < wallZ - 0.6) continue;
+        let cut = j === nz - 1; // 网格最前面那一排也是切口
+        for (const [di, dj] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+          const ii = i + di;
+          const jj = j + dj;
+          if (ii >= 0 && ii < nx && jj >= 0 && jj < nz && map[jj * nx + ii] < 0) cut = true;
+        }
+        if (cut) seam.push({ x: pos[k * 3], y: pos[k * 3 + 1], z, gx: X0 + i * STEP_X });
+      }
+    }
   }
 
   // ================= 冰沟（物理那张网格）=================
@@ -349,13 +379,15 @@ export function buildMountain({ scene, view, sim, cfg, M, parts, bulbs, root }) 
     barrel.position.y = 0.1;
     const housing = new THREE.Mesh(merge([cyl(0.5, 0.5, -0.55, 0.2, 28).rotateX(Math.PI / 2)]), mats.stripe);
     housing.castShadow = true;
-    const nozzle = new THREE.Mesh(merge([cyl(0.46, 0.5, 0.2, 0.86, 28, true).rotateX(Math.PI / 2), ring(0.5, 0.05, V(0, 0, 0.2), AXIS_Z, 28, 6), ring(0.5, 0.05, V(0, 0, -0.55), AXIS_Z, 28, 6)]), M.chrome);
+    // 喷口 + 两道箍 + 风扇罩的后盖（镀铬的圆盖，和喷口合成一个网格，少一次绘制）
+    const nozzle = new THREE.Mesh(
+      merge([cyl(0.46, 0.5, 0.2, 0.86, 28, true).rotateX(Math.PI / 2), ring(0.5, 0.05, V(0, 0, 0.2), AXIS_Z, 28, 6), ring(0.5, 0.05, V(0, 0, -0.55), AXIS_Z, 28, 6), new THREE.CircleGeometry(0.48, 24).rotateY(Math.PI).translate(0, 0, -0.56)]),
+      M.chrome,
+    );
     nozzle.castShadow = true;
-    // 风扇罩的后盖（格栅）
-    const grill = new THREE.Mesh(new THREE.CircleGeometry(0.48, 24).translate(0, 0, -0.56).rotateY(Math.PI), mats.rock);
     muzzleMat = lit(0xaaf6ff);
     const muzzle = new THREE.Mesh(ring(0.47, 0.055, V(0, 0, 0.88), AXIS_Z, 32, 8), muzzleMat);
-    barrel.add(housing, nozzle, grill, muzzle);
+    barrel.add(housing, nozzle, muzzle);
     // 喂料管：从炮身后面弯下去钻进冰壁
     const hose = new THREE.Mesh(
       new THREE.TubeGeometry(new THREE.CatmullRomCurve3([V(0, 0.1, -0.55), V(0, 0.0, -1.0), V(0, -0.2, -1.5), V(0, 0.4, -2.2)]), 20, 0.16, 10),
@@ -510,43 +542,82 @@ export function buildMountain({ scene, view, sim, cfg, M, parts, bulbs, root }) 
     parts.add('crystal', merge(geos));
   }
 
-  // ================= 雪松（山脚上几棵，挂着小灯泡）=================
+  // ================= 雪松（scenery/pine.js：下垂的分瓣枝裙 + 着色器积雪，整片林子一次绘制）=================
+  // [x, z, 大小, 挂不挂灯串]。高 = 3.1 × 大小。避开冰沟（|x| < 5.2）、沟沿灯带的山脊线（x ≈ ±5.6 ~ 6.8）、金库平台、
+  // 飘台的冰台、两翼背后的冰崖；近处几棵挂灯串，远处的只是树
+  const pineList = [
+    [-7.6, -4.6, 0.95, 1],
+    [-8.9, -6.3, 1.2, 1],
+    [-7.9, -8.3, 0.8, 0],
+    [7.4, -4.4, 0.9, 1],
+    [8.7, -6.1, 1.1, 1],
+    [-10.6, -10.4, 1.0, 0],
+    [-11.4, -12.6, 1.4, 1],
+    [-13.0, -11.0, 0.85, 0],
+    [11.4, -11.4, 1.0, 0],
+    [12.8, -13.2, 1.3, 1],
+    [14.2, -11.6, 0.9, 0],
+    [-15.6, -14.2, 1.5, 1],
+    [-17.2, -12.8, 1.0, 0],
+    [16.2, -15.0, 1.4, 1],
+    [-18.6, -6.8, 1.3, 1],
+    [-20.0, -9.0, 1.0, 0],
+    [18.6, -6.4, 1.2, 1],
+    [20.0, -9.4, 1.0, 0],
+  ].filter(([x, z]) => H(x, z) > -10);
+  // 一棵树在画面上一百来个像素：比画质档低一档（high 档每棵约 2600 个三角形，十几棵 4.7 万；按 high 是 12.5 万）
+  const pines = createPines({
+    trees: pineList.map(([x, z, s], k) => ({ x, z, y: H(x, z) - 0.15, height: 3.1 * s, seed: 101 + k * 17 })),
+    snow: 0.85,
+    seed: 5,
+    quality: quality === 'high' ? 'mid' : 'low',
+    // 夜里冷光下的雪松：针叶偏蓝绿、暗一点，和冰蓝的山体对得上
+    colors: { needle: 0x1b4a3e, tip: 0x3f7f66, trunk: 0x3b2c26 },
+  });
+  root.add(pines.mesh);
+  pineList.forEach(([, , , lights], i) => {
+    if (lights) chainPts(pines.garland(i, { turns: 2.3, phase: i * 1.7, out: 0.03 }), 0.36);
+  });
+
+  // ================= 雪岩（scenery/rocks.js 的 kind: 'snow'）=================
+  // 沿山脚切口（机身两侧、接币板后面、冰湖外圈）撒一串，盖住山体网格和机身 / 两翼之间的锯齿缝；
+  // 再在雪松脚下、冰晶簇旁边零星放几块。冰沟里带碰撞的雪包、冰棱是物理网格，不在这里
+  let rocks = null;
   {
-    const trees = [
-      [-7.2, -4.0, 1.0],
-      [-8.4, -5.6, 1.2],
-      [6.9, -4.2, 0.9],
-      [8.0, -5.8, 1.1],
-      [-11.0, -12.5, 1.4],
-      [12.6, -13, 1.3],
-      [-15.5, -14, 1.5],
-      [16, -15, 1.4],
-      [-18.5, -6.5, 1.3],
-      [18.5, -6, 1.2],
+    const rnd = mulberry(29);
+    const items = [];
+    const near = (x, z, d) => items.some((it) => Math.hypot(it.x - x, it.z - z) < d);
+    for (const p of seam) {
+      // 冰崖顶（沟口那一排）不撒：那是推币机正后方
+      if (Math.abs(p.gx) < 5.4) continue;
+      if (near(p.x, p.z, 0.85)) continue;
+      const size = 0.38 + 0.5 * rnd() ** 1.5;
+      items.push({ x: p.x, z: p.z, y: p.y - 0.3 * size, size, squash: 0.75 + 0.3 * rnd() });
+    }
+    // 机身和左翼之间那道楔形的空档（山脚在那里只有 −5 ~ −8 高，侧面低角度看是个黑坑）：堆一堆大雪岩，顶到左翼雪堆的高度
+    for (let z = -4.1; z < -0.6; z += 0.75) {
+      for (let x = -5.6; x > -8.5; x -= 0.8) {
+        const dx = x - bc.origin.x;
+        const dz = z - bc.origin.z;
+        if (dx * cb - dz * sb < W_WING + 0.15) continue; // 不伸到接币板前面
+        const size = 0.8 + 0.6 * rnd();
+        items.push({ x: x + 0.25 * (rnd() - 0.5), z: z + 0.25 * (rnd() - 0.5), y: -5.6 + 0.5 * rnd(), size, squash: 0.8 + 0.3 * rnd() });
+      }
+    }
+    // 雪松脚下、冰晶旁边
+    const extra = [
+      ...pineList.map(([x, z, s]) => [x + 0.9 * s, z + 0.6 * s, 0.35 * s]),
+      [-9.0, -5.6, 0.5], [9.2, -5.4, 0.45], [-12.4, -7.2, 0.6], [11.2, -8.6, 0.5], [-6.9, -10.5, 0.45], [7.4, -12.6, 0.4],
     ];
-    const green = [];
-    const white = [];
-    for (const [x, z, s] of trees) {
+    for (const [x, z, size] of extra) {
       const y = H(x, z);
       if (y < -10) continue;
-      parts.add('rock', cyl(0.12 * s, 0.14 * s, y - 0.2, y + 0.5 * s, 6).translate(x, 0, z));
-      for (let k = 0; k < 3; k++) {
-        const r = (0.95 - k * 0.25) * s;
-        const y0 = y + (0.4 + k * 0.62) * s;
-        green.push(new THREE.ConeGeometry(r, 1.0 * s, 8).translate(x, y0 + 0.5 * s, z));
-        white.push(new THREE.ConeGeometry(r * 0.62, 0.42 * s, 8).translate(x, y0 + 0.86 * s, z));
-      }
-      // 树上的灯串：绕着树一圈螺旋
-      const pts = [];
-      for (let t = 0; t <= 1; t += 0.05) {
-        const a = t * TAU * 2.2;
-        const r = (1.0 - 0.8 * t) * 0.9 * s;
-        pts.push(V(x + r * Math.cos(a), y + (0.55 + t * 1.9) * s, z + r * Math.sin(a)));
-      }
-      chainPts(pts, 0.34);
+      items.push({ x, z, y: y - 0.25 * size, size });
     }
-    parts.add('pine', merge(green));
-    parts.add('snow', merge(white));
+    // 小石头在画面上只有十几个像素：比画质档低一档就够（high 档每块 320 个三角形）
+    const rq = quality === 'high' ? 'mid' : 'low';
+    rocks = createRocks({ items, kind: 'snow', seed: 13, quality: rq, topColor: 0xe8f1ff });
+    root.add(rocks.mesh);
   }
 
   // ================= 两条山脊上的灯串 =================
@@ -588,28 +659,32 @@ export function buildMountain({ scene, view, sim, cfg, M, parts, bulbs, root }) 
   root.add(flakes);
 
   // ================= 极光（山后面，加法混合，慢慢流动）=================
+  // 两条带子合成一个网格、一个材质（一次绘制）；第二条的 uv 错开半张贴图，看起来不是同一条
   const aurora = [];
   {
-    const tx = auroraTexture();
+    const t = auroraTexture();
+    t.repeat.set(1.3, 1);
+    const mat = new THREE.MeshBasicMaterial({ map: t, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
+    const geos = [];
     for (const [x, y, z, w, h, ry, k] of [
       [-6, 15, -24, 46, 12, 0.08, 0],
       [8, 17, -26, 40, 10, -0.1, 1],
     ]) {
-      const t = tx.clone();
-      t.needsUpdate = true;
-      t.repeat.set(1.3, 1);
-      const mat = new THREE.MeshBasicMaterial({ map: t, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
       const geo = new THREE.PlaneGeometry(w, h, 40, 1);
       // 弯成波浪形的带子
       const p = geo.attributes.position;
       for (let i = 0; i < p.count; i++) p.setZ(i, 2.5 * Math.sin(p.getX(i) * 0.22 + k));
-      const m = new THREE.Mesh(geo, mat);
-      m.position.set(x, y, z);
-      m.rotation.y = ry;
-      m.renderOrder = -30;
-      root.add(m);
-      aurora.push({ m, t, k });
+      const uv = geo.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * (k ? 0.85 : 1) + k * 0.5);
+      geo.rotateY(ry);
+      geo.translate(x, y, z);
+      geos.push(geo);
     }
+    const m = new THREE.Mesh(merge(geos), mat);
+    m.renderOrder = -30;
+    m.frustumCulled = false;
+    root.add(m);
+    aurora.push({ m, t, k: 0 });
   }
 
   // ================= 灯 =================
@@ -653,6 +728,8 @@ export function buildMountain({ scene, view, sim, cfg, M, parts, bulbs, root }) 
     framePoints,
     turret,
     H,
+    pines,
+    rocks,
     update(dt, rules) {
       time += dt;
       // 雪炮的姿态

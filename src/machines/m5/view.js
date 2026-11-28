@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import { CatchBoard } from './board.js';
 import { buildCabinet, WING } from './cabinet.js';
 import { buildMountain } from './mountain.js';
+import { buildIceLake } from './iceLake.js';
 import { iceFallTexture } from './snowArt.js';
 import { Parts, glassMaterial, merge, box, cyl, lathe, rod, ring, ball, tube, quad, TAU, DEG } from './kit.js';
 import { slopeTexture, discTexture, bandTexture, bowlTexture, ballTexture, signCanvas, prizeColor } from './art.js';
@@ -106,6 +107,9 @@ export function createM5View(ctx) {
   const bulbs = [];
   const cab = buildCabinet({ cfg, sim, disc, parts, bulbs });
   const { ML, MR, MRi } = cab;
+  // 右翼的冰湖（冰面的材质在 iceLake.js）：外沿伸进湖岸的雪堆下面，内沿压在盘的座圈下面
+  const iceLake = buildIceLake({ center: cab.lakeCenter, y: cab.lakeY, r0: cab.Rc - 0.02, r1: cab.lakeR + 0.1 });
+  root.add(iceLake.mesh);
   // 雪山：山体、冰沟、冰崖、雪炮、嵌在冰壁里的显示器、灯和雪花（m5/mountain.js）
   const mountain = buildMountain({ scene, view, sim, cfg, M, parts, bulbs, root });
   const MM = mountain.mats;
@@ -318,15 +322,16 @@ export function createM5View(ctx) {
     signMesh.scale.setScalar(0.62);
     signMesh.position.set(0, bc.height + 1.1, WING.front + 1.6);
     signMesh.renderOrder = 6;
-    // 计数牌后面一块深蓝的冰板（雪是白的，不垫一块看不清字）
+    // 计数牌后面一块深蓝的冰板（雪是白的，不垫一块看不清字）+ 上下两道霓虹边：并进机身的 dark / ledL 两组（少两次绘制）
     {
       const pw = sw * 0.62 + 0.3;
       const ph = (sw / sign.aspect) * 0.62 + 0.25;
-      const plate = new THREE.Mesh(box(-pw / 2, pw / 2, -ph / 2, ph / 2, -0.12, -0.02), new THREE.MeshStandardMaterial({ color: 0x0b1f40, roughness: 0.3, metalness: 0.3, emissive: 0x04102a }));
-      plate.position.copy(signMesh.position);
-      const edge = new THREE.Mesh(merge([box(-pw / 2, pw / 2, ph / 2 - 0.05, ph / 2, -0.03, 0.0), box(-pw / 2, pw / 2, -ph / 2, -ph / 2 + 0.05, -0.03, 0.0)]), mats.ledL);
-      edge.position.copy(signMesh.position);
-      boardGroup.add(plate, edge);
+      const sp = signMesh.position;
+      parts.frame(ML);
+      parts.add('dark', box(-pw / 2, pw / 2, -ph / 2, ph / 2, -0.12, -0.02).translate(sp.x, sp.y, sp.z));
+      parts.add('ledL', box(-pw / 2, pw / 2, ph / 2 - 0.05, ph / 2, -0.03, 0.0).translate(sp.x, sp.y, sp.z));
+      parts.add('ledL', box(-pw / 2, pw / 2, -ph / 2, -ph / 2 + 0.05, -0.03, 0.0).translate(sp.x, sp.y, sp.z));
+      parts.frame(null);
     }
     boardGroup.add(signMesh);
 
@@ -592,6 +597,20 @@ export function createM5View(ctx) {
     grp.add(new THREE.Mesh(merge(icicles), MM.crystal));
   }
 
+  // 玩到一半才第一次露面的东西（大奖盘出结果的高亮、接到球荡开的光圈）平时是 visible = false，
+  // renderer.compile 只编译看得见的物体，所以第一次出现时会现编着色器、卡一下。换皮做完的那一帧把它们临时打开、
+  // 整个场景编译一遍（已经编过的程序直接命中缓存），再关回去
+  function precompileHidden() {
+    if (!view.renderer || !view.camera) return;
+    const hidden = [catchRing, ...slots.map((s) => s.mesh)].filter((o) => o && !o.visible);
+    for (const o of hidden) o.visible = true;
+    try {
+      view.renderer.compile(scene, view.camera);
+    } finally {
+      for (const o of hidden) o.visible = false;
+    }
+  }
+
   // 路径（一路往下）降到高度 y 时的弧长
   function pathAtY(p, y) {
     let lo = 0;
@@ -625,7 +644,6 @@ export function createM5View(ctx) {
     add('rock', MM.rock, { cast: true, receive: true });
     add('ice', MM.ice, { cast: true, receive: true });
     add('snow', MM.snow, { cast: true, receive: true });
-    add('pine', new THREE.MeshStandardMaterial({ color: 0x1f6a4a, roughness: 0.8 }), { cast: true });
     add('stripe', MM.stripe, { cast: true });
     add('neonC', MM.neonC);
     add('neonM', MM.neonM);
@@ -637,15 +655,26 @@ export function createM5View(ctx) {
   }
 
   // ================= 灯泡 =================
-  // 所有灯泡一个 InstancedMesh；追逐靠改每颗的颜色（只在走了一格或者模式变了的时候改）
-  const bulbMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.105, 8, 6), lit(0xffffff), bulbs.length);
+  // 所有灯泡一组点精灵（一颗 = 一个顶点；以前是每颗 80 个三角形的小球，五百多颗 4.5 万个三角形）。
+  // 灯泡本来就不受光（纯色小圆点），圆形贴图 + alphaTest 画出来和小球一样，不用排序。
+  // 追逐靠改每颗的颜色（只在走了一格或者模式变了的时候改）
+  const BULB_D = 0.21; // 灯泡直径（世界单位）
+  const bulbPos = new Float32Array(bulbs.length * 3);
+  const bulbCol = new Float32Array(bulbs.length * 3);
   bulbs.forEach((b, i) => {
-    bulbMesh.setMatrixAt(i, tmpM.makeTranslation(b.x, b.y, b.z));
-    bulbMesh.setColorAt(i, tmpC.setRGB(1, 0.8, 0.4));
+    bulbPos.set([b.x, b.y, b.z], i * 3);
+    bulbCol.set([1, 0.8, 0.4], i * 3);
   });
+  const bulbGeo = new THREE.BufferGeometry();
+  bulbGeo.setAttribute('position', new THREE.BufferAttribute(bulbPos, 3));
+  bulbGeo.setAttribute('color', new THREE.BufferAttribute(bulbCol, 3));
+  const bulbMat = new THREE.PointsMaterial({ map: bulbSprite(), vertexColors: true, size: BULB_D, sizeAttenuation: true, alphaTest: 0.5, toneMapped: false });
+  const bulbMesh = new THREE.Points(bulbGeo, bulbMat);
   bulbMesh.frustumCulled = false;
   root.add(bulbMesh);
+  const bulbColor = bulbGeo.attributes.color;
   let bulbKey = '';
+  let bulbFov = 0;
 
   // ================= 点光源（不投影） =================
   const boardLamp = new THREE.PointLight(0xdfe6ff, 34, 24, 1.4);
@@ -744,9 +773,11 @@ export function createM5View(ctx) {
 
       // ---- 雪山（雪炮、雪花、极光）----
       mountain.update(dt, rules);
+      iceLake.update(time);
       if (!vaultSkinned && view.finale) {
         vaultSkinned = true;
         skinFinale(view.finale);
+        precompileHidden();
       }
 
       // ---- 篮子 ----
@@ -947,12 +978,36 @@ export function createM5View(ctx) {
             if (tb) tmpC.lerp(themeColor, 0.75);
             tmpC.multiplyScalar(on ? 1.0 : raining ? 0.34 : 0.2);
           }
-          bulbMesh.setColorAt(i, tmpC);
+          bulbColor.setXYZ(i, tmpC.r, tmpC.g, tmpC.b);
         }
-        bulbMesh.instanceColor.needsUpdate = true;
+        bulbColor.needsUpdate = true;
+      }
+      // 点精灵的大小按像素算（size × 画面半高 / 距离），没有乘 1 / tan(半视角)：视角变了要跟着换算，灯泡才和原来的小球一样大
+      const cam = view.camera;
+      if (cam && cam.fov !== bulbFov) {
+        bulbFov = cam.fov;
+        bulbMat.size = BULB_D / Math.tan((cam.fov * DEG) / 2);
       }
     },
   };
+}
+
+// 灯泡的点精灵：中间亮、边上一圈稍暗的实心圆（alphaTest 切边，不用透明排序）
+function bulbSprite() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  const gr = g.createRadialGradient(26, 26, 2, 32, 32, 30);
+  gr.addColorStop(0, '#ffffff');
+  gr.addColorStop(0.55, '#f2f2f2');
+  gr.addColorStop(1, '#b8b8b8');
+  g.fillStyle = gr;
+  g.beginPath();
+  g.arc(32, 32, 30, 0, Math.PI * 2);
+  g.fill();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }
 
 // ---------- 大奖盘用的几何（做法同 src/towerView.js）----------

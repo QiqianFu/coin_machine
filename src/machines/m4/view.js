@@ -26,6 +26,7 @@ import { buildHoopBasket } from '../common/hoopBasketView.js';
 import { Display } from './display.js';
 import { pocketRingTexture, blackBallTextures } from './textures.js';
 import { buildIsland, caveBox } from './island.js';
+import { cullSceneLights } from './lightCull.js';
 import { heightAt } from './mountain.js';
 import { plankTexture, stoneTexture, rockTexture, friezeTexture, sailTexture, signTexture, SIGN_W, SIGN_H, compassRingTexture, chartTexture } from './islandTextures.js';
 
@@ -190,7 +191,7 @@ export class M4View {
     this.bulbs = []; // 所有灯泡：{ p（世界坐标）, s（大小）, grp, i, n }
     this.flames = []; // 火把的火苗 { mesh, ph }
 
-    this.island = buildIsland({ scene, sim, cfg });
+    this.island = buildIsland({ scene, sim, cfg, camera: view.camera });
     this.H = this.island.height;
     this._wheelPlacement();
     this._tweakCore();
@@ -236,10 +237,8 @@ export class M4View {
     const cup = new THREE.CylinderGeometry(0.17, 0.1, 0.24, 8, 1, true);
     cup.translate(x, top.y + 0.08, z);
     this.addW('straw', cup);
-    const f = new THREE.Mesh(this.flameGeo, this.mat.flame);
-    f.position.set(x, top.y + 0.24, z);
-    this.scene.add(f);
-    this.flames.push({ mesh: f, ph: x * 1.7 + z * 0.9 });
+    // 火苗：所有火把合成一个 InstancedMesh（第四期，原来 12 个网格 12 次绘制），在 _buildBulbs 里建
+    this.flames.push({ p: new THREE.Vector3(x, top.y + 0.24, z), ph: x * 1.7 + z * 0.9 });
     return top;
   }
 
@@ -1190,16 +1189,7 @@ export class M4View {
       const collar = new THREE.CylinderGeometry(0.9 * s, 0.5, 0.16, 24);
       collar.translate(dk.x, colTop - 0.08, dk.z);
       this.addW('brass', collar, ring(0.5, 0.05, new THREE.Vector3(dk.x, stackTop + 0.3, dk.z), UP, 20, 6));
-      // 礁石柱脚下几块碎石（半埋在海里）
-      let sd = 3;
-      const rnd = () => ((sd = (sd * 1664525 + 1013904223) >>> 0) / 4294967296);
-      for (const [dx, dz, r] of [[1.9, 1.4, 0.55], [-1.7, 1.9, 0.45], [2.2, -1.2, 0.4]]) {
-        const b = new THREE.DodecahedronGeometry(r, 0);
-        b.scale(1, 0.7, 1);
-        b.rotateY(rnd() * TAU);
-        b.translate(dk.x + dx, sea - 0.05, dk.z + dz);
-        this.addW('islandRock', b);
-      }
+      // 礁石柱脚下几块碎石：第四期并进了 island.js 的礁石（createRocks reef，有水线湿痕）
     }
   }
 
@@ -1268,7 +1258,8 @@ export class M4View {
 
   _buildBulbs() {
     const n = this.bulbs.length;
-    const mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.1, 10, 7), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), n);
+    // 灯泡在画面上只有几个像素：8×5 段（64 个三角形，原来 10×7 是 120 个）
+    const mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.1, 8, 5), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), n);
     mesh.frustumCulled = false;
     const q = new THREE.Quaternion();
     this.bulbs.forEach((b, i) => {
@@ -1279,6 +1270,12 @@ export class M4View {
     mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
     this.bulbMesh = mesh;
     this.scene.add(mesh);
+    // 火苗（火把）
+    const fm = new THREE.InstancedMesh(this.flameGeo, this.mat.flame, this.flames.length);
+    fm.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    fm.frustumCulled = false;
+    this.flameMesh = fm;
+    this.scene.add(fm);
   }
 
   // ---------- 球 / 山上的硬币 ----------
@@ -1678,6 +1675,12 @@ export class M4View {
     const sb = lot.superBlend || 0;
     const M = this.mat;
     if (!this._finaleDone) this._reskinFinale();
+    // 点光源出了范围就不算（lightCull.js）：第一帧（金库 / 飘台 / 老虎机都建好、换好皮之后）扫一遍，以后每 2 秒补一次新出现的材质
+    if (!(this._cullT > 0)) {
+      cullSceneLights(this.scene);
+      this._cullT = 2;
+    }
+    this._cullT -= dt;
     this._drawVaultPlate();
     if (this.hazardMat) {
       const h = this.M.hazard.color;
@@ -1709,10 +1712,12 @@ export class M4View {
     this.wheelLamp.color.setRGB(1, 0.94, 0.86).lerp(B_GOLD, sb * 0.6);
     // 火把：火苗抖、火光跟着闪
     const flick = (ph) => 0.75 + 0.15 * Math.sin(t * 11 + ph) + 0.1 * Math.sin(t * 23 + ph * 1.7);
-    for (const f of this.flames) {
+    this.flames.forEach((f, i) => {
       const k = flick(f.ph);
-      f.mesh.scale.set(0.9 + 0.15 * (1 - k), k * 1.3, 0.9 + 0.15 * (1 - k));
-    }
+      this._m4.compose(f.p, this._q.identity(), this._v.set(0.9 + 0.15 * (1 - k), k * 1.3, 0.9 + 0.15 * (1 - k)));
+      this.flameMesh.setMatrixAt(i, this._m4);
+    });
+    this.flameMesh.instanceMatrix.needsUpdate = true;
     M.flame.color.copy(B_FIRE).lerp(B_GOLD, sb * 0.6).lerp(this.themeColor, tk * 0.4).multiplyScalar(1.1 + fl * 0.6);
     this.fireLights[0].intensity = 16 * flick(0.3) + 10 * fl;
     this.fireLights[1].intensity = 10 * flick(2.1) + 8 * this.basketFlash;
