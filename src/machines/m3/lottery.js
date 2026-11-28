@@ -6,7 +6,7 @@
 //   · 把星轮的事件翻译成规则层的事件（feed / start / result / mode），按落坑那一刻外圈的模式查奖励表
 //   · 奖励表里规则层不认识的几种特效，在这里当场执行：
 //       multi: N   分裂：N 个银球不走进球管（画面上走左边的奖励球管），直接从管口落进盘里（免费再抽 N 次）
-//       rain: N    金币雨：N 枚硬币从星轮底下倾泻到推板上（真的硬币，能被推下去）
+//       rain: N    金币雨：N 枚硬币排进两座设施顶上的售票亭，顺滑梯滑到推板上（真的硬币，能被推下去）
 //       reward.super（普通表里那一格）  进入「流星雨」阶段：外圈换成超级奖励表、反转加速，
 //                  闸门暂停，superBalls 个金球接连落进盘里；金球都落完了再回到普通阶段
 //       more: N    （超级表里）再加 N 个金球，流星雨延长
@@ -85,7 +85,7 @@ export class DiscLottery extends LotteryBase {
     }
     disc.events.length = 0;
 
-    // 金币雨：从星轮底下一枚接一枚倒到推板上
+    // 金币雨：一枚接一枚排进售票亭
     const sim = this.sim;
     if (this.rainLeft > 0 && sim.time >= this._rainAt) {
       this._rain();
@@ -109,19 +109,9 @@ export class DiscLottery extends LotteryBase {
     this.state = disc.inPlay > 0 ? 'spin' : 'idle';
   }
 
+  // 金币雨：不再从星轮底下凭空出现，而是排进两座设施顶上的售票亭，顺滑梯滑下来（m3/sim.js 的 rain()）
   _rain() {
-    const sim = this.sim;
-    const g = sim.cfg.geo;
-    const c = disc0(this.disc);
-    const r = sim.rng;
-    sim.spawnCoin({
-      x: (r() * 2 - 1) * (g.halfW - 1.0),
-      y: c.y - this.disc.layout.Rout - 0.4,
-      z: g.backWallZ + 0.9 + r() * 1.0,
-      vel: { x: (r() * 2 - 1) * 1.5, y: -1, z: 0.5 + r() * 1.5 },
-      angvel: { x: (r() - 0.5) * 6, y: (r() - 0.5) * 6, z: (r() - 0.5) * 6 },
-    });
+    this.sim.ext.rain();
   }
 }
 
-const disc0 = (disc) => disc.layout.center;

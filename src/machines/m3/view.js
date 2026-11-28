@@ -15,7 +15,7 @@
 // 性能：不动的零件按材质合并（金属 / 喷漆 / 图集面板各一个网格），所有灯泡是一个 InstancedMesh，
 // 贴图只画一次（m3/textures.js）。
 import * as THREE from 'three';
-import { CoinRailView } from '../common/coinRailView.js';
+import { buildPark } from './park.js';
 import { buildHoopBasket } from '../common/hoopBasketView.js';
 import { ballTexture } from '../../towerTextures.js';
 import { fieldTexture, ringTexture, glareTexture, signTexture, atlasTexture, ATLAS } from './textures.js';
@@ -67,6 +67,7 @@ const G_BASKET = 4;
 const G_STAR = 5;
 const G_HOPPER = 6;
 const G_WALL = 7;
+const G_STRING = 8;
 
 export function createM3View(ctx) {
   return new M3View(ctx);
@@ -115,17 +116,17 @@ class M3View {
     this._buildBalls();
     this._buildFeed();
     this._buildCabinet();
-    this._buildRails();
+    // 游乐园：两座设施 + 滑梯、摩天轮的轿厢和支架、彩旗灯串、小推车（m3/park.js）
+    this.park = buildPark(this, { HOUSE: G_HOUSE, WALL: G_WALL, PILLAR: G_PILLAR, STRING: G_STRING });
     this._buildBasket();
     this._finishStatic();
     this._buildBulbs();
     this._buildLights();
 
-    // 取景：招牌顶上的星、两个储球斗、翼板的外沿
+    // 取景：招牌顶上的星、两个储球斗、两座设施和地上的小推车
     this.framePoints = [];
-    for (const s of [-1, 1]) {
-      this.framePoints.push(V3(s * 0.5, this.topY, -4.6), V3(s * 7.1, this.hopperTop, PILLAR.z0 + 1.05), V3(s * this.finX, 13.2, -3.9), V3(s * this.finX, 6.4, -3.9));
-    }
+    for (const s of [-1, 1]) this.framePoints.push(V3(s * 0.5, this.topY, -4.6), V3(s * 7.1, this.hopperTop, PILLAR.z0 + 1.05));
+    this.framePoints.push(...this.park.framePoints);
   }
 
   // ---------- 材质 ----------
@@ -557,24 +558,27 @@ class M3View {
       const x0 = s * PILLAR.x0;
       const x1 = s * PILLAR.x1;
       const { z0, z1, top } = PILLAR;
-      // 柱身 + 柱帽
-      P.paint.push(tint(box(x0, x1, -14.5, top, z0, z1), VIOLET));
-      P.metal.push(tint(box(x0 - s * 0.08, x1 + s * 0.08, top, top + 0.2, z0 - 0.06, z1 + 0.07), GOLD));
-      // 正面和外侧面的图案面板：各 3 段
-      const y0 = WALL_TOP + 0.1;
-      const hh = (top - 0.1 - y0) / 3;
-      for (let k = 0; k < 3; k++) {
-        const f = panel(PILLAR.x1 - PILLAR.x0 - 0.16, hh, ATLAS.pillar, A);
-        f.translate((x0 + x1) / 2, y0 + hh * (k + 0.5), z1 + 0.012);
-        P.atlas.push(f);
-        const sd = panel(z1 - z0 - 0.16, hh, ATLAS.side, A);
-        sd.rotateY((s * Math.PI) / 2).translate(x1 + s * 0.012, y0 + hh * (k + 0.5), (z0 + z1) / 2);
-        P.atlas.push(sd);
+      // 格构塔（原来的立柱）：四根角柱 + 每节一副 X 形斜撑，红白相间；柱顶一块金色的平台托着储球斗
+      const xs = [x0 + s * 0.12, x1 - s * 0.12];
+      const zs = [z0 + 0.12, z1 - 0.12];
+      for (const x of xs) for (const z of zs) P.metal.push(tint(box(x - 0.07, x + 0.07, -3.5, top, z - 0.07, z + 0.07), CREAM));
+      const seg = 1.25;
+      let k = 0;
+      for (let y = -3.5; y < top - 0.2; y += seg, k++) {
+        const y1 = Math.min(top, y + seg);
+        const col = k % 2 ? RED : CREAM;
+        // 正面 / 背面 / 两侧各一副 X
+        for (const z of zs) {
+          P.paint.push(tint(rod(V3(xs[0], y, z), V3(xs[1], y1, z), 0.035, 6), col), tint(rod(V3(xs[1], y, z), V3(xs[0], y1, z), 0.035, 6), col));
+        }
+        for (const x of xs) {
+          P.paint.push(tint(rod(V3(x, y, zs[0]), V3(x, y1, zs[1]), 0.035, 6), col), tint(rod(V3(x, y, zs[1]), V3(x, y1, zs[0]), 0.035, 6), col));
+        }
+        P.metal.push(tint(box(x0, x1, y1 - 0.04, y1 + 0.04, z0 + 0.05, z1 - 0.05), GOLD));
       }
-      // 外侧前棱上的霓虹灯带（跟着核心的左青右品红变色）+ 内侧前棱的金边
-      (s < 0 ? P.ledL : P.ledR).push(box(x1 - s * 0.02, x1 + s * 0.08, y0, top - 0.1, z1 - 0.06, z1 + 0.06));
-      P.metal.push(tint(box(x0, x0 + s * 0.08, y0, top - 0.1, z1, z1 + 0.03), GOLD));
-      // 正面一竖排灯
+      P.metal.push(tint(box(x0 - s * 0.08, x1 + s * 0.08, top, top + 0.2, z0 - 0.06, z1 + 0.07), GOLD));
+      // 正面一竖排灯（一段一段往上爬）
+      const y0 = WALL_TOP + 0.1;
       const nb = 22;
       for (let i = 0; i < nb; i++) this._addBulb(s * 6.72, y0 + 0.35 + (i / (nb - 1)) * (top - y0 - 0.7), z1 + 0.05, G_PILLAR, i, nb, s, 0.85);
 
@@ -584,39 +588,6 @@ class M3View {
         P.metal.push(tint(box(s * (bx - 0.22), s * (bx + 0.5), c.y + dy - 0.26, c.y + dy + 0.26, z1 - 0.02, c.z - 0.1), GOLD));
         P.metal.push(tint(sphere(0.09, s * (bx + 0.3), c.y + dy, c.z - 0.1, 10, 8), CHROME));
       }
-      // 星轮的腿：外框底下踩在侧墙顶上
-      {
-        const lx = 4.65;
-        const by = c.y - Math.sqrt(this.bezelR * this.bezelR - lx * lx);
-        P.metal.push(tint(box(s * (lx - 0.3), s * (lx + 0.3), WALL_TOP, by + 0.2, c.z - 0.62, c.z + 0.05), GOLD));
-      }
-
-      // 翼板：立柱外侧的两片亚克力，边上一圈霓虹
-      const fins = [
-        [
-          [6.9, 10.7],
-          [7.5, 11.7],
-          [7.25, 12.25],
-          [7.6, 13.3],
-          [7.2, 13.9],
-          [7.45, 14.9],
-          [6.9, 15.5],
-        ],
-        [
-          [6.9, 4.9],
-          [7.4, 5.9],
-          [7.15, 6.5],
-          [7.5, 7.6],
-          [6.9, 8.5],
-        ],
-      ];
-      fins.forEach((pts, k) => {
-        const mp = pts.map(([x, y]) => [s * x, y]);
-        P.acryl.push(tint(extrudeXY(mp, -4.0, -3.9), (k + (s > 0 ? 1 : 0)) % 2 ? MAGENTA : CYAN));
-        const line = mp.map(([x, y]) => V3(x, y, -3.95));
-        const key = (k + (s > 0 ? 1 : 0)) % 2 ? 'neon1' : 'neon0';
-        for (let i = 0; i < line.length - 1; i++) P[key].push(tint(rod(line[i], line[i + 1], 0.04, 6), (k + (s > 0 ? 1 : 0)) % 2 ? MAGENTA : CYAN));
-      });
     }
     this.finX = 7.65;
 
@@ -642,7 +613,7 @@ class M3View {
     const zs0 = -4.75;
     const zs1 = -4.45;
     const bx = { x0: -hw, x1: hw, y0, y1: yp };
-    const st = signTexture(outline, bx, 'STAR WHEEL', `LEVEL ${this.level.id}`, 6.3, [
+    const st = signTexture(outline, bx, 'CARNIVAL', `LEVEL ${this.level.id}`, 6.3, [
       [-4.6, 16.68, 0.3],
       [4.6, 16.68, 0.3],
       [-1.9, 18.28, 0.15],
@@ -909,6 +880,7 @@ class M3View {
       m.visible = true;
       m.material.color.set(big ? 0xfff0a0 : 0xffffff);
       this.flashes.push({ mesh: m, t: 0, dur: 1.4 });
+      this.park.flashGondola(e.index);
       this.flash = Math.max(this.flash, seg.jackpot ? 1 : 0.55);
       this.kick = Math.max(this.kick, seg.jackpot ? 1.6 : 1);
       if (e.x !== undefined) this.view.burst(e.x, e.y, e.z + 0.5, seg.jackpot ? 40 : 18, big ? 0xffd040 : 0xffffff, seg.jackpot ? 6 : 3.5);
@@ -974,7 +946,7 @@ class M3View {
 
     this._updateBalls(dt);
     this._updateLamps(dt, t, sb, F);
-    for (const rv of this.railViews) rv.update(dt);
+    this.park.update(dt);
   }
 
   _updateBalls(dt) {
@@ -1037,10 +1009,12 @@ class M3View {
     else this.gateMat.color.setRGB(0.5, 0.32, 0.08);
 
     // 进币盒：刚出币的那一边闪一下
-    const lp = this.ext.lastPort;
-    if (lp && lp.t !== this._lastPortT) {
-      this._lastPortT = lp.t;
-      this._houseFlash[lp.side] = 1;
+    // 售票亭：刚放出一枚（玩家币、金库币、金币雨、小球都算）的那一边闪一下
+    for (const ln of this.ext.slides.lanes) {
+      if (ln.lastT !== ln._seenT) {
+        ln._seenT = ln.lastT;
+        this._houseFlash[ln.geo.side] = 1;
+      }
     }
     for (const s of [-1, 1]) this._houseFlash[s] = Math.max(0, this._houseFlash[s] - dt * 4);
 
@@ -1112,6 +1086,12 @@ class M3View {
           let w = (u - t * 0.8) % 1;
           if (w < 0) w += 1;
           c.copy(b.side < 0 ? M.ledL.color : M.ledR.color).multiplyScalar(w > 0.78 ? 1.3 : 0.3);
+          break;
+        }
+        case G_STRING: {
+          // 灯串 / 小推车：彩色，各自慢慢闪
+          const tw = 0.5 + 0.5 * Math.sin(t * 2.6 + b.i * 1.9 + b.x * 0.7);
+          c.setHSL((b.i * 0.143 + t * 0.03) % 1, 0.85, 0.42 + 0.22 * tw);
           break;
         }
         case G_BASKET:

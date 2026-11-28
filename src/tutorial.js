@@ -218,16 +218,23 @@ const LEVEL_PAGES = {
   3: ({ cfg }) => {
     const m = cfg.m3;
     const d = m.disc.center;
-    const rails = () => [P(-m.rail.x0, m.rail.y0, m.rail.z), P(-m.rail.x1, m.rail.y1 - 0.4, m.rail.z), P(m.rail.x0, m.rail.y0, m.rail.z), P(m.rail.x1, m.rail.y1 - 0.4, m.rail.z)];
+    const sl = m.slides;
+    // 两条滑梯：起点（售票亭）和终点（出口），点取的是配置里的控制点，不用等物理建好
+    const ends = (sc) => {
+      const pts = sc.points.map(([x, y, z]) => P(x, y, z));
+      if (sc.spiral) pts.push(P(sc.spiral.cx, sc.spiral.y0 + 0.8, sc.spiral.cz), P(sc.spiral.cx - sc.spiral.r, sc.spiral.y0 - 6, sc.spiral.cz));
+      return pts;
+    };
+    const exits = () => [sl.left, sl.right].map((sc) => sc.points[sc.points.length - 1]).flatMap(([x, y, z]) => [P(x, y + 0.4, z), P(x, y - 0.6, z)]);
     return {
-      inlet: rails,
+      inlet: exits,
       controls: [
         {
           icon: 'keys',
-          title: '选进币轨',
-          text: '左右各有一条进币轨。按住 <kbd>←</kbd> <kbd>→</kbd>（或鼠标停在画面左 / 右半边）选从哪边投；不选就轮流。',
-          touchText: '左右各有一条进币轨，默认轮流投。手指停在画面左 / 右半边可以选那一边。',
-          target: { world: rails, pad: 18 },
+          title: '选滑梯',
+          text: '硬币从两座游乐设施顶上的售票亭出来，顺着滑梯滑到推板上：左边是高塔的螺旋滑梯，右边是波浪滑梯。按住 <kbd>←</kbd> <kbd>→</kbd>（或鼠标停在画面左 / 右半边）选走哪条；不选就轮流。',
+          touchText: '硬币从两座游乐设施顶上滑下来，默认左右轮流。手指停在画面左 / 右半边可以选那一边的滑梯。',
+          target: { world: () => [...ends(sl.left), ...ends(sl.right)], pad: 10 },
         },
       ],
       machine: [
@@ -239,14 +246,14 @@ const LEVEL_PAGES = {
         },
         {
           icon: 'wheel',
-          title: '星轮',
-          text: '银球从星轮顶上落下，落进外圈哪个坑就奖哪个：积分硬币、小球、分裂、金币雨。',
+          title: '摩天轮',
+          text: '银球从摩天轮顶上落下，在钉阵里弹来弹去，落进外圈哪个轿厢就奖哪个：积分硬币、小球、分裂、金币雨。',
           target: { world: () => discXY(d.x, d.y, d.z, 4.9), pad: 6 },
         },
         {
           icon: 'star',
           title: '流星雨',
-          text: '落进「流星」坑 → 外圈翻成大奖，<b>5 颗金球</b>接连落下。',
+          text: '落进「流星」轿厢 → 外圈翻成大奖，<b>5 颗金球</b>接连落下。',
           target: { world: () => discXY(d.x, d.y, d.z, 4.9), pad: 6 },
         },
       ],
