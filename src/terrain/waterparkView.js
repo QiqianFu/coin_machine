@@ -15,8 +15,25 @@
 // 推币机下半截沿用核心画的，机身外壳换成白蓝瓷砖。
 import * as THREE from 'three';
 import { surfaceGeometry, heightGeometry, rockGeometry, hoopGeometry, cliffGeometry, fieldTexture, canvasTexture, valueNoise, merge, bulbs, smooth } from './terrainView.js';
+import { createPalms, createBeach, patchSand, createWater, createRocks, chaikin, polylineSDF } from '../scenery/index.js';
+import { loadPerfMode } from '../perf.js';
 
 const TAU = Math.PI * 2;
+
+// ---------- 岛（第四期）：假山 + 沙滩是造浪池里的一座岛 ----------
+// 造浪池的水面高
+const WATER_Y = -3.62;
+// 岸线（沙子和水相接的那条线，x–z）：从推币机左侧墙里面出发，绕左边、后面、右边，回到右侧墙里面。
+// 两头埋在机身的侧墙里（墙厚 4 ~ 5.5），所以沙带的两个端头看不见；中间那一段（推币机前半截）没有岸
+const SHORE = [
+  [-4.7, 0.3], [-6.6, 1.9], [-8.2, 2.9], [-10.2, 2.7], [-12.0, 1.8], [-13.3, 0.2], [-13.9, -2.6], [-13.6, -5.8], [-13.9, -9.0],
+  [-13.2, -12.4], [-11.6, -15.4], [-9.0, -17.2], [-5.8, -17.8], [-2.4, -17.4], [0.8, -17.9], [4.2, -17.6], [7.4, -16.8],
+  [10.2, -15.0], [12.1, -12.2], [12.8, -8.8], [12.5, -5.4], [12.8, -2.2], [12.0, 0.6], [10.2, 2.0], [8.2, 2.6], [6.6, 1.9], [4.7, 0.3],
+];
+// 推币机前半截泡在水里的那一圈外轮廓（水面的岸线：机身四周也有一圈泡沫）
+const MACHINE_SHORE = [[-5.5, 0.6], [-6.98, 5.79], [-6.95, 7.3], [6.95, 7.3], [6.98, 5.79], [5.5, 0.6]];
+const BEACH_W = 3.2; // 沙带宽（从岸线往岛里量）
+const BEACH_RISE = 0.42; // 沙带从岸线到里沿抬高多少
 
 export function waterparkView(ctx) {
   const { scene, sim, cfg, view } = ctx;
@@ -28,6 +45,8 @@ export function waterparkView(ctx) {
   const group = new THREE.Group();
   scene.add(group);
   const glowMat = (c) => new THREE.MeshBasicMaterial({ color: c, toneMapped: false });
+  const quality = loadPerfMode(); // 景物跟着画质档走（换画质是整页重载这一关）
+  const cyanGlow = glowMat(0x7ff6ff); // 不动的青色发光件共用一个材质（最后按材质合并）
 
   // ---------- 滑道 ----------
   const GX0 = -hw;
@@ -263,6 +282,24 @@ export function waterparkView(ctx) {
     y -= 0.3 * Math.max(0, Math.abs(x) - 10.5) ** 2 + 0.4 * Math.max(0, -z - 15.5) ** 2;
     return terrace(y);
   };
+  // 岛：岸线外沉到水下；岸线往里 BEACH_W 是沙带（地面压在沙面下面一点，让沙滩网格露出来），
+  // 再往里是平缓的沙地；假山从沙里慢慢长出来（离岸 1.4 以内压平，再往里最陡 1.9 的坡）
+  // 转盘塔的八角底座脚下：沙子压到底座那圈霓虹灯带下面（灯带在 y = −3.42 上下），不把它埋掉
+  const towerDent = (x, z, y, below = 0) => {
+    const w = 1 - smooth(3.4, 4.6, Math.hypot(x - tc.x, z - tc.z));
+    const lim = -3.47 - below;
+    return y > lim ? y - w * (y - lim) : y;
+  };
+  const island = polylineSDF(chaikin(SHORE, 2, true), { closed: true });
+  const sandTop = (d) => WATER_Y + 0.03 + BEACH_RISE * (1 - (1 - Math.min(1, Math.max(0, d) / BEACH_W)) ** 2);
+  const islandClamp = (x, z, y) => {
+    const d = island(x, z);
+    if (d < 0) return Math.min(y, WATER_Y - 0.25 + d * 1.2); // 岸外：很快沉到远处水底下面
+    const floor = towerDent(x, z, sandTop(d) - 0.15 + Math.min(0.35, 0.05 * Math.max(0, d - BEACH_W)), 0.08);
+    // 压到「从岸边起的台阶坡」以下（也按台地量化，背面看还是一层一层的，不是一面光滑的斜墙）
+    y = Math.min(y, terrace(-3.3 + 1.7 * Math.max(0, d - 1.4)));
+    return Math.max(y, floor);
+  };
   // 断崖那一行（z = zE）算下坡；滑道里藏起来的那层台阶退到崖面凹进去最深的地方后面（崖后 0.6），不挡崖面
   const partAt = (z) => (z < T.zE - 1e-4 ? 'upper' : 'lower');
   const V = (x, z) => {
@@ -294,26 +331,83 @@ export function waterparkView(ctx) {
       const ex = Math.max(0, Math.abs(x - scr.x) - scrBox.w / 2 - 0.4);
       if (z > scr.z - 0.9 && z < scr.z + 4) y = Math.min(y, scrBox.y0 - 0.25 - Math.max(0, z - scr.z) * 0.5 + ex * 2.2);
     }
-    return Math.max(y, -3.6);
+    return islandClamp(x, z, y);
   };
+  let hillMat;
   {
-    const box = { x0: -14, x1: 13, z0: -18, z1: 2 };
+    const box = { x0: -15.0, x1: 13.8, z0: -19.0, z1: 3.6 };
     const geo = heightGeometry(V, box, {
       nx: Math.round((box.x1 - box.x0) / 0.2),
       nz: Math.round((box.z1 - box.z0) / 0.2),
       zRows: [T.zE - 0.6, T.zE - 0.002, T.zE, T.zF, T.zF + 0.002],
       color: (x, y, z, ny) => {
-        // 台地上的浅池（平的地方）是碧蓝的水；竖直面是砂岩色的人造石，带一点青色的苔
-        if (ny > 0.985 && y > -3.4) return [0.25, 0.78, 0.92];
+        // 台地上的浅池（平的地方）是碧蓝的水；陡的面是砂岩色的人造石；缓坡和平地是沙（材质里再贴沙纹，见 patchSand 的 mask）
+        if (ny > 0.985 && y > -2.6) return [0.25, 0.78, 0.92];
         const n = vn(x * 1.1, z * 1.1, 3);
-        return [0.78 + 0.12 * n, 0.62 + 0.1 * n, 0.48 + 0.12 * n];
+        const k = smooth(0.7, 0.9, ny);
+        return [0.78 + 0.12 * n + (0.97 - 0.78) * k, 0.62 + 0.1 * n + (0.93 - 0.62) * k, 0.48 + 0.12 * n + (0.86 - 0.48) * k];
       },
     });
-    const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.05 }));
+    // 去掉整个落在远处水底下面的三角形（岸外那一圈只留靠岸的一窄条）
+    {
+      const p = geo.attributes.position;
+      const idx = geo.index.array;
+      const keep = [];
+      for (let i = 0; i < idx.length; i += 3) {
+        if (p.getY(idx[i]) < -4.7 && p.getY(idx[i + 1]) < -4.7 && p.getY(idx[i + 2]) < -4.7) continue;
+        keep.push(idx[i], idx[i + 1], idx[i + 2]);
+      }
+      geo.setIndex(keep);
+    }
+    // 沙：只贴在朝上的、不是浅池的地方（世界法线朝上 0.7 以上；浅池的顶点色偏蓝）。湿沙带跟着水面
+    hillMat = patchSand(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0.02 }), {
+      waterY: WATER_Y,
+      wetBand: 0.3,
+      quality,
+      seed: 13,
+      mask: 'smoothstep(0.7, 0.9, dot(normalize(vNormal), normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz))) * (1.0 - smoothstep(0.0, 0.2, vColor.b - vColor.r))',
+    });
+    const m = new THREE.Mesh(geo, hillMat);
     m.castShadow = true;
     m.receiveShadow = true;
     group.add(m);
   }
+
+  // ---------- 沙滩：沿岸线一圈，伸进水里，里沿钻进地面 ----------
+  const beachGround = (x, z) => V(x, z) ?? WATER_Y;
+  let beach = createBeach({
+    line: SHORE,
+    land: 'right',
+    width: BEACH_W,
+    under: 2.2,
+    edgeY: WATER_Y + 0.03,
+    underDrop: 0.95, // 伸进水里那一截一直斜到远处水底（WATER_Y − 1），浅水 → 深水是渐变的，没有一道台阶
+    rise: BEACH_RISE,
+    dunes: 0.1,
+    ground: beachGround,
+    tuck: 0.04,
+    waterY: WATER_Y,
+    wetBand: 0.3,
+    seed: 7,
+    quality,
+  });
+  if (beach.sdf(0, -9) < 0) {
+    // 岸线的走向反了（沙子跑到水那边去了）：换一边
+    beach.dispose();
+    beach = createBeach({ line: SHORE, land: 'left', width: BEACH_W, under: 2.2, edgeY: WATER_Y + 0.03, underDrop: 0.95, rise: BEACH_RISE, dunes: 0.1, ground: beachGround, tuck: 0.04, waterY: WATER_Y, wetBand: 0.3, seed: 7, quality });
+  }
+  {
+    // 转盘塔脚下压低（见 towerDent）
+    const p = beach.mesh.geometry.attributes.position;
+    for (let i = 0; i < p.count; i++) p.setY(i, towerDent(p.getX(i), p.getZ(i), p.getY(i)));
+    beach.mesh.geometry.computeVertexNormals();
+  }
+  group.add(beach.mesh);
+  // 地面高度（种树、放石头用）：沙滩和假山谁高取谁
+  const groundAt = (x, z) => {
+    const b = beach.heightAt(x, z);
+    return Math.max(b == null ? -99 : towerDent(x, z, b), V(x, z) ?? -99);
+  };
 
   // 山脚出口两边：假山在 z = zF 处断开（前面是推币机的侧墙），断口用一面瓷砖墙封上，从侧墙顶一直到假山表面；
   // 侧墙外面那一条一直封到地面。否则从斜上方能透过沙子和池壁之间的缝看到后面的海滩
@@ -372,7 +466,7 @@ export function waterparkView(ctx) {
       l.translate(vt.x0 + lx, (tankY - 0.5 + vt.y - 4) / 2, tankZ + lz);
       legs.push(l);
     }
-    const legMesh = new THREE.Mesh(merge(legs), new THREE.MeshStandardMaterial({ color: 0xe8ecf2, roughness: 0.3, metalness: 0.8 }));
+    const legMesh = new THREE.Mesh(merge(legs), steel); // 和轨道同一个不锈钢材质（最后合并）
     group.add(legMesh);
     // 滑梯口：从水箱底下伸出来的一截弯管，管口朝前下方；整根管子绕水箱的竖轴左右摆，管口正好在出币口
     // 管子外壁是黄色玻璃钢；内壁另画一层（背面朝外、颜色深一点），从管口看进去是黄色的管壁，看不穿
@@ -414,7 +508,7 @@ export function waterparkView(ctx) {
       brk.push(b);
     }
     group.add(new THREE.Mesh(merge(brk), steel));
-    group.add(new THREE.Mesh(merge([-1, 1].map((s) => new THREE.SphereGeometry(0.1, 12, 8).translate(hp.x0 + s * (railHalf - 0.2), railY, railZ + 0.02))), glowMat(0x7ff6ff)));    // 泳圈：和碰撞的圈管同一条中心线，红白相间
+    group.add(new THREE.Mesh(merge([-1, 1].map((s) => new THREE.SphereGeometry(0.1, 12, 8).translate(hp.x0 + s * (railHalf - 0.2), railY, railZ + 0.02))), cyanGlow));    // 泳圈：和碰撞的圈管同一条中心线，红白相间
     const [torus] = hoopGeometry(hp, { radial: 14 });
     const p = torus.attributes.position;
     const col = [];
@@ -445,42 +539,50 @@ export function waterparkView(ctx) {
   }
 
   // ---------- 棕榈树 ----------
-  {
-    const trunks = [];
-    const leaves = [];
-    const palm = (x, z, h, lean) => {
-      const y0 = V(x, z) ?? -3.6;
-      const pts = [];
-      for (let k = 0; k <= 6; k++) {
-        const f = k / 6;
-        pts.push(new THREE.Vector3(x + lean * f * f * h * 0.25, y0 + f * h, z));
-      }
-      const c = new THREE.CatmullRomCurve3(pts);
-      trunks.push(new THREE.TubeGeometry(c, 10, 0.14, 7, false));
-      const top = pts[pts.length - 1];
-      for (let i = 0; i < 7; i++) {
-        const a = (i / 7) * TAU;
-        const leaf = new THREE.PlaneGeometry(2.2, 0.5, 6, 1);
-        const lp = leaf.attributes.position;
-        for (let j = 0; j < lp.count; j++) {
-          const lx = lp.getX(j) + 1.1;
-          lp.setXYZ(j, lx, -0.12 * lx * lx + 0.2, lp.getY(j) * (1 - lx / 2.4));
-        }
-        leaf.rotateY(a);
-        leaf.translate(top.x, top.y, top.z);
-        leaves.push(leaf);
-      }
-    };
-    palm(-6.2, -6.8, 5.5, 1);
-    palm(-11.8, -4.5, 6.5, -1);
-    palm(11.6, -4.2, 6.0, -1);
-    palm(5.4, -12.5, 5.0, 1);
-    palm(-8.6, -12.6, 4.5, -1); // 原来在 (-5.2, -12.8)，叶子会扫到金库
-    group.add(new THREE.Mesh(merge(trunks), new THREE.MeshStandardMaterial({ color: 0x7a5232, roughness: 0.9 })));
-    const lm = new THREE.Mesh(merge(leaves), new THREE.MeshStandardMaterial({ color: 0x2fae4a, roughness: 0.7, side: THREE.DoubleSide, emissive: 0x0a3010 }));
-    lm.castShadow = true;
-    group.add(lm);
-  }
+  // 第四期换成景物工具的棕榈（scenery/palm.js）：一丛一丛种在岛边的沙滩上，树干朝水那边歪。
+  // 都在滑道、转盘塔、金库、显示器、水箱的外面（叶子半径约 0.45 × 树高）
+  const PALMS = [
+    // x, z, 树干高, 往哪边歪的额外偏转
+    [-11.4, 0.6, 5.6, 0.2],
+    [-12.5, -2.0, 4.4, -0.3],
+    [-12.3, -7.2, 6.2, 0.1],
+    [-10.6, -14.2, 5.4, 0.3],
+    [-7.6, -16.2, 4.3, -0.2],
+    [10.5, 0.9, 5.2, -0.2],
+    [11.7, -1.8, 6.4, 0.25],
+    [11.7, -8.6, 4.8, -0.1],
+    [8.8, -15.0, 5.8, 0.2],
+    [5.2, -16.3, 4.4, -0.3],
+  ];
+  const palms = createPalms({
+    trees: PALMS.map(([x, z, h, da], i) => ({
+      x,
+      z,
+      y: groundAt(x, z) - 0.12, // 根埋进沙里一点
+      height: h,
+      lean: 0.2 + 0.06 * (i % 3),
+      dir: Math.atan2(z + 8, x) + da, // 朝岛外（水那边）歪
+    })),
+    quality,
+    seed: 21,
+    wind: 0.8,
+  });
+  group.add(palms.group);
+
+  // ---------- 花岗岩：岛边沙滩上、假山脚下几块 ----------
+  const rocks = createRocks({
+    items: [
+      [-10.3, 1.6, 0.55], [-9.7, 2.1, 0.3], [-13.0, -4.4, 0.7], [-12.6, -4.0, 0.35], [-12.9, -11.0, 0.6], [-12.2, -12.3, 0.4],
+      [-4.2, -16.9, 0.65], [-3.5, -17.0, 0.35], [2.2, -17.0, 0.5], [9.3, 1.8, 0.45], [12.0, -4.0, 0.6], [11.4, -11.8, 0.7], [10.9, -12.6, 0.35],
+    ].map(([x, z, s]) => ({ x, z, y: groundAt(x, z) - 0.2 * s, size: s })),
+    kind: 'granite',
+    topColor: 0xcdbb94, // 顶上落的是沙，不是苔
+    topAmount: 0.3,
+    waterY: WATER_Y,
+    seed: 17,
+    quality,
+  });
+  group.add(rocks.mesh);
 
   // ---------- 追逐灯：滑道两边的沿、山脚出口 ----------
   const pts = [];
@@ -677,7 +779,7 @@ export function waterparkView(ctx) {
       hole.rotation.y = (sx * Math.PI) / 2;
       hole.position.set(vgeo.x + sx * (PW / 2 + 0.005), p0.y, p0.z);
       group.add(hole);
-      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.05, 8, 24), glowMat(0x7ff6ff));
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.05, 8, 24), cyanGlow);
       rim.rotation.y = (sx * Math.PI) / 2;
       rim.position.copy(hole.position);
       group.add(rim);
@@ -699,23 +801,51 @@ export function waterparkView(ctx) {
     sky.renderOrder = -100;
     scene.add(sky);
     scene.fog = new THREE.Fog(0x06202e, 70, 170);
-    const poolTex = fieldTexture(
-      256,
-      256,
-      (u, v) => {
-        const n = vn(u * 8 + 3, v * 8, 4);
-        const c = Math.max(0, 1 - Math.abs(vn(u * 6, v * 6 + 5, 3) - 0.5) * 12);
-        return [20 + 60 * c, 90 + 80 * n + 80 * c, 140 + 60 * n + 60 * c, 255];
-      },
-      { repeat: true },
-    );
-    poolTex.repeat.set(30, 30);
-    const pool = new THREE.Mesh(new THREE.CircleGeometry(150, 48), new THREE.MeshStandardMaterial({ map: poolTex, roughness: 0.1, metalness: 0.2, emissive: 0x0a3a50, emissiveIntensity: 0.6 }));
-    pool.rotation.x = -Math.PI / 2;
-    pool.position.y = -3.62;
-    pool.receiveShadow = true;
-    scene.add(pool);
-    view._poolTex = poolTex;
+  }
+
+  // ---------- 造浪池（第四期换成 scenery/water.js）----------
+  // 近处：带岸线泡沫、浅 → 深过渡的水面（岸线 = 沙滩的接触线 + 推币机泡在水里的那一圈）。
+  // 远处：同一种水（没有岸线 = 全是深水），形状是挖掉近处那一块的大方片（一条缝连进去的「钥匙孔」多边形），
+  // 两块水的着色器一样、都按世界坐标，接缝看不出来。底下垫一张不受光的深色水底（不投影、不接收阴影）
+  const NB = { x0: -42, z0: -48, x1: 42, z1: 34 };
+  const water = createWater({
+    y: WATER_Y,
+    bounds: NB,
+    shores: [beach.line, MACHINE_SHORE],
+    colors: { shallow: 0x4fe0e8, deep: 0x0a4a70, foam: 0xbfe8f0 },
+    deepAt: 6,
+    foamWidth: 0.55,
+    opacity: [0.5, 0.9],
+    seed: 41,
+    quality,
+  });
+  // 水在所有东西的最下面：透明物体里第一个画（renderOrder −1），玻璃、招牌这些不写深度的透明物体才盖得在它上面
+  water.mesh.renderOrder = -1;
+  scene.add(water.mesh);
+  const R = 150;
+  const e = 0.01;
+  const farWater = createWater({
+    y: WATER_Y,
+    shape: [
+      [-R, NB.z1], [-R, R], [R, R], [R, -R], [-R, -R], [-R, NB.z1 - e],
+      [NB.x0, NB.z1 - e], [NB.x0, NB.z0], [NB.x1, NB.z0], [NB.x1, NB.z1], [NB.x0, NB.z1],
+    ],
+    shores: [],
+    colors: { shallow: 0x4fe0e8, deep: 0x0a4a70, foam: 0xbfe8f0 },
+    deepAt: 6,
+    foamWidth: 0.55,
+    opacity: [0.5, 0.9],
+    res: 16,
+    seed: 41,
+    quality,
+  });
+  farWater.mesh.renderOrder = -1;
+  scene.add(farWater.mesh);
+  {
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(R, 32), new THREE.MeshBasicMaterial({ color: 0x03141f }));
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = WATER_Y - 1.0;
+    scene.add(floor);
   }
 
   // ---------- 灯光：池子的青光、滑道上方的暖光 ----------
@@ -751,6 +881,35 @@ export function waterparkView(ctx) {
     sc.updateProjectionMatrix();
   }
 
+  // ---------- 不动的零件按材质合并（第四期，省绘制次数）----------
+  // 只合并直接挂在 group 下、不会动、没设 renderOrder 的网格；同一个材质、同样投不投影的并成一个（几何烘进世界坐标）
+  {
+    const mergeable = new Set([tileMat, whiteMat, steel, cyanGlow]);
+    const buckets = new Map();
+    for (const o of group.children) {
+      if (!o.isMesh || o.isInstancedMesh || o.renderOrder !== 0 || Array.isArray(o.material) || !mergeable.has(o.material)) continue;
+      const key = o.material.uuid + (o.castShadow ? '|c' : '');
+      if (!buckets.has(key)) buckets.set(key, []);
+      buckets.get(key).push(o);
+    }
+    group.updateMatrixWorld(true);
+    for (const list of buckets.values()) {
+      if (list.length < 2) continue;
+      const geos = list.map((o) => o.geometry.clone().applyMatrix4(o.matrixWorld));
+      for (const gg of geos) if (gg.attributes.color) gg.deleteAttribute('color');
+      const mg = merge(geos);
+      if (!mg) continue; // 属性对不上就不合并（照原样画）
+      const m = new THREE.Mesh(mg, list[0].material);
+      m.castShadow = list[0].castShadow;
+      m.receiveShadow = list.some((o) => o.receiveShadow);
+      for (const o of list) {
+        group.remove(o);
+        o.geometry.dispose();
+      }
+      group.add(m);
+    }
+  }
+
   const framePoints = [new THREE.Vector3(0, T.vent.y + 4.2, T.vent.z - 1.6), new THREE.Vector3(9.8, 4, -5)];
   if (scrBox) framePoints.push(new THREE.Vector3(scr.x + scrBox.w / 2 + 0.3, scrBox.y1, scr.z), new THREE.Vector3(scr.x - scrBox.w / 2 - 0.3, scrBox.y0, scr.z));
 
@@ -771,7 +930,12 @@ export function waterparkView(ctx) {
       const t = view.time;
       const sb = rules ? rules.superBlend : 0;
       waterTex.offset.y = (waterTex.offset.y + dt * 0.9) % 1; // 往下流（见 waterTex 的注释）
-      if (view._poolTex) view._poolTex.offset.set(Math.sin(t * 0.1) * 0.3, (t * 0.02) % 1);
+      // 景物：水面、湿沙带的涨落、棕榈的风 + 远近细节
+      water.update(t);
+      beach.update(t);
+      hillMat.userData.sand.uTime.value = t;
+      palms.update(t, view.camera);
+      farWater.update(t);
       // 滑梯口跟着出币口：整根管子绕水箱竖轴转，管口落在出币口上
       const vp = sim.ext.ventPos();
       const vt = T.vent;
