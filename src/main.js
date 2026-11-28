@@ -69,6 +69,7 @@ async function boot() {
   const sfx = new Sfx();
   const game = new Game(cfg, wheel, sim, view, sfx, ui, entry.tutorial);
   window.__game = game; // 方便在控制台里调试
+  import('./perfProbe.js').then((m) => m.installPerfProbe(game)); // 性能探针：__game.hitches() / perfReport() / perfAB()
 
   ui.ready();
   ui.onResize(() => view.resize());
