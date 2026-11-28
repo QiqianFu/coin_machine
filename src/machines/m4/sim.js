@@ -1,11 +1,12 @@
-// 第四关「横推轮盘机」的物理扩展（cfg.simExt）。不 import three，能在 Node 里无头跑。
+// 第四关「藏宝岛」的物理扩展（cfg.simExt）。不 import three，能在 Node 里无头跑。
 // 接口说明见 src/machines/README.md；尺寸都在 src/levels/level4.js。
 //
 // 推币机本体（推板 + 梯形台面 + 两腰漏币 + 出币口）完全是核心的，这一关只是把相机放到机器 +x 那一侧的高处往下看
-// （level4.js 的 camera），所以推板在画面里是左右推、出币口朝左。这里只加了：
-//   进币轨    共用的 CoinRail（machines/common/coinRail.js）：一条顺着世界 +z 斜下来的轨，从背板后面伸到第一层上方，
-//             硬币立着滚出来、倒在推板顶面上；整条轨沿 x 正弦来回滑（rail.offset.x），把硬币铺开。
-//             轨上的硬币是「摆」的，没有会推硬币的运动学部件，所以不需要 sim.addMover()
+// （level4.js 的 camera），所以推板在画面里是左右推、出币口朝左。这里加了：
+//   山        推板上游（背板后面）的一座岩山（mountain.js，独立的 Rapier world）：投的币从山顶洞口里那段左右摆的
+//             木滑槽滚出来，顺着山坡上的沟真的滑下来，滑过悬崖边的石唇时交给核心世界，落到第一层上。
+//             金库出币管的出口也在山顶：核心的 spawnCoin 包了一层，出口在山的区域里（z < 背板 − 0.3）生成的普通硬币
+//             改到山的世界里生成，一样顺着沟滑下来。山上没有会推硬币的运动学部件，不需要 sim.addMover()
 //   小篮子    出币口外面固定不动的实体小篮子（common/hoopBasket.js：篮圈 + 网兜都是固定刚体），
 //             afterStep 里看哪枚硬币真的落进了网兜 → 'basket'，过一会儿收走
 //   轮盘      src/machines/m4/wheel.js 的 CasinoWheel（独立的 Rapier world），在 afterStep 里跟着步进；
@@ -15,7 +16,7 @@
 import { CasinoWheel } from './wheel.js';
 import { CasinoLottery } from './lottery.js';
 import { makeFrame, Path, smoothPoints } from './geom.js';
-import { CoinRail } from '../common/coinRail.js';
+import { Mountain } from './mountain.js';
 import { HoopBasket } from '../common/hoopBasket.js';
 
 const TAU = Math.PI * 2;
@@ -27,18 +28,19 @@ export class M4Ext {
     this.cfg = cfg;
     const R = sim.R;
 
-    // ---------- 进币轨 ----------
-    const rc = cfg.rail;
-    this.rail = new CoinRail(sim, {
-      from: { x: 0, y: rc.from.y, z: rc.from.z },
-      to: { x: 0, y: rc.to.y, z: rc.to.z },
-      v0: rc.v0,
-      accel: rc.accel,
-      vmax: rc.vmax,
-      tip: rc.tip,
-    });
-    this.rail.offset.x = this._railAt(sim.time);
-    this.railKick = 0; // 刚有硬币滚出轨口（给画面闪灯用，1 → 0 由画面自己衰减）
+    // ---------- 山：投币口 + 山坡（独立的物理世界） ----------
+    // 金库倒币的出口在山顶：核心的 spawnCoin 包一层，山的区域里生成的普通硬币放进山的世界。
+    // 山上的硬币滑过石唇时用核心原本的 spawnCoin 生成到核心世界里（mountain.coreSpawn）
+    const coreSpawn = sim.spawnCoin.bind(sim);
+    this.mountain = new Mountain(sim, cfg.mountain);
+    this.mountain.coreSpawn = coreSpawn;
+    const inMountain = cfg.geo.backWallZ - 0.3;
+    sim.spawnCoin = (o) => {
+      const isBall = o.ball ?? (o.type === 'red' || o.type === 'blue');
+      if (!isBall && o.z < inMountain) return this.mountain.spawn(o);
+      return coreSpawn(o);
+    };
+    this.railKick = 0; // 刚有硬币滚出槽口（给画面闪灯用，1 → 0 由画面自己衰减）
 
     // ---------- 小篮子（固定刚体） ----------
     this.hoop = new HoopBasket(sim, cfg.basket);
@@ -62,20 +64,6 @@ export class M4Ext {
     this.wheel.setHz(Math.round(1 / sim.dt));
     this.tube = this._buildTube();
     this.lottery = null;
-  }
-
-  // ---------- 进币轨 ----------
-
-  // 整条轨此刻的 x（机器的宽度方向，画面里是上下）
-  _railAt(t) {
-    const r = this.cfg.rail;
-    return r.xc + r.amp * Math.sin((t * TAU) / r.period);
-  }
-
-  // 轨此刻沿 x 滑动的速度
-  _railVel(t) {
-    const r = this.cfg.rail;
-    return ((r.amp * TAU) / r.period) * Math.cos((t * TAU) / r.period);
   }
 
   // ---------- 送球管：画面外的储球处 → 轮盘的甩球口 ----------
@@ -109,8 +97,8 @@ export class M4Ext {
     return this.tube.path;
   }
 
-  // ---------- 出球槽：玻璃罐 → 槽口 ----------
-  // 每条槽：从罐底出来，先往下拐一点，再一路斜着越过背板的矮墙到槽口。全程往下走
+  // ---------- 出球槽：朗姆酒桶 → 竹槽 → 槽口 ----------
+  // 每条槽：从桶底出来，经过 via 的控制点（越过推板两侧的直墙）到槽口。全程往下走
   _buildChutes() {
     const cc = this.cfg.chutes;
     const out = {};
@@ -120,12 +108,15 @@ export class M4Ext {
       const j = c.jar;
       const m = c.mouth;
       const y0 = j.y - cc.jarR * 0.55; // 罐底的出口
-      const ctrl = [
-        { x: j.x, y: y0, z: j.z },
-        { x: j.x, y: y0 - 0.35, z: j.z + 0.55 },
-        { x: (j.x * 2 + m.x) / 3, y: y0 - 0.35 - (y0 - 0.35 - m.y) * 0.4, z: j.z + 0.55 + (m.z - j.z - 0.55) * 0.4 },
-        { x: m.x, y: m.y, z: m.z },
-      ];
+      // 写了 via（中间的控制点）就按它走：酒桶在推币机两侧的岩坡上，竹槽要先越过侧墙再伸到第一层上方
+      const ctrl = c.via
+        ? [{ x: j.x, y: y0, z: j.z }, ...c.via, { x: m.x, y: m.y, z: m.z }]
+        : [
+            { x: j.x, y: y0, z: j.z },
+            { x: j.x, y: y0 - 0.35, z: j.z + 0.55 },
+            { x: (j.x * 2 + m.x) / 3, y: y0 - 0.35 - (y0 - 0.35 - m.y) * 0.4, z: j.z + 0.55 + (m.z - j.z - 0.55) * 0.4 },
+            { x: m.x, y: m.y, z: m.z },
+          ];
       const points = smoothPoints(ctrl, 10);
       for (let i = 1; i < points.length; i++) {
         if (points[i].y > points[i - 1].y + 1e-6) throw new Error(`出球槽（${color}）往上走了`);
@@ -195,35 +186,21 @@ export class M4Ext {
 
   // ---------- 接口 ----------
 
-  // 往轨道上端放一枚硬币（返回的是轨上的「乘客」，滚出轨口才变成真硬币）；轨口被上一枚占着返回 null
+  // 投币：往山顶洞口里那段木滑槽的上端放一枚（返回的是槽里的「乘客」，滚出槽口变成山上的真硬币，
+  // 滑过石唇才变成核心世界里的硬币）；槽口被上一枚占着返回 null
   dropCoin() {
-    const r = this.rail.drop();
-    // 乘客不是真硬币，没有刚体。scripts/sim-test.mjs 会读刚投出来的硬币的位置和半径（查出生点有没有出界），
-    // 给它垫一个只读的假刚体，位置就是它在轨上的位置
-    if (r && !r.body) {
-      r.radius = this.cfg.coin.radius;
-      r.body = { translation: () => r };
+    const r = this.mountain.drop();
+    // scripts/sim-test.mjs 会读刚投出来的硬币的位置查「出生点出界」：乘客在山顶的洞里（机器的封顶高度以上），
+    // 假刚体报石唇正中（硬币最后进到推币机里的地方）
+    if (r) {
+      const lip = this.cfg.mountain.lip;
+      const p = { x: 0, y: lip.y + 0.1, z: lip.z };
+      r.body = { ...r.body, translation: () => p };
     }
     return r;
   }
 
   beforeStep(dt) {
-    const sim = this.sim;
-    const rail = this.rail;
-    rail.offset.x = this._railAt(sim.time);
-    const n = sim.coins.length;
-    rail.step(dt);
-    // 这一步滚出轨口的硬币：把轨道自己滑动的速度带上一部分（共用的 CoinRail 只给沿轨方向的速度）。
-    // 硬币是立着出来的，这点横向速度正好帮它倒下
-    if (sim.coins.length > n) {
-      const vx = this._railVel(sim.time) * this.cfg.rail.carry;
-      for (let i = n; i < sim.coins.length; i++) {
-        const b = sim.coins[i].body;
-        const v = b.linvel();
-        b.setLinvel({ x: v.x + vx, y: v.y, z: v.z }, true);
-      }
-      this.railKick = 1;
-    }
     if (this.chuteBalls.length) this._stepChutes(dt);
   }
 
@@ -233,13 +210,16 @@ export class M4Ext {
   }
 
   afterStep(dt) {
+    // 山：摆滑槽、槽里的硬币往下走、山的世界走一步、滑过石唇的交给核心世界（这一步生成的硬币下一步才参与核心的物理）
+    const m = this.mountain;
+    m.step(dt);
+    if (m.kick > 0) {
+      this.railKick = 1;
+      m.kick = 0;
+    }
     // 小篮子：真的落进网兜的硬币 → 'basket'，过一会儿收走；卡在篮圈上的兜底轻推
     this.hoop.step(dt);
     this.wheel.step(dt);
-  }
-
-  afterLoad() {
-    this.rail.offset.x = this._railAt(this.sim.time);
   }
 
   createLottery(wheelCfg, rng) {
@@ -247,9 +227,9 @@ export class M4Ext {
     return this.lottery;
   }
 
-  // 出币的火花喷在轨口
+  // 出币的火花喷在山顶的槽口
   outletPos() {
-    return this.rail.exitPos();
+    return this.mountain.spoutTip();
   }
 }
 
