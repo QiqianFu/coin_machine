@@ -267,15 +267,16 @@ export function buildMountain({ scene, view, sim, cfg, M, parts, bulbs, root }) 
   const baseY = L.heightAt(P.x, P.z);
   const turret = new THREE.Group();
   turret.position.set(P.x, P.y, P.z);
+  turret.scale.setScalar(cannon.barrel / 0.89); // 炮身按局部 0.89 长画的，放大到喷口正好在物理的炮口
   root.add(turret);
   const barrel = new THREE.Group();
   turret.add(barrel);
   let muzzleMat;
   let ringMat;
   {
-    parts.add('rock', lathe([[0.95, baseY - 0.3], [0.9, baseY + 0.1], [0.72, P.y - 0.55], [0.6, P.y - 0.42], [0, P.y - 0.42]], 9).translate(P.x, 0, P.z));
-    parts.add('snow', lathe([[1.15, baseY - 0.05], [0.95, baseY + 0.22], [0.5, baseY + 0.3], [0, baseY + 0.3]], 14).translate(P.x, 0, P.z));
-    parts.add('gold', cyl(0.68, 0.68, P.y - 0.44, P.y - 0.34, 32).translate(P.x, 0, P.z));
+    parts.add('rock', lathe([[1.2, baseY - 0.3], [1.15, baseY + 0.1], [0.95, P.y - 0.72], [0.8, P.y - 0.58], [0, P.y - 0.58]], 9).translate(P.x, 0, P.z));
+    parts.add('snow', lathe([[1.45, baseY - 0.05], [1.2, baseY + 0.22], [0.6, baseY + 0.3], [0, baseY + 0.3]], 14).translate(P.x, 0, P.z));
+    parts.add('gold', cyl(0.9, 0.9, P.y - 0.6, P.y - 0.47, 32).translate(P.x, 0, P.z));
     // 转台上的叉架（跟着 yaw 转）
     const yoke = new THREE.Mesh(
       merge([cyl(0.58, 0.62, -0.36, -0.22, 28), box(-0.66, -0.5, -0.3, 0.32, -0.25, 0.25), box(0.5, 0.66, -0.3, 0.32, -0.25, 0.25)]),

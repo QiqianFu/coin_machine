@@ -111,6 +111,19 @@ export function buildCabinet({ cfg, sim, disc, parts, bulbs }) {
     );
     const outline = [[-X1 - 0.3, Hh - 0.05], [X1 + 0.3, Hh - 0.05], ...top.reverse()];
     P.add('snow', prism(outline, WING.back - 0.5, WING.front + 0.55));
+    // 雪檐前沿和顶上的一团团积雪（压扁的球），轮廓不是一块平板
+    for (let i = 0; i < 13; i++) {
+      const x = -X1 + (2 * X1 * (i + 0.5)) / 13 + 0.2 * Math.sin(i * 3.7);
+      const r = 0.55 + 0.25 * Math.abs(Math.sin(i * 2.3));
+      const lump = new THREE.SphereGeometry(r, 12, 8);
+      lump.scale(1.3, 0.62, 0.9);
+      lump.translate(x, Hh + 0.25 + 0.3 * Math.abs(Math.sin(i * 1.3)), WING.front + 0.35);
+      P.add('snow', lump);
+      const top = new THREE.SphereGeometry(r * 1.1, 12, 8);
+      top.scale(1.4, 0.5, 1.2);
+      top.translate(x + 0.3, Hh + 2.2 + 0.5 * Math.sin(i * 1.9), (WING.back + WING.front) / 2);
+      P.add('snow', top);
+    }
     // 雪崩口：雪檐下面、板顶那一截是一条黑洞洞的冰缝（硬币就是从这里面滚出来的），边上一圈蓝光
     P.add('dark', box(-W, W, bc.spawnY - 0.9, Hh, WING.panelZ + 0.005, WING.panelZ + 0.02));
     P.add('neonC', box(-W, W, bc.spawnY - 0.95, bc.spawnY - 0.88, WING.panelZ + 0.02, WING.panelZ + 0.07));

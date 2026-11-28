@@ -314,8 +314,20 @@ export function createM5View(ctx) {
     // 板顶的计数牌：贴在背板上，硬币从它前面落下来
     const sw = W * 2 - 0.5;
     const signMesh = new THREE.Mesh(new THREE.PlaneGeometry(sw, sw / sign.aspect), new THREE.MeshBasicMaterial({ map: sign.texture, toneMapped: false, transparent: true, depthWrite: false }));
-    signMesh.position.set(0, bc.height - 0.12 - (bc.height - 0.12 - (bc.spawnY - 0.95)) / 2, WING.panelZ + 0.012);
-    signMesh.renderOrder = 1;
+    // 计数牌挂在雪檐正面（板顶那一截是雪崩口的冰缝，硬币从那里出来，不能挡住）
+    signMesh.scale.setScalar(0.62);
+    signMesh.position.set(0, bc.height + 1.1, WING.front + 1.6);
+    signMesh.renderOrder = 6;
+    // 计数牌后面一块深蓝的冰板（雪是白的，不垫一块看不清字）
+    {
+      const pw = sw * 0.62 + 0.3;
+      const ph = (sw / sign.aspect) * 0.62 + 0.25;
+      const plate = new THREE.Mesh(box(-pw / 2, pw / 2, -ph / 2, ph / 2, -0.12, -0.02), new THREE.MeshStandardMaterial({ color: 0x0b1f40, roughness: 0.3, metalness: 0.3, emissive: 0x04102a }));
+      plate.position.copy(signMesh.position);
+      const edge = new THREE.Mesh(merge([box(-pw / 2, pw / 2, ph / 2 - 0.05, ph / 2, -0.03, 0.0), box(-pw / 2, pw / 2, -ph / 2, -ph / 2 + 0.05, -0.03, 0.0)]), mats.ledL);
+      edge.position.copy(signMesh.position);
+      boardGroup.add(plate, edge);
+    }
     boardGroup.add(signMesh);
 
     // 接到球时从篮子上荡开的一圈光
