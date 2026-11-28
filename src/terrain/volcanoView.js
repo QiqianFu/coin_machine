@@ -373,8 +373,11 @@ export function volcanoView(ctx) {
       y = ax >= hw - 1e-6 ? T.H(x, z, partAt(z)) : T.H(x, z, z > T.zE - 0.6 ? 'lower' : 'upper') - 0.45;
     } else if (z >= T.zTop - 0.02 && z <= T.zF && ax > hw) {
       // 肩部：从谷壁顶接出去，不低于谷壁顶往外缓缓落下
-      const he = T.H(Math.sign(x) * hw, z, partAt(z));
       const d = ax - hw;
+      // 谷壁顶的高度在断崖处是一个台阶；往外走越远，这个台阶在 z 上抹得越开（肩部是一道斜坡，不是一刀切的竖缝）
+      const ex = Math.sign(x) * hw;
+      const w = Math.min(1.4, d * 1.6);
+      const he = Math.abs(z - T.zE) < w ? T.H(ex, T.zE - w, "upper") + (T.H(ex, T.zE + w, "lower") - T.H(ex, T.zE - w, "upper")) * smooth(T.zE - w, T.zE + w, z) : T.H(ex, z, partAt(z));
       y = Math.max(Math.min(cone(x, z), he + 2.4 * d), he - 0.8 * d * d);
     } else if (z < T.zTop && z > T.zTop - 0.9 && ax <= hw + 0.6) {
       // 坡顶后面紧挨着的一条：火山口的缺口（不能高过坡顶，否则挡住出币口）
@@ -540,24 +543,21 @@ export function volcanoView(ctx) {
     body.add(new THREE.Mesh(merge(yokeParts), iron));
     // 吊架（世界里的方向，不跟着坩埚倾斜）：两根斜杆从坩埚两耳到轨道上的滑车
     const ear = (s) => new THREE.Vector3(s * 0.56, -0.12, 0).applyEuler(body.rotation).add(body.position);
+    const ironParts = [];
+    const m4 = new THREE.Matrix4();
+    const qq = new THREE.Quaternion();
     for (const s of [-1, 1]) {
       const a = ear(s);
       const b = new THREE.Vector3(s * 0.32, cruRail.y - 0.06, cruRail.z);
       const len = a.distanceTo(b);
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.07, len, 0.07), iron);
-      bar.position.copy(a).add(b).multiplyScalar(0.5);
-      bar.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
-      crucible.add(bar);
+      qq.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+      ironParts.push(new THREE.BoxGeometry(0.07, len, 0.07).applyMatrix4(m4.compose(a.clone().add(b).multiplyScalar(0.5), qq, new THREE.Vector3(1, 1, 1))));
     }
-    const trolley = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.14, 0.16), iron);
-    trolley.position.set(0, cruRail.y - 0.04, cruRail.z);
-    crucible.add(trolley);
-    for (const s of [-1, 1]) {
-      const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.05, 14), brass);
-      wh.rotation.x = Math.PI / 2;
-      wh.position.set(s * 0.28, cruRail.y + 0.08, cruRail.z + 0.1);
-      crucible.add(wh);
-    }
+    ironParts.push(new THREE.BoxGeometry(0.8, 0.14, 0.16).translate(0, cruRail.y - 0.04, cruRail.z));
+    crucible.add(new THREE.Mesh(merge(ironParts), iron)); // 吊杆 + 滑车合成一个网格
+    const wheels = [];
+    for (const s of [-1, 1]) wheels.push(new THREE.CylinderGeometry(0.09, 0.09, 0.05, 14).rotateX(Math.PI / 2).translate(s * 0.28, cruRail.y + 0.08, cruRail.z + 0.1));
+    crucible.add(new THREE.Mesh(merge(wheels), brass));
     const glow = new THREE.PointLight(0xff7a20, 6, 3, 1.6);
     glow.position.set(0, vt.y + 0.5, vt.z + 0.2);
     crucible.add(glow);
@@ -602,11 +602,7 @@ export function volcanoView(ctx) {
     rail.castShadow = true;
     group.add(rail);
     // 轨道两头的限位块（发光）
-    for (const s of [-1, 1]) {
-      const stop = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.2, 0.12), glowMat(0xffb040));
-      stop.position.set(hp.x0 + s * (railHalf - 0.25), railY, railZ + 0.02);
-      group.add(stop);
-    }
+    group.add(new THREE.Mesh(merge([-1, 1].map((s) => new THREE.BoxGeometry(0.14, 0.2, 0.12).translate(hp.x0 + s * (railHalf - 0.25), railY, railZ + 0.02))), glowMat(0xffb040)));
 
     // 熔岩桶：圈口（和碰撞的圈管同一条中心线）+ 桶壁
     const [rim, skirt] = hoopGeometry(hp, { skirt: hp.skirt });

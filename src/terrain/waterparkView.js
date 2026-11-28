@@ -271,8 +271,11 @@ export function waterparkView(ctx) {
     if (z >= T.zTop && z <= T.zF && ax <= hw + 1e-6) {
       y = ax >= hw - 1e-6 ? T.H(x, z, partAt(z)) : T.H(x, z, z > T.zE - 0.6 ? 'lower' : 'upper') - 0.45;
     } else if (z >= T.zTop - 0.02 && z <= T.zF && ax > hw) {
-      const he = T.H(Math.sign(x) * hw, z, partAt(z));
       const d = ax - hw;
+      // 谷壁顶的高度在断崖处是一个台阶；往外走越远，这个台阶在 z 上抹得越开（肩部是一道斜坡，不是一刀切的竖缝）
+      const ex = Math.sign(x) * hw;
+      const w = Math.min(1.4, d * 1.6);
+      const he = Math.abs(z - T.zE) < w ? T.H(ex, T.zE - w, "upper") + (T.H(ex, T.zE + w, "lower") - T.H(ex, T.zE - w, "upper")) * smooth(T.zE - w, T.zE + w, z) : T.H(ex, z, partAt(z));
       // 滑道外侧：先是一道窄窄的滑道沿（贴着谷壁顶往外 0.5 平着），再接到假山
       y = d < 0.5 ? he + 0.05 * d : Math.max(Math.min(hill(x, z), he + 3 * (d - 0.5)), he - 1.2 * (d - 0.5) ** 2);
     } else if (z < T.zTop && z > T.zTop - 0.9 && ax <= hw + 0.6) {
@@ -411,11 +414,7 @@ export function waterparkView(ctx) {
       brk.push(b);
     }
     group.add(new THREE.Mesh(merge(brk), steel));
-    for (const s of [-1, 1]) {
-      const stop = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 8), glowMat(0x7ff6ff));
-      stop.position.set(hp.x0 + s * (railHalf - 0.2), railY, railZ + 0.02);
-      group.add(stop);
-    }    // 泳圈：和碰撞的圈管同一条中心线，红白相间
+    group.add(new THREE.Mesh(merge([-1, 1].map((s) => new THREE.SphereGeometry(0.1, 12, 8).translate(hp.x0 + s * (railHalf - 0.2), railY, railZ + 0.02))), glowMat(0x7ff6ff)));    // 泳圈：和碰撞的圈管同一条中心线，红白相间
     const [torus] = hoopGeometry(hp, { radial: 14 });
     const p = torus.attributes.position;
     const col = [];
