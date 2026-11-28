@@ -237,10 +237,8 @@ export class M4View {
     const cup = new THREE.CylinderGeometry(0.17, 0.1, 0.24, 8, 1, true);
     cup.translate(x, top.y + 0.08, z);
     this.addW('straw', cup);
-    const f = new THREE.Mesh(this.flameGeo, this.mat.flame);
-    f.position.set(x, top.y + 0.24, z);
-    this.scene.add(f);
-    this.flames.push({ mesh: f, ph: x * 1.7 + z * 0.9 });
+    // 火苗：所有火把合成一个 InstancedMesh（第四期，原来 12 个网格 12 次绘制），在 _buildBulbs 里建
+    this.flames.push({ p: new THREE.Vector3(x, top.y + 0.24, z), ph: x * 1.7 + z * 0.9 });
     return top;
   }
 
@@ -1272,6 +1270,12 @@ export class M4View {
     mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
     this.bulbMesh = mesh;
     this.scene.add(mesh);
+    // 火苗（火把）
+    const fm = new THREE.InstancedMesh(this.flameGeo, this.mat.flame, this.flames.length);
+    fm.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    fm.frustumCulled = false;
+    this.flameMesh = fm;
+    this.scene.add(fm);
   }
 
   // ---------- 球 / 山上的硬币 ----------
@@ -1708,10 +1712,12 @@ export class M4View {
     this.wheelLamp.color.setRGB(1, 0.94, 0.86).lerp(B_GOLD, sb * 0.6);
     // 火把：火苗抖、火光跟着闪
     const flick = (ph) => 0.75 + 0.15 * Math.sin(t * 11 + ph) + 0.1 * Math.sin(t * 23 + ph * 1.7);
-    for (const f of this.flames) {
+    this.flames.forEach((f, i) => {
       const k = flick(f.ph);
-      f.mesh.scale.set(0.9 + 0.15 * (1 - k), k * 1.3, 0.9 + 0.15 * (1 - k));
-    }
+      this._m4.compose(f.p, this._q.identity(), this._v.set(0.9 + 0.15 * (1 - k), k * 1.3, 0.9 + 0.15 * (1 - k)));
+      this.flameMesh.setMatrixAt(i, this._m4);
+    });
+    this.flameMesh.instanceMatrix.needsUpdate = true;
     M.flame.color.copy(B_FIRE).lerp(B_GOLD, sb * 0.6).lerp(this.themeColor, tk * 0.4).multiplyScalar(1.1 + fl * 0.6);
     this.fireLights[0].intensity = 16 * flick(0.3) + 10 * fl;
     this.fireLights[1].intensity = 10 * flick(2.1) + 8 * this.basketFlash;
