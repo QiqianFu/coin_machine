@@ -175,7 +175,9 @@ if (MODE === 'rules' || MODE === 'all') {
   // 金库时间：前沿掉币按 ×5 加分
   const wins = [];
   evs.length = 0;
-  run(6, () => {
+  // 等 12 秒：主题地形的关卡里金库的币要先顺着山坡滑下来、落在推板后半截，前沿掉第一枚要看推板的相位
+  // （第四关实测最晚 6.5 秒）。777 的金库时间有 25 秒以上，12 秒还在倍率里
+  run(12, () => {
     for (const e of evs.splice(0)) if (e.type === 'win') wins.push(e);
     return wins.length >= 3;
   });
