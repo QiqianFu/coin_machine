@@ -241,7 +241,8 @@ export function pusherFrontTexture() {
 
 // 屏幕背景。geom: { w, h } 屏幕的世界尺寸，{ cx, cy } 转盘中心在贴图里的相对位置（0~1，y 向下），
 // r 转盘半径占屏幕宽度的比例。mode: 'normal' 霓虹紫蓝 | 'super' 红金
-export function screenTexture(mode, geom) {
+export function screenTexture(mode, geom, skin = null) {
+  if (skin && SCREEN_SKINS[skin]) return skinScreenTexture(mode, geom, SCREEN_SKINS[skin]);
   const W = 512;
   const H = Math.round((W * geom.h) / geom.w);
   const [c, x] = canvas(W, H);
@@ -344,6 +345,271 @@ export function screenTexture(mode, geom) {
   x.fillStyle = vg;
   x.fillRect(0, 0, W, H);
 
+  return tex(c);
+}
+
+// ---------- 显示器换皮（第三期：第一关火山、第二关水上乐园的显示器要和场景对上，不能是霓虹机柜的样子）----------
+// look.screen.skin = 'volcano' | 'water'。只换底图、盘面、横幅的配色和纹样，排版 / 节目 / 动画都不变。
+// variant：'normal' | 'super' | 'red' | 'blue'（转盘普通 / 超级、红色狂热、蓝色老虎机的底图）
+export const SCREEN_SKINS = {
+  volcano: {
+    name: 'volcano',
+    // screen.js 用的发光色（光晕、跑马灯、流动箭头、切换节目的闪光）
+    tint: { normal: 0xff8a30, super: 0xffd060, red: 0xff4a2a, blue: 0x5ab8ff },
+    bg: {
+      normal: ['#1c1210', '#0c0707', '#160806'],
+      super: ['#4a1606', '#220802', '#3a1004'],
+      red: ['#4a0806', '#200404', '#360804'],
+      blue: ['#0e1626', '#06080e', '#0c1220'],
+    },
+    glow: { normal: '#ff7a1a', super: '#ffd04a', red: '#ff3a1a', blue: '#4ab0ff' },
+    band: '#2c2422', // 石框的底色
+    seg: (i, mode) => (mode === 'super' ? (i % 2 ? ['#c8520c', '#4a1404'] : ['#e09a1c', '#5a2806']) : i % 2 ? ['#4a3a34', '#1a1210'] : ['#7a2a12', '#2a0c06']),
+    outer: { normal: '#100a08', super: '#2a0c02' },
+    rim: { normal: ['#ff7a1a', '#ffb24a'], super: ['#ffd04a', '#ff7a1a'] },
+    line: { normal: 'rgba(255, 150, 70, 0.8)', super: 'rgba(255, 225, 140, 0.9)' },
+    pin: { normal: '#ffd8a0', super: '#fff0b0' },
+    hub: ['#4a3a34', '#120c0a', '#ffb24a'],
+    banner: {
+      normal: ['rgba(44, 30, 26, 0.95)', 'rgba(16, 10, 8, 0.95)', '#ff8a2a', '#ffe8c8'],
+      super: ['rgba(120, 44, 4, 0.95)', 'rgba(60, 14, 2, 0.95)', '#ffd04a', '#fff0b0'],
+    },
+    plate: ['rgba(60, 30, 14, 0.95)', 'rgba(24, 10, 4, 0.95)', '#ffb24a'],
+    reel: [['#2a1e1a', '#4a3a34'], ['#1e1412', '#3a2a24']],
+    title: ['LAVA', 'SPIN'],
+  },
+  water: {
+    name: 'water',
+    tint: { normal: 0x5ae8ff, super: 0xffc24a, red: 0xff5a6a, blue: 0x4aa8ff },
+    bg: {
+      normal: ['#0c6a9a', '#0a4a7e', '#06305a'],
+      super: ['#d0602a', '#9a2c4a', '#4a1450'],
+      red: ['#a81a2a', '#6a0c1c', '#3a0612'],
+      blue: ['#0a4aa0', '#06286a', '#041640'],
+    },
+    glow: { normal: '#8af4ff', super: '#ffe07a', red: '#ffb0b8', blue: '#9ad8ff' },
+    band: '#f4f8fb',
+    seg: (i, mode) => (mode === 'super' ? (i % 2 ? ['#ff8a4a', '#a83a1a'] : ['#ffc24a', '#b8700a']) : i % 2 ? ['#1aa8d8', '#0a5a8a'] : ['#10c8b0', '#06706a']),
+    outer: { normal: '#e8f4fa', super: '#fff0d8' },
+    rim: { normal: ['#ff3a4a', '#ffffff'], super: ['#ff3a4a', '#ffd04a'] },
+    line: { normal: 'rgba(255, 255, 255, 0.85)', super: 'rgba(255, 245, 200, 0.9)' },
+    pin: { normal: '#ffffff', super: '#fff4c0' },
+    hub: ['#ffffff', '#c8dde8', '#ff3a4a'],
+    banner: {
+      normal: ['rgba(10, 120, 170, 0.95)', 'rgba(4, 60, 110, 0.95)', '#ffffff', '#ffffff'],
+      super: ['rgba(220, 100, 40, 0.95)', 'rgba(150, 40, 70, 0.95)', '#ffe07a', '#fff8e0'],
+    },
+    plate: ['rgba(10, 100, 150, 0.95)', 'rgba(4, 50, 90, 0.95)', '#ffd04a'],
+    reel: [['#e8f4fa', '#ffffff'], ['#cfe6f2', '#f0f8fc']],
+    reelInk: '#0a4a7e',
+    title: ['SPLASH', 'SPIN'],
+  },
+};
+
+// 主题底图：渐变 + 纹理（岩石斑块和熔岩裂缝 / 水下光斑和气泡）+ 一圈主题边框（刻纹石框 / 白瓷砖）
+function skinBackground(x, W, H, sk, variant) {
+  const rnd = seeded(variant === 'super' ? 31 : variant === 'red' ? 37 : variant === 'blue' ? 43 : 29);
+  const bg = sk.bg[variant] || sk.bg.normal;
+  const glow = sk.glow[variant] || sk.glow.normal;
+  const g = x.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, bg[0]);
+  g.addColorStop(0.5, bg[1]);
+  g.addColorStop(1, bg[2]);
+  x.fillStyle = g;
+  x.fillRect(0, 0, W, H);
+  const m = 24; // 边框宽
+  if (sk.name === 'volcano') {
+    // 黑曜石的斑块和斜向的玻璃光泽
+    for (let i = 0; i < 260; i++) {
+      const k = rnd();
+      x.fillStyle = `rgba(${90 + 60 * k}, ${70 + 40 * k}, ${60 + 30 * k}, ${0.04 + rnd() * 0.06})`;
+      x.beginPath();
+      x.arc(rnd() * W, rnd() * H, 6 + rnd() * 30, 0, Math.PI * 2);
+      x.fill();
+    }
+    x.save();
+    x.rotate(-0.35);
+    for (let i = 0; i < 5; i++) {
+      x.fillStyle = 'rgba(255, 235, 220, 0.035)';
+      x.fillRect(-200, rnd() * H * 1.2, W * 2, 10 + rnd() * 30);
+    }
+    x.restore();
+    // 熔岩裂缝：折线 + 辉光
+    for (let k = 0; k < 9; k++) {
+      let px = m + rnd() * (W - 2 * m);
+      let py = m + rnd() * (H - 2 * m);
+      const pts = [[px, py]];
+      for (let j = 0; j < 7; j++) {
+        px += (rnd() - 0.5) * 60;
+        py += 10 + rnd() * 40;
+        pts.push([px, py]);
+      }
+      neon(x, glow, 1.6 + rnd() * 1.6, polyline(pts), 4);
+    }
+    // 石框：玄武岩的底 + 倒角 + 刻进去的锯齿纹（填着熔岩）
+    x.save();
+    x.beginPath();
+    x.rect(0, 0, W, H);
+    x.rect(m, m, W - 2 * m, H - 2 * m);
+    x.clip('evenodd');
+    x.fillStyle = sk.band;
+    x.fillRect(0, 0, W, H);
+    for (let i = 0; i < 400; i++) {
+      const k = rnd();
+      x.fillStyle = `rgba(${20 + 70 * k}, ${16 + 56 * k}, ${14 + 50 * k}, 0.5)`;
+      x.fillRect(rnd() * W, rnd() * H, 2 + rnd() * 5, 2 + rnd() * 5);
+    }
+    x.restore();
+    x.lineWidth = 3;
+    x.strokeStyle = 'rgba(255, 230, 210, 0.22)';
+    x.strokeRect(3, 3, W - 6, H - 6);
+    x.strokeStyle = 'rgba(0, 0, 0, 0.7)';
+    x.strokeRect(m - 2, m - 2, W - 2 * m + 4, H - 2 * m + 4);
+    const zig = (x0, y0, x1, y1) => {
+      const L = Math.hypot(x1 - x0, y1 - y0);
+      const n = Math.max(2, Math.round(L / 16));
+      const ux = (x1 - x0) / L;
+      const uy = (y1 - y0) / L;
+      const pts = [];
+      for (let i = 0; i <= n; i++) {
+        const o = i % 2 ? 5 : -5;
+        pts.push([x0 + ((x1 - x0) * i) / n - uy * o, y0 + ((y1 - y0) * i) / n + ux * o]);
+      }
+      neon(x, glow, 1.4, polyline(pts), 3);
+    };
+    const c = m / 2;
+    zig(c + 8, c, W - c - 8, c);
+    zig(c + 8, H - c, W - c - 8, H - c);
+    zig(c, c + 8, c, H - c - 8);
+    zig(W - c, c + 8, W - c, H - c - 8);
+    for (const [cx, cy] of [[c, c], [W - c, c], [c, H - c], [W - c, H - c]]) {
+      x.fillStyle = glow;
+      x.shadowColor = glow;
+      x.shadowBlur = 8;
+      star(x, cx, cy, 8, 0.4, 4);
+      x.fill();
+      x.shadowBlur = 0;
+    }
+  } else {
+    // 水下的光斑网（焦散）+ 气泡
+    x.save();
+    x.globalCompositeOperation = 'lighter';
+    for (let k = 0; k < 26; k++) {
+      const y0 = rnd() * H;
+      const amp = 8 + rnd() * 18;
+      const f = 0.01 + rnd() * 0.03;
+      const ph = rnd() * 6;
+      x.strokeStyle = `rgba(160, 240, 255, ${0.05 + rnd() * 0.08})`;
+      x.lineWidth = 2 + rnd() * 3;
+      x.beginPath();
+      for (let px = 0; px <= W; px += 8) x.lineTo(px, y0 + Math.sin(px * f + ph) * amp + Math.sin(px * f * 2.7 + ph) * amp * 0.4);
+      x.stroke();
+    }
+    x.restore();
+    for (let i = 0; i < 40; i++) {
+      x.strokeStyle = `rgba(220, 250, 255, ${0.2 + rnd() * 0.35})`;
+      x.lineWidth = 1.5;
+      x.beginPath();
+      x.arc(m + rnd() * (W - 2 * m), m + rnd() * (H - 2 * m), 2 + rnd() * 7, 0, Math.PI * 2);
+      x.stroke();
+    }
+    // 白瓷砖框：方砖 + 砖缝，隔几块一块蓝砖；四个角是红白救生圈
+    x.save();
+    x.beginPath();
+    x.rect(0, 0, W, H);
+    x.rect(m, m, W - 2 * m, H - 2 * m);
+    x.clip('evenodd');
+    x.fillStyle = '#7ab8d0';
+    x.fillRect(0, 0, W, H);
+    const tw = m / 2;
+    for (let ty = 0; ty < H; ty += tw) {
+      for (let tx = 0; tx < W; tx += tw) {
+        const k = 0.9 + rnd() * 0.1;
+        x.fillStyle = (Math.floor(tx / tw) + Math.floor(ty / tw)) % 7 === 0 ? `rgb(${40 * k},${150 * k},${215 * k})` : `rgb(${244 * k},${248 * k},${251 * k})`;
+        x.fillRect(tx + 1, ty + 1, tw - 2, tw - 2);
+      }
+    }
+    x.restore();
+    x.strokeStyle = 'rgba(0, 40, 70, 0.6)';
+    x.lineWidth = 3;
+    x.strokeRect(m - 1, m - 1, W - 2 * m + 2, H - 2 * m + 2);
+    for (const [cx, cy] of [[m, m], [W - m, m], [m, H - m], [W - m, H - m]]) {
+      for (let k = 0; k < 8; k++) {
+        x.strokeStyle = k % 2 ? '#ffffff' : '#ff3a4a';
+        x.lineWidth = 9;
+        x.beginPath();
+        x.arc(cx, cy, 15, (k / 8) * Math.PI * 2, ((k + 1) / 8) * Math.PI * 2);
+        x.stroke();
+      }
+    }
+  }
+}
+
+// 换皮后的转盘底图（排版同 screenTexture：转盘中心 geom.cx / cy，半径 geom.r）
+function skinScreenTexture(mode, geom, sk) {
+  const W = 512;
+  const H = Math.round((W * geom.h) / geom.w);
+  const [c, x] = canvas(W, H);
+  const cx = geom.cx * W;
+  const cy = geom.cy * H;
+  const R = geom.r * W;
+  const sup = mode === 'super';
+  const variant = sup ? 'super' : 'normal';
+  skinBackground(x, W, H, sk, variant);
+  const glow = sk.glow[variant];
+  // 放射光带（很淡）
+  x.save();
+  x.translate(cx, cy);
+  for (let i = 0; i < 20; i += 2) {
+    const a0 = (i / 20) * Math.PI * 2;
+    const a1 = ((i + 1) / 20) * Math.PI * 2;
+    x.fillStyle = sk.name === 'water' ? 'rgba(255,255,255,0.05)' : sup ? 'rgba(255, 190, 60, 0.08)' : 'rgba(255, 120, 40, 0.05)';
+    x.beginPath();
+    x.moveTo(0, 0);
+    x.lineTo(Math.cos(a0) * 1200, Math.sin(a0) * 1200);
+    x.lineTo(Math.cos(a1) * 1200, Math.sin(a1) * 1200);
+    x.closePath();
+    x.fill();
+  }
+  x.restore();
+  // 底部指向出口的箭头
+  for (let i = 0; i < 3; i++) {
+    const y0 = cy + R + 46 + i * 34;
+    if (y0 + 30 > H - 40) break;
+    neon(x, glow, 4, polyline([[cx - 70 + i * 12, y0], [cx, y0 + 26], [cx + 70 - i * 12, y0]]), 3);
+  }
+  // 标题
+  x.save();
+  x.textAlign = 'center';
+  x.textBaseline = 'middle';
+  x.font = `900 34px ${FONT_EN}`;
+  x.lineJoin = 'round';
+  x.lineWidth = 6;
+  x.strokeStyle = sk.name === 'water' ? '#06305a' : '#1a0804';
+  x.shadowColor = glow;
+  x.shadowBlur = 14;
+  const [t1, t2] = sup ? ['SUPER', 'SPIN'] : sk.title;
+  x.strokeText(t1, cx, 70);
+  x.fillStyle = sk.name === 'water' ? '#ffffff' : '#ffe0b0';
+  x.fillText(t1, cx, 70);
+  x.strokeText(t2, cx, 108);
+  x.fillStyle = glow;
+  x.fillText(t2, cx, 108);
+  x.restore();
+  // 转盘背后的暗圈 + 一圈光环
+  const rg = x.createRadialGradient(cx, cy, R * 0.9, cx, cy, R * 1.25);
+  rg.addColorStop(0, 'rgba(0,0,0,0.5)');
+  rg.addColorStop(1, 'rgba(0,0,0,0)');
+  x.fillStyle = rg;
+  x.beginPath();
+  x.arc(cx, cy, R * 1.25, 0, Math.PI * 2);
+  x.fill();
+  neon(x, glow, 3, (ctx) => ctx.arc(cx, cy, R + 14, 0, Math.PI * 2), 4);
+  const vg = x.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, H * 0.75);
+  vg.addColorStop(0, 'rgba(0,0,0,0)');
+  vg.addColorStop(1, 'rgba(0,0,0,0.35)');
+  x.fillStyle = vg;
+  x.fillRect(0, 0, W, H);
   return tex(c);
 }
 
@@ -546,10 +812,17 @@ function segmentTone(seg, i, mode) {
   return i % 2 ? ['#2b2585', '#1a1658'] : ['#16408a', '#0e2a5e'];
 }
 
+// 特殊格（金色 / 小球 / 大奖）的底色不跟皮肤换：颜色本身就是信息
+function segmentSpecial(seg) {
+  const r = seg.reward || {};
+  return !!(seg.jackpot || r.super || r.ball);
+}
+
 // 转盘盘面：只画一次，转动靠旋转网格。segments 的顺序 = 从正上方开始顺时针。
 // holes（可选）：实体转盘的俯视图用。{ ring, r } = 洞心所在的圈、洞的半径，都按贴图半径的比例；
 // 给了就在每格画一个洞（洞口的色圈按奖励着色），文字挪到洞的外侧，不画图标
-export function wheelTexture(segments, mode = 'normal', holes = null) {
+export function wheelTexture(segments, mode = 'normal', holes = null, skin = null) {
+  const sk = skin ? SCREEN_SKINS[skin] : null;
   const S = 1024;
   const [c, x] = canvas(S, S);
   const R = S / 2;
@@ -561,7 +834,7 @@ export function wheelTexture(segments, mode = 'normal', holes = null) {
   x.translate(R, R);
 
   // 外圈
-  x.fillStyle = sup ? '#2a0a06' : '#0c0a24';
+  x.fillStyle = sk ? sk.outer[sup ? 'super' : 'normal'] : sup ? '#2a0a06' : '#0c0a24';
   x.beginPath();
   x.arc(0, 0, R - 2, 0, Math.PI * 2);
   x.fill();
@@ -569,7 +842,7 @@ export function wheelTexture(segments, mode = 'normal', holes = null) {
   segments.forEach((s, i) => {
     x.save();
     x.rotate(i * seg); // 这一格的中线转到正上方来画
-    const tone = segmentTone(s, i, mode);
+    const tone = sk && !segmentSpecial(s) ? sk.seg(i, mode) : segmentTone(s, i, mode);
     const g = x.createRadialGradient(0, 0, R * 0.15, 0, 0, Rw);
     g.addColorStop(0, tone[1]);
     g.addColorStop(1, tone[0]);
@@ -657,13 +930,13 @@ export function wheelTexture(segments, mode = 'normal', holes = null) {
   for (let i = 0; i < n; i++) {
     x.save();
     x.rotate(i * seg + seg / 2);
-    x.strokeStyle = sup ? 'rgba(255, 220, 130, 0.85)' : 'rgba(150, 235, 255, 0.8)';
+    x.strokeStyle = sk ? sk.line[sup ? 'super' : 'normal'] : sup ? 'rgba(255, 220, 130, 0.85)' : 'rgba(150, 235, 255, 0.8)';
     x.lineWidth = 4;
     x.beginPath();
     x.moveTo(0, -R * 0.16);
     x.lineTo(0, -Rw);
     x.stroke();
-    x.fillStyle = sup ? '#fff0b0' : '#e8fbff';
+    x.fillStyle = sk ? sk.pin[sup ? 'super' : 'normal'] : sup ? '#fff0b0' : '#e8fbff';
     x.beginPath();
     x.arc(0, -(Rw + 15), 9, 0, Math.PI * 2);
     x.fill();
@@ -671,13 +944,24 @@ export function wheelTexture(segments, mode = 'normal', holes = null) {
   }
 
   // 外沿描边
+  const rim = sk ? sk.rim[sup ? 'super' : 'normal'] : [sup ? GOLDC : MAGENTA, sup ? '#ff7a3c' : CYAN];
+  if (sk && sk.name === 'water') {
+    // 救生圈一样的红白外沿
+    for (let k = 0; k < 16; k++) {
+      x.lineWidth = 14;
+      x.strokeStyle = k % 2 ? '#ffffff' : rim[0];
+      x.beginPath();
+      x.arc(0, 0, R - 9, (k / 16) * Math.PI * 2, ((k + 1) / 16) * Math.PI * 2);
+      x.stroke();
+    }
+  }
   x.lineWidth = 6;
-  x.strokeStyle = sup ? GOLDC : MAGENTA;
+  x.strokeStyle = rim[0];
   x.beginPath();
   x.arc(0, 0, R - 6, 0, Math.PI * 2);
   x.stroke();
   x.lineWidth = 3;
-  x.strokeStyle = sup ? '#ff7a3c' : CYAN;
+  x.strokeStyle = rim[1];
   x.beginPath();
   x.arc(0, 0, Rw, 0, Math.PI * 2);
   x.stroke();
@@ -705,21 +989,23 @@ export function ballDotTexture() {
 }
 
 // 转盘中心的轴盖（不跟着转）
-export function hubTexture() {
+export function hubTexture(skin = null) {
+  const sk = skin ? SCREEN_SKINS[skin] : null;
+  const hc = sk ? sk.hub : ['#3a3a5a', '#0c0c1c', GOLDC];
   const S = 128;
   const [c, x] = canvas(S, S);
   const m = S / 2;
   const g = x.createRadialGradient(m - 14, m - 14, 4, m, m, m);
-  g.addColorStop(0, '#3a3a5a');
-  g.addColorStop(1, '#0c0c1c');
+  g.addColorStop(0, hc[0]);
+  g.addColorStop(1, hc[1]);
   x.fillStyle = g;
   x.fillRect(0, 0, S, S);
   x.lineWidth = 8;
-  x.strokeStyle = GOLDC;
+  x.strokeStyle = hc[2];
   x.beginPath();
   x.arc(m, m, m - 8, 0, Math.PI * 2);
   x.stroke();
-  x.fillStyle = GOLDC;
+  x.fillStyle = hc[2];
   star(x, m, m + 2, 30);
   x.fill();
   return tex(c);
@@ -734,13 +1020,14 @@ const BANNER_STYLES = {
 };
 
 // 屏幕上的结果横幅：每出一次结果重画一次（不是每帧）。style: normal | super | red | blue
-export function makeBanner() {
+export function makeBanner(skin = null) {
+  const sk = skin ? SCREEN_SKINS[skin] : null;
   const W = 768;
   const H = 176;
   const [c, x] = canvas(W, H);
   const texture = tex(c);
   const draw = (text, style = 'normal') => {
-    const [top, bottom, stroke, fill] = BANNER_STYLES[style] || BANNER_STYLES.normal;
+    const [top, bottom, stroke, fill] = (sk && sk.banner[style]) || BANNER_STYLES[style] || BANNER_STYLES.normal;
     x.clearRect(0, 0, W, H);
     const r = 40;
     x.beginPath();
@@ -776,19 +1063,21 @@ export function makeBanner() {
 
 // 「出币中」的底牌：左边一枚硬币 + 「出币」两个字，右边留给数字（数字用 digitAtlasTexture 的贴片拼，不重画）。
 // 和横幅同样的尺寸，摆在同一个位置。返回 { texture, aspect, digitsX }，digitsX 是数字区中心的相对位置（0~1）
-export function payoutPlateTexture() {
+export function payoutPlateTexture(skin = null) {
+  const sk = skin ? SCREEN_SKINS[skin] : null;
+  const pc = sk ? sk.plate : ['rgba(70, 40, 0, 0.94)', 'rgba(30, 14, 0, 0.94)', GOLDC];
   const W = 768;
   const H = 176;
   const [c, x] = canvas(W, H);
   x.beginPath();
   x.roundRect(10, 10, W - 20, H - 20, 40);
   const g = x.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, 'rgba(70, 40, 0, 0.94)');
-  g.addColorStop(1, 'rgba(30, 14, 0, 0.94)');
+  g.addColorStop(0, pc[0]);
+  g.addColorStop(1, pc[1]);
   x.fillStyle = g;
   x.fill();
   x.lineWidth = 8;
-  x.strokeStyle = GOLDC;
+  x.strokeStyle = pc[2];
   x.stroke();
   coinIcon(x, 92, H / 2, 50);
   x.textAlign = 'left';
@@ -888,18 +1177,22 @@ function vignette(x, W, H) {
 
 // 红色狂热的背景：以篮筐滑轨为中心的靶心 + 横贯屏幕的「篮筐通道」。
 // lay: { titleY, laneY, laneH, infoY, info2Y }（世界坐标），red: 配置里的 red 一节
-export function feverScreenTexture(geom, lay, red) {
+export function feverScreenTexture(geom, lay, red, skin = null) {
+  const sk = skin ? SCREEN_SKINS[skin] : null;
   const { c, x, W, H, k, px, py } = screenCanvas(geom);
   const cx = geom.cx * W;
   const cy = geom.cy * H;
   const rnd = seeded(41);
 
-  const g = x.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, '#4a0612');
-  g.addColorStop(0.5, '#2a040c');
-  g.addColorStop(1, '#3c0a06');
-  x.fillStyle = g;
-  x.fillRect(0, 0, W, H);
+  if (sk) skinBackground(x, W, H, sk, 'red');
+  else {
+    const g = x.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, '#4a0612');
+    g.addColorStop(0.5, '#2a040c');
+    g.addColorStop(1, '#3c0a06');
+    x.fillStyle = g;
+    x.fillRect(0, 0, W, H);
+  }
 
   // 放射光带
   x.save();
@@ -955,12 +1248,14 @@ export function feverScreenTexture(geom, lay, red) {
     x.restore();
   }
 
-  // 四角的霓虹折线
+  // 四角的霓虹折线（换皮的屏幕用主题边框，不画）
   const m = 26;
-  neon(x, '#ff3a4c', 5, polyline([[m, H * 0.3], [m, m + 40], [m + 40, m], [W * 0.3, m]]));
-  neon(x, '#ff9a3c', 5, polyline([[W - m, H * 0.3], [W - m, m + 40], [W - m - 40, m], [W * 0.7, m]]));
-  neon(x, '#ff9a3c', 5, polyline([[m, H * 0.74], [m, H - m - 40], [m + 40, H - m], [W * 0.36, H - m]]));
-  neon(x, '#ff3a4c', 5, polyline([[W - m, H * 0.74], [W - m, H - m - 40], [W - m - 40, H - m], [W * 0.64, H - m]]));
+  if (!sk) {
+    neon(x, '#ff3a4c', 5, polyline([[m, H * 0.3], [m, m + 40], [m + 40, m], [W * 0.3, m]]));
+    neon(x, '#ff9a3c', 5, polyline([[W - m, H * 0.3], [W - m, m + 40], [W - m - 40, m], [W * 0.7, m]]));
+    neon(x, '#ff9a3c', 5, polyline([[m, H * 0.74], [m, H - m - 40], [m + 40, H - m], [W * 0.36, H - m]]));
+    neon(x, '#ff3a4c', 5, polyline([[W - m, H * 0.74], [W - m, H - m - 40], [W - m - 40, H - m], [W * 0.64, H - m]]));
+  }
 
   // 火星
   for (let i = 0; i < 46; i++) {
@@ -1008,26 +1303,30 @@ export function dashRingTexture() {
 }
 
 // 蓝色老虎机的背景。lay: { titleY, infoY, info2Y, win: { x0, x1, y0, y1 }（转轮窗口）, lineY（中线）}，blue: 配置里的 blue 一节
-export function slotScreenTexture(geom, lay, blue) {
+export function slotScreenTexture(geom, lay, blue, skin = null) {
+  const sk = skin ? SCREEN_SKINS[skin] : null;
   const { c, x, W, H, px, py } = screenCanvas(geom);
   const cx = geom.cx * W;
   const rnd = seeded(57);
 
-  const g = x.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, '#06205a');
-  g.addColorStop(0.5, '#04123c');
-  g.addColorStop(1, '#042a4a');
-  x.fillStyle = g;
-  x.fillRect(0, 0, W, H);
+  if (sk) skinBackground(x, W, H, sk, 'blue');
+  else {
+    const g = x.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, '#06205a');
+    g.addColorStop(0.5, '#04123c');
+    g.addColorStop(1, '#042a4a');
+    x.fillStyle = g;
+    x.fillRect(0, 0, W, H);
 
-  // 斜向的光带
-  x.save();
-  x.rotate(-0.5);
-  for (let i = -6; i < 16; i += 2) {
-    x.fillStyle = 'rgba(80, 170, 255, 0.06)';
-    x.fillRect(-400, i * 70, 1600, 70);
+    // 斜向的光带
+    x.save();
+    x.rotate(-0.5);
+    for (let i = -6; i < 16; i += 2) {
+      x.fillStyle = 'rgba(80, 170, 255, 0.06)';
+      x.fillRect(-400, i * 70, 1600, 70);
+    }
+    x.restore();
   }
-  x.restore();
 
   // 转轮窗口的外框（窗口里面留黑，转轮的网格盖在上面）
   const w = lay.win;
@@ -1052,12 +1351,14 @@ export function slotScreenTexture(geom, lay, blue) {
     x.fill();
   }
 
-  // 四角的霓虹折线
+  // 四角的霓虹折线（换皮的屏幕用主题边框，不画）
   const m = 26;
-  neon(x, '#5ac8ff', 5, polyline([[m, H * 0.3], [m, m + 40], [m + 40, m], [W * 0.3, m]]));
-  neon(x, '#7a8cff', 5, polyline([[W - m, H * 0.3], [W - m, m + 40], [W - m - 40, m], [W * 0.7, m]]));
-  neon(x, '#7a8cff', 5, polyline([[m, H * 0.74], [m, H - m - 40], [m + 40, H - m], [W * 0.36, H - m]]));
-  neon(x, '#5ac8ff', 5, polyline([[W - m, H * 0.74], [W - m, H - m - 40], [W - m - 40, H - m], [W * 0.64, H - m]]));
+  if (!sk) {
+    neon(x, '#5ac8ff', 5, polyline([[m, H * 0.3], [m, m + 40], [m + 40, m], [W * 0.3, m]]));
+    neon(x, '#7a8cff', 5, polyline([[W - m, H * 0.3], [W - m, m + 40], [W - m - 40, m], [W * 0.7, m]]));
+    neon(x, '#7a8cff', 5, polyline([[m, H * 0.74], [m, H - m - 40], [m + 40, H - m], [W * 0.36, H - m]]));
+    neon(x, '#5ac8ff', 5, polyline([[W - m, H * 0.74], [W - m, H - m - 40], [W - m - 40, H - m], [W * 0.64, H - m]]));
+  }
 
   // 星星
   for (let i = 0; i < 50; i++) {
@@ -1089,7 +1390,8 @@ export function slotScreenTexture(geom, lay, blue) {
 
 // 老虎机的转轮带：values 从上到下排，每格一个数字。只画一次，滚动靠改贴图的 offset。
 // 贴图里第 k 格的中心在 v = (k + 0.5) / n（k 越大越靠上），所以 offset 增大 = 画面往下滚
-export function reelTexture(values) {
+export function reelTexture(values, skin = null) {
+  const sk = skin ? SCREEN_SKINS[skin] : null;
   const CW = 160;
   const CH = 128;
   const n = values.length;
@@ -1103,6 +1405,11 @@ export function reelTexture(values) {
       g.addColorStop(0, '#6a4a04');
       g.addColorStop(0.5, '#b88a10');
       g.addColorStop(1, '#6a4a04');
+    } else if (sk) {
+      const [a, b] = sk.reel[k % 2];
+      g.addColorStop(0, a);
+      g.addColorStop(0.5, b);
+      g.addColorStop(1, a);
     } else {
       g.addColorStop(0, k % 2 ? '#0a2a66' : '#0c1c52');
       g.addColorStop(0.5, k % 2 ? '#1a4a9a' : '#1c3486');
@@ -1118,9 +1425,10 @@ export function reelTexture(values) {
     x.font = `900 104px ${FONT_EN}`;
     x.lineJoin = 'round';
     x.lineWidth = 12;
-    x.strokeStyle = 'rgba(0,0,0,0.8)';
+    const inked = sk && sk.reelInk && !top; // 浅色转轮带：深色字、白描边
+    x.strokeStyle = inked ? 'rgba(255,255,255,0.9)' : 'rgba(0,0,0,0.8)';
     x.strokeText(String(v), CW / 2, y0 + CH / 2 + 6);
-    x.fillStyle = top ? '#fff6c8' : '#ffffff';
+    x.fillStyle = top ? '#fff6c8' : inked ? sk.reelInk : '#ffffff';
     x.fillText(String(v), CW / 2, y0 + CH / 2 + 6);
   });
   const t = tex(c);

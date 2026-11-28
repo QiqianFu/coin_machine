@@ -25,15 +25,27 @@ export function merge(list) {
   );
 }
 
-// 物理地表网格。color(x, y, z, ny) → [r, g, b]（0~1），给了就写顶点色
-export function surfaceGeometry(T, { uvScale = 1, color } = {}) {
+// 物理地表网格。color(x, y, z, ny) → [r, g, b]（0~1），给了就写顶点色。
+// skipCliff：不画断崖那一条竖直面（崖边一行 → 崖底一行之间的三角形；关卡自己用 cliffGeometry 画有层次的崖壁）
+export function surfaceGeometry(T, { uvScale = 1, color, skipCliff = false } = {}) {
   const s = T.surface;
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(s.vertices, 3));
   const uv = [];
   for (let i = 0; i < s.vertices.length; i += 3) uv.push(s.vertices[i] / uvScale, -s.vertices[i + 2] / uvScale);
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setIndex(s.indices);
+  let idx = s.indices;
+  if (skipCliff) {
+    const { ledge, base, nx } = T.rows;
+    const inRow = (v, r) => v >= r && v <= r + nx;
+    idx = [];
+    for (let i = 0; i < s.indices.length; i += 3) {
+      const t = [s.indices[i], s.indices[i + 1], s.indices[i + 2]];
+      if (t.some((v) => inRow(v, ledge)) && t.some((v) => inRow(v, base))) continue;
+      idx.push(...t);
+    }
+  }
+  g.setIndex(idx);
   // 断崖和山脚的竖直面和坡面共用顶点会把法线抹圆：拆开顶点，各面自己的法线（平滑交给贴图）
   const out = g.toNonIndexed();
   out.computeVertexNormals();
@@ -90,12 +102,19 @@ function paint(g, color) {
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
 }
 
-// 高度函数采样成网格：box = { x0, x1, z0, z1 }，nx / nz 段数。f 返回 null 的格子不建（挖洞用）
-export function heightGeometry(f, box, { nx = 60, nz = 60, uvScale = 1, color } = {}) {
+// 高度函数采样成网格：box = { x0, x1, z0, z1 }，nx / nz 段数。f 返回 null 的格子不建（挖洞用）。
+// zRows：额外插进去的几行 z（断崖、山脚出口这种高度突变的地方要有一行正好落在上面，否则网格会斜着跨过去、留缝）
+export function heightGeometry(f, box, { nx = 60, nz = 60, uvScale = 1, color, zRows = [] } = {}) {
   const pos = [];
   const ys = [];
+  const zl = [];
+  for (let j = 0; j <= nz; j++) zl.push(box.z0 + ((box.z1 - box.z0) * j) / nz);
+  for (const z of zRows) if (z > box.z0 && z < box.z1) zl.push(z);
+  zl.sort((a, b) => a - b);
+  const zs = zl.filter((z, i) => i === 0 || z - zl[i - 1] > 1e-4);
+  nz = zs.length - 1;
   for (let j = 0; j <= nz; j++) {
-    const z = box.z0 + ((box.z1 - box.z0) * j) / nz;
+    const z = zs[j];
     for (let i = 0; i <= nx; i++) {
       const x = box.x0 + ((box.x1 - box.x0) * i) / nx;
       const y = f(x, z);
@@ -121,6 +140,47 @@ export function heightGeometry(f, box, { nx = 60, nz = 60, uvScale = 1, color } 
   for (let i = 0; i < pos.length; i += 3) uv.push(pos[i] / uvScale, -pos[i + 2] / uvScale);
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setIndex(idx);
+  g.computeVertexNormals();
+  if (color) paint(g, color);
+  return g;
+}
+
+// 断崖的崖壁（只有画面；物理那面竖直的墙照旧在 z = zE，见 surfaceGeometry 的 skipCliff）。
+// x 沿物理网格的列再细分 sub 份，竖直方向 ny 段：顶边 = 崖边那一行、底边 = 崖底那一行，和地表的棱重合，不留缝。
+// recess(x, y, t) → 这一点往崖里收进去多少（≥ 0；t = 0 崖顶、1 崖底）。顶边、底边、左右两端（x = ±halfW）要回到 0
+// 才能和地表 / 山体接上；收进去的地方就是岩层的凹槽 / 柱缝 / 轨道槽。不会往外凸（往外凸会挡住掉下来的硬币和筐）。
+// color(x, y, z, ny, nz) → 顶点色（sRGB）；uv = (x, y) / uvScale。面是平面着色（拆开顶点），岩面的棱角是硬的
+export function cliffGeometry(T, { recess = () => 0, ny = 24, sub = 2, color, uvScale = 1, flat = true } = {}) {
+  const xs = [];
+  for (let i = 0; i < T.xs.length - 1; i++) for (let k = 0; k < sub; k++) xs.push(T.xs[i] + ((T.xs[i + 1] - T.xs[i]) * k) / sub);
+  xs.push(T.xs[T.xs.length - 1]);
+  const zE = T.zE;
+  const pos = [];
+  const uv = [];
+  for (let j = 0; j <= ny; j++) {
+    const t = j / ny;
+    for (const x of xs) {
+      const yu = T.H(x, zE, 'upper');
+      const yl = T.H(x, zE, 'lower');
+      const y = yu + (yl - yu) * t;
+      pos.push(x, y, zE - Math.max(0, recess(x, y, t)));
+      uv.push(x / uvScale, y / uvScale);
+    }
+  }
+  const n = xs.length;
+  const idx = [];
+  for (let j = 0; j < ny; j++) {
+    for (let i = 0; i < n - 1; i++) {
+      const a = j * n + i;
+      const b = a + n;
+      idx.push(a, b, a + 1, a + 1, b, b + 1); // 法线朝 +z（朝玩家）
+    }
+  }
+  let g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  if (flat) g = g.toNonIndexed();
   g.computeVertexNormals();
   if (color) paint(g, color);
   return g;

@@ -474,12 +474,13 @@ export class View {
   _buildScreen() {
     const g = this.cfg.geo;
     // cfg.look.screen（主题地形的关卡）：显示器不在背板上，而是嵌在山体里。按原来钉板背后那块屏的尺寸和排版建
-    // （宽 8、转盘中心对着原来篮筐的高度），转盘中心放在局部原点，再整体缩放 scale、挪到 { x, y, z }、转 ry / rx
+    // （宽 8、转盘中心对着原来篮筐的高度），转盘中心放在局部原点，再整体缩放 scale、挪到 { x, y, z }、转 ry / rx；
+    // ls.skin = 'volcano' / 'water'：显示器的配色和纹样跟着主题换（textures.js 的 SCREEN_SKINS）
     const ls = this.cfg.look && this.cfg.look.screen;
     if (ls) {
       const cy = g.basket.y;
       const rect = { x0: -g.halfW, x1: g.halfW, y0: g.kicker.topY - 0.05 - cy, y1: (ls.top ?? g.topY) - cy, z: 0 };
-      this.screen = new WheelScreen(rect, { x: 0, y: 0 }, this.sim.roulette ? 3.0 : 3.2, this.wheelCfg, this._towerScreenInfo());
+      this.screen = new WheelScreen(rect, { x: 0, y: 0 }, this.sim.roulette ? 3.0 : 3.2, this.wheelCfg, this._towerScreenInfo(), ls.skin);
       const grp = this.screen.group;
       grp.position.set(ls.x, ls.y, ls.z);
       grp.rotation.set(ls.rx || 0, ls.ry || 0, 0, 'YXZ');

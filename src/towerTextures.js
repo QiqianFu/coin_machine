@@ -246,14 +246,14 @@ export function bandTexture(items, aspect) {
   return t;
 }
 
-// 底座正面的铭牌：塔的名字 + 颜色图例
-export function plateTexture() {
+// 底座正面的铭牌：塔的名字 + 颜色图例。water（第二关水上乐园）：碧蓝底 + 白边、名字换成 SPLASH TOWER
+export function plateTexture(water = false) {
   const W = 512;
   const H = 640;
   const [c, ctx] = canvas(W, H);
   const bg = ctx.createLinearGradient(0, 0, 0, H);
-  bg.addColorStop(0, '#0d0b22');
-  bg.addColorStop(1, '#05050c');
+  bg.addColorStop(0, water ? '#0a5a8a' : '#0d0b22');
+  bg.addColorStop(1, water ? '#042a4a' : '#05050c');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
 
@@ -269,8 +269,8 @@ export function plateTexture() {
     ctx.stroke();
     ctx.restore();
   };
-  frame(14, '#35e6ff', 6);
-  frame(30, '#ff3fb4', 3);
+  frame(14, water ? '#ffffff' : '#35e6ff', 6);
+  frame(30, water ? '#ff4a5a' : '#ff3fb4', 3);
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -284,8 +284,8 @@ export function plateTexture() {
     ctx.fillText(text, W / 2, y);
     ctx.restore();
   };
-  glow('TWIN', 92, 64, '#eaffff', '#35e6ff');
-  glow('ROULETTE', 160, 60, '#fff0fa', '#ff3fb4');
+  glow(water ? 'SPLASH' : 'TWIN', 92, 64, '#eaffff', '#35e6ff');
+  glow(water ? 'TOWER' : 'ROULETTE', 160, 60, water ? '#fff6d0' : '#fff0fa', water ? '#ffb020' : '#ff3fb4');
   glow('★  LEVEL 2  ★', 226, 34, '#ffe9a8', '#ffb020'); // 不写中文关名（用户觉得难看）
 
   // 中间的装饰：一个带洞的小盘

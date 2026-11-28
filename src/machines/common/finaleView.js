@@ -14,6 +14,7 @@ import { buildVaultView } from './vaultView.js';
 import { buildFloatDeck } from './floatDeck.js';
 import { buildFinaleSlot } from './finaleSlotView.js';
 import { finaleRulesCfg } from '../../finale.js';
+import { finaleSkin } from './skin.js';
 
 const hex = (c) => '#' + new THREE.Color(c).getHexString();
 
@@ -36,8 +37,9 @@ export class FinaleView {
     // 黑球太暗：飘台上用亮一点的灰蓝描出来
     if (new THREE.Color(colors.blue).getHSL({}).l < 0.12) colors.blue = 0x8a93a8;
     this.colors = colors;
-    this.deck = fin.deck ? buildFloatDeck({ scene, cfg: fin.deck, colors, view }) : null;
-    this.slot = buildFinaleSlot({ scene, cfg: fin.slot, rulesCfg: this.rulesCfg, view });
+    const fskin = finaleSkin(fin); // 机身换皮（skin.js）
+    this.deck = fin.deck ? buildFloatDeck({ scene, cfg: fin.deck, colors, view, skin: fskin }) : null;
+    this.slot = buildFinaleSlot({ scene, cfg: fin.slot, rulesCfg: this.rulesCfg, view, skin: fskin });
     this.framePoints = [...this.vault.framePoints, ...(this.deck ? this.deck.framePoints : [])];
     this.time = 0;
     this._lotteryFocus = null;

@@ -7,6 +7,7 @@
 // 转轴的角度直接由 reel.pos 算：正面中线上显示的格子 = round(pos) mod n，和规则层反查结果用的是同一个式子。
 // 登场 / 退场：从 cfg.slot.from（相对停点的偏移，默认从上方 14 处）滑到停点。
 import * as THREE from 'three';
+import { skinBodyMaterial } from './skin.js';
 
 const CELL = 128;
 
@@ -49,14 +50,14 @@ function reelTexture(c) {
   return tex;
 }
 
-function signTexture(name, en) {
+function signTexture(name, en, skin = null) {
   const cv = document.createElement('canvas');
   cv.width = 1024;
   cv.height = 256;
   const g = cv.getContext('2d');
   const grd = g.createLinearGradient(0, 0, 0, 256);
-  grd.addColorStop(0, '#5a1a7a');
-  grd.addColorStop(1, '#1a0630');
+  grd.addColorStop(0, skin ? skin.panel[0] : '#5a1a7a');
+  grd.addColorStop(1, skin ? skin.panel[1] : '#1a0630');
   g.fillStyle = grd;
   g.fillRect(0, 0, 1024, 256);
   g.textAlign = 'center';
@@ -109,7 +110,8 @@ function infoScreen() {
   };
 }
 
-export function buildFinaleSlot({ scene, cfg, rulesCfg, view }) {
+// skin（可选，finaleSkin 的返回值）：机身 / 招牌底色 / 顶上的染色灯跟着关卡主题换
+export function buildFinaleSlot({ scene, cfg, rulesCfg, view, skin = null }) {
   const c = rulesCfg;
   const n = c.strip.length;
   const mats = view.mats;
@@ -127,7 +129,7 @@ export function buildFinaleSlot({ scene, cfg, rulesCfg, view }) {
   const W = 4.4;
   const H = 3.4;
   const D = 1.8;
-  const bodyMat = new THREE.MeshStandardMaterial({ color: 0x40145e, roughness: 0.35, metalness: 0.65 });
+  const bodyMat = skinBodyMaterial(skin, { color: 0x40145e, roughness: 0.35, metalness: 0.65 });
   const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), bodyMat);
   body.castShadow = true;
   root.add(body);
@@ -144,7 +146,7 @@ export function buildFinaleSlot({ scene, cfg, rulesCfg, view }) {
   edge(0.1, H, W / 2, 0);
 
   // 招牌
-  const sign = new THREE.Mesh(new THREE.BoxGeometry(W + 0.3, 1.1, 0.5), [mats.gold, mats.gold, mats.gold, mats.gold, new THREE.MeshBasicMaterial({ map: signTexture(c.name, c.en), toneMapped: false }), mats.gold]);
+  const sign = new THREE.Mesh(new THREE.BoxGeometry(W + 0.3, 1.1, 0.5), [mats.gold, mats.gold, mats.gold, mats.gold, new THREE.MeshBasicMaterial({ map: signTexture(c.name, c.en, skin), toneMapped: false }), mats.gold]);
   sign.position.set(0, H / 2 + 0.6, 0.15);
   root.add(sign);
 
@@ -242,7 +244,7 @@ export function buildFinaleSlot({ scene, cfg, rulesCfg, view }) {
   const front = new THREE.PointLight(0xfff0d8, 30, 9, 1.4);
   front.position.set(0, 0.6, 3.2);
   root.add(front);
-  const tint = new THREE.PointLight(0xff60c0, 12, 7, 1.6);
+  const tint = new THREE.PointLight(skin ? skin.neon : 0xff60c0, 12, 7, 1.6);
   tint.position.set(0, H / 2 + 1.5, 1.5);
   root.add(tint);
 

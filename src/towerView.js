@@ -278,7 +278,7 @@ export class TowerView {
 
     // 正面的铭牌
     {
-      const map = plateTexture();
+      const map = plateTexture(this.water);
       const mat = new THREE.MeshStandardMaterial({ map, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.85, roughness: 0.5, metalness: 0.2 });
       const w = 2 * A * Math.tan(Math.PI / 8) - 0.34;
       const h = Math.min(w * 1.25, deck - 0.7 - (WAIST_Y + 0.4));

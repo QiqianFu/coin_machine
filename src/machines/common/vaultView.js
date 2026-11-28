@@ -8,10 +8,12 @@
 //   柜里 / 管里的硬币：和台面上的硬币同一套几何和材质（InstancedMesh）。
 // face：屏幕朝哪个方位（绕 y 的角度，0 = 朝 +z）。默认跟着关卡的相机方位走（第四关是 90°，朝 +x）
 import * as THREE from 'three';
+import { finaleSkin, skinBodyMaterial } from './skin.js';
 
 const MAX = 260;
 
-function displayTexture() {
+// skin（可选，见 skin.js）：数字屏的底色 / 字色 / 灯泡色跟着关卡主题换
+function displayTexture(skin = null) {
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 256;
@@ -25,12 +27,15 @@ function displayTexture() {
     last = key;
     const g = c.getContext('2d');
     const grd = g.createLinearGradient(0, 0, 0, 256);
-    grd.addColorStop(0, hot ? '#4a2600' : '#1b0f2e');
-    grd.addColorStop(1, hot ? '#1e0a00' : '#07040f');
+    const pal = skin ? (hot ? skin.hot : skin.panel) : hot ? ['#4a2600', '#1e0a00'] : ['#1b0f2e', '#07040f'];
+    grd.addColorStop(0, pal[0]);
+    grd.addColorStop(1, pal[1]);
     g.fillStyle = grd;
     g.fillRect(0, 0, 512, 256);
     // 灯泡边
-    g.fillStyle = '#ffcf4a';
+    const acc = skin ? skin.accent : '#ffcf4a';
+    const ink = skin ? skin.ink : '#ffe9a8';
+    g.fillStyle = acc;
     for (let i = 0; i < 24; i++) {
       const x = 12 + (i * 488) / 23;
       g.beginPath();
@@ -38,13 +43,13 @@ function displayTexture() {
       g.arc(x, 244, 6, 0, 7);
       g.fill();
     }
-    g.strokeStyle = '#ffcf4a';
+    g.strokeStyle = acc;
     g.lineWidth = 5;
     g.strokeRect(26, 28, 460, 200);
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.font = '800 40px "PingFang SC","Microsoft YaHei",sans-serif';
-    g.fillStyle = '#ffe9a8';
+    g.fillStyle = ink;
     g.fillText('金库  VAULT', 256, 64);
     g.font = '900 118px "SF Pro Rounded","Arial Rounded MT Bold",sans-serif';
     g.shadowColor = '#ffb400';
@@ -65,7 +70,9 @@ function displayTexture() {
 //   finale.pour.tube = false    不画出币管和出口的金环（管里的硬币照画：出币路径短、或者关卡自己画了滑槽时用）
 //   finale.pour.hidden = true   出币管和管里的硬币都不画（出币路径藏在山体 / 建筑里面时用）
 //   finale.vault.legs = false   不画底座后面伸到地下的两条腿（金库坐在山上时用）
+//   finale.skin                 机身配色 / 花纹 / 霓虹色 / 数字屏配色跟着关卡主题换（见 skin.js）
 export function buildVaultView({ scene, vault, view, face = 0, fin = {} }) {
+  const skin = finaleSkin(fin);
   const liftHidden = !!(fin.lift && fin.lift.hidden);
   const pourHidden = !!(fin.pour && fin.pour.hidden);
   const pourTubeOn = !pourHidden && !(fin.pour && fin.pour.tube === false);
@@ -78,8 +85,9 @@ export function buildVaultView({ scene, vault, view, face = 0, fin = {} }) {
   const glass = new THREE.MeshPhysicalMaterial({ color: 0xd8ecff, transparent: true, opacity: 0.14, roughness: 0.04, metalness: 0, depthWrite: false, side: THREE.DoubleSide });
   const tubeGlass = new THREE.MeshPhysicalMaterial({ color: 0xcfe8ff, transparent: true, opacity: 0.2, roughness: 0.05, metalness: 0, depthWrite: false, side: THREE.DoubleSide });
   const gold = mats.gold;
-  const body = new THREE.MeshStandardMaterial({ color: 0x2a1238, roughness: 0.45, metalness: 0.6 });
-  const neon = new THREE.MeshBasicMaterial({ color: 0xffc23a, toneMapped: false });
+  const body = skinBodyMaterial(skin, { color: 0x2a1238, roughness: 0.45, metalness: 0.6 });
+  const neon = new THREE.MeshBasicMaterial({ color: skin ? skin.neon : 0xffc23a, toneMapped: false });
+  const neonBase = skin ? new THREE.Color(skin.neon) : new THREE.Color().setRGB(1, 0.76, 0.23);
   const add = (geo, mat, x, y, z, o) => {
     const m = new THREE.Mesh(geo, mat);
     m.position.set(x, y, z);
@@ -115,7 +123,7 @@ export function buildVaultView({ scene, vault, view, face = 0, fin = {} }) {
   const by1 = y0 + 0.02;
   const baseW = W + 0.16;
   const baseD = D + 0.16;
-  const disp = displayTexture();
+  const disp = displayTexture(skin);
   const screen = new THREE.MeshBasicMaterial({ map: disp.tex, toneMapped: false });
   const base = add(new THREE.BoxGeometry(baseW, by1 - by0, baseD), body, g.x, (by0 + by1) / 2, g.z, (m) => {
     m.castShadow = true;
@@ -244,7 +252,7 @@ export function buildVaultView({ scene, vault, view, face = 0, fin = {} }) {
       flash = Math.max(0, flash - dt * 2);
       const pulse = 0.5 + 0.5 * Math.sin(time * (hot ? 9 : 2.2));
       lamp.intensity = 4 + (hot ? 10 * pulse : 2 * pulse) + 14 * flash;
-      neon.color.setRGB(1, 0.76, 0.23).multiplyScalar(0.6 + 0.4 * pulse + flash);
+      neon.color.copy(neonBase).multiplyScalar(0.6 + 0.4 * pulse + flash);
       void liftTube;
       void pourTube;
     },

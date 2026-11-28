@@ -28,6 +28,7 @@ import {
   slotScreenTexture,
   reelTexture,
   reelShadeTexture,
+  SCREEN_SKINS,
 } from './textures.js';
 
 const TAU = Math.PI * 2;
@@ -114,9 +115,15 @@ export class WheelScreen {
   //   都按盘面贴图半径的比例）。这时「转盘」这个节目画的是塔上那层盘的俯视图：盘面跟着真盘转，球的位置实时画在上面，没有指针
   // plain：这一关的抽奖装置是关卡自己的实体机关（cfg.screen === 'plain'），显示器上不画转盘，
   //   只留背景、流动箭头、结果横幅和「出币中」计数牌；红 / 蓝特殊状态的节目照常
-  constructor(rect, center, radius, cfg, tower = null) {
+  // skin（可选）：'volcano' | 'water'，显示器的配色和纹样跟着关卡主题换（textures.js 的 SCREEN_SKINS）；不写 = 原来的霓虹样子
+  constructor(rect, center, radius, cfg, tower = null, skin = null) {
     this.group = group();
     this.cfg = cfg;
+    this.skin = skin && SCREEN_SKINS[skin] ? skin : null;
+    const st = this.skin && SCREEN_SKINS[this.skin].tint;
+    this.tints = st
+      ? { normal: new THREE.Color(st.normal), super: new THREE.Color(st.super), red: new THREE.Color(st.red), blue: new THREE.Color(st.blue) }
+      : { normal: NORMAL_TINT, super: SUPER_TINT, red: RED_TINT, blue: BLUE_TINT };
     this.tower = tower;
     this.plain = cfg.screen === 'plain';
     this.radius = radius;
@@ -172,7 +179,7 @@ export class WheelScreen {
 
     // ---- 共用：结果横幅 ----
     // 放在下半边：不挡指针和中奖的那一格，文字正好落在两排钉子之间
-    this.banner = makeBanner();
+    this.banner = makeBanner(this.skin);
     const bw = Math.min(w * 0.86, radius * 2.25);
     const bh = bw / this.banner.aspect;
     const by = gapY(-2);
@@ -190,7 +197,7 @@ export class WheelScreen {
 
     // ---- 共用：「出币中 ×N」计数牌（和横幅同一个位置，横幅不在的时候显示）----
     {
-      const pt = payoutPlateTexture();
+      const pt = payoutPlateTexture(this.skin);
       const g = group();
       this.plateMat = overlay({ map: pt.texture, opacity: 0 });
       const plate = new THREE.Mesh(new THREE.PlaneGeometry(bw, bh), this.plateMat);
@@ -231,8 +238,8 @@ export class WheelScreen {
     this.shownMode = 'normal';
 
     // 背景（普通 / 超级两张，超级那张盖在上面按透明度淡入）
-    this.bg = put(S, new THREE.Mesh(plane, basic({ map: screenTexture('normal', geom) })), mx, my, L_BG);
-    this.bgSuper = put(S, new THREE.Mesh(plane, overlay({ map: screenTexture('super', geom), opacity: 0 })), mx, my, L_BG2);
+    this.bg = put(S, new THREE.Mesh(plane, basic({ map: screenTexture('normal', geom, this.skin) })), mx, my, L_BG);
+    this.bgSuper = put(S, new THREE.Mesh(plane, overlay({ map: screenTexture('super', geom, this.skin), opacity: 0 })), mx, my, L_BG2);
     this.bgSuper.visible = false;
 
     // 转盘外圈的光晕
@@ -249,8 +256,8 @@ export class WheelScreen {
     const blank = [{ text: '', icon: 'coin', reward: {} }];
     const segs = { normal: cfg.normal && cfg.normal.length ? cfg.normal : blank, super: cfg.super && cfg.super.length ? cfg.super : blank };
     this.faces = {
-      normal: wheelTexture(segs.normal, 'normal', tower && tower.holes[0]),
-      super: wheelTexture(segs.super, 'super', tower && tower.holes[1]),
+      normal: wheelTexture(segs.normal, 'normal', tower && tower.holes[0], this.skin),
+      super: wheelTexture(segs.super, 'super', tower && tower.holes[1], this.skin),
     };
     this.counts = { normal: segs.normal.length, super: segs.super.length };
     this.disc = put(S, new THREE.Mesh(new THREE.CircleGeometry(radius, 72), basic({ map: this.faces.normal })), center.x, center.y, L_MAIN);
@@ -283,7 +290,7 @@ export class WheelScreen {
     }
 
     // 轴盖
-    this.hub = put(S, new THREE.Mesh(new THREE.CircleGeometry(radius * 0.15, 32), basic({ map: hubTexture() })), center.x, center.y, L_HUB);
+    this.hub = put(S, new THREE.Mesh(new THREE.CircleGeometry(radius * 0.15, 32), basic({ map: hubTexture(this.skin) })), center.x, center.y, L_HUB);
 
     // 指针：挂在转盘正上方，尖朝下
     {
@@ -416,7 +423,7 @@ export class WheelScreen {
     const laneH = cfg.layout.firstRow * 2 - 0.3; // 滑轨上下两排钉子之间
     const lay = { titleY: gapY(3), laneY: center.y, laneH, infoY: gapY(-3), info2Y: gapY(-4) };
 
-    this.feverBg = put(S, new THREE.Mesh(plane, basic({ map: feverScreenTexture(geom, lay, cfg.red) })), mx, my, L_BG);
+    this.feverBg = put(S, new THREE.Mesh(plane, basic({ map: feverScreenTexture(geom, lay, cfg.red, this.skin) })), mx, my, L_BG);
 
     // 篮筐通道上的光带：平时慢慢呼吸，进筐时猛闪一下
     this.laneMat = additive({ map: bandTexture(), color: 0xff5040, opacity: 0.2 });
@@ -466,7 +473,7 @@ export class WheelScreen {
         this.laneFlash = 1;
         this.feverKick = 1;
         this.flash = Math.max(this.flash, 0.5);
-        this.flashMat.color.copy(RED_TINT);
+        this.flashMat.color.copy(this.tints.red);
       }
       this.lastHits = f.hits;
     }
@@ -511,7 +518,7 @@ export class WheelScreen {
     const win = { x0: center.x - winW / 2, x1: center.x + winW / 2, y0: lineY - winH / 2, y1: lineY + winH / 2 };
     const lay = { titleY: gapY(3), infoY: gapY(-3), info2Y: gapY(-4), win, lineY };
 
-    this.slotBg = put(S, new THREE.Mesh(plane, basic({ map: slotScreenTexture(geom, lay, cfg.blue) })), mx, my, L_BG);
+    this.slotBg = put(S, new THREE.Mesh(plane, basic({ map: slotScreenTexture(geom, lay, cfg.blue, this.skin) })), mx, my, L_BG);
 
     // 三个转轮：每个一张转轮带贴图，滚动靠改 offset
     this.reelTex = [];
@@ -520,7 +527,7 @@ export class WheelScreen {
     const reelGeo = new THREE.PlaneGeometry(rw, winH);
     this.reelMat = [];
     for (let i = 0; i < reels; i++) {
-      const tex = reelTexture(strip);
+      const tex = reelTexture(strip, this.skin);
       tex.repeat.set(1, this.reelRepeat);
       this.reelTex.push(tex);
       const mat = basic({ map: tex });
@@ -557,7 +564,7 @@ export class WheelScreen {
       this.slotTriple = slot.result.triple;
       if (this.slotTriple) {
         this.flash = 0.8;
-        this.flashMat.color.copy(BLUE_TINT);
+        this.flashMat.color.copy(this.tints.blue);
       }
     }
     const showing = slot.state === 'show';
@@ -582,12 +589,12 @@ export class WheelScreen {
       this.scenes[mode].visible = true;
       this.shown = mode;
       this.flash = 1;
-      this.flashMat.color.copy(mode === 'red' ? RED_TINT : mode === 'blue' ? BLUE_TINT : NORMAL_TINT);
+      this.flashMat.color.copy(mode === 'red' ? this.tints.red : mode === 'blue' ? this.tints.blue : this.tints.normal);
     }
 
-    if (mode === 'red') this.tint.copy(RED_TINT);
-    else if (mode === 'blue') this.tint.copy(BLUE_TINT);
-    else this.tint.copy(NORMAL_TINT).lerp(SUPER_TINT, sb);
+    if (mode === 'red') this.tint.copy(this.tints.red);
+    else if (mode === 'blue') this.tint.copy(this.tints.blue);
+    else this.tint.copy(this.tints.normal).lerp(this.tints.super, sb);
 
     if (mode === 'wheel') this._updateWheel(dt, wheel);
     else if (mode === 'red') this._updateFever(dt, show);
@@ -599,7 +606,7 @@ export class WheelScreen {
     const special = mode === 'wheel' ? sb : 1;
     const act = mode === 'wheel' ? this.act : 0.6;
     this.scrollTex.offset.y = (this.scrollTex.offset.y + dt * (0.12 + 0.25 * act + 0.5 * special + 0.9 * pour)) % 1;
-    this.scroll.material.color.copy(this.tint).lerp(SUPER_TINT, pour * 0.6);
+    this.scroll.material.color.copy(this.tint).lerp(this.tints.super, pour * 0.6);
     this.scroll.material.opacity = 0.09 + 0.05 * act + 0.1 * special + 0.14 * pour;
 
     // 横幅：规则层换了一条 notice 就重画一次
@@ -632,7 +639,7 @@ export class WheelScreen {
       if (pending - this.lastPending >= this.cfg.payout.bigFrom) {
         // 一下子记了一大笔（大奖）：整块屏幕闪一下金光
         this.flash = 1;
-        this.flashMat.color.copy(SUPER_TINT);
+        this.flashMat.color.copy(this.tints.super);
       }
       if (pending > 0) this.plateDigits.set(`×${pending}`);
       this.plateKick = 1;
