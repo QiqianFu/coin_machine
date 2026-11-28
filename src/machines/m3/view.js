@@ -469,9 +469,14 @@ class M3View {
       const g = panel(1.92, 0.9, ATLAS.crown, ATLAS.size);
       g.translate(0, 15.2 + DY, z1 + 0.006);
       P.atlas.push(g);
+      // 两根支杆从顶罩正面伸出来：先水平走到盾牌正上方，再竖着下来插在盾牌顶上。
+      // 第二期是一根斜杆直接连过去，正好横穿摩天轮最上面那个轿厢转过的地方；现在水平那段高过轮辋顶（盘心 + 6.72 + 管径）
+      const yb = Math.max(15.86 + DY, this.disc.layout.center.y + 6.72 + 0.14);
       for (const sx of [-1, 1]) {
-        P.metal.push(tint(rod(V3(sx * 0.8, 15.86 + DY, CAP_FRONT), V3(sx * 0.8, 15.5 + DY, z0), 0.055), CHROME));
-        P.metal.push(tint(sphere(0.1, sx * 0.8, 15.86 + DY, CAP_FRONT, 10, 8), GOLD));
+        P.metal.push(tint(rod(V3(sx * 0.8, yb, CAP_FRONT), V3(sx * 0.8, yb, z0 + 0.025), 0.055), CHROME));
+        P.metal.push(tint(rod(V3(sx * 0.8, yb + 0.03, z0 + 0.025), V3(sx * 0.8, 15.7 + DY - 0.02, z0 + 0.025), 0.055), CHROME));
+        P.metal.push(tint(sphere(0.1, sx * 0.8, yb, CAP_FRONT, 10, 8), GOLD));
+        P.metal.push(tint(sphere(0.08, sx * 0.8, yb, z0 + 0.025, 10, 8), GOLD));
       }
       const sv = sAtX(0.05) + 0.55; // 汇合之后竖直往下的那一段
       const pv = this._pt(path, sv);

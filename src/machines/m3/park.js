@@ -332,6 +332,7 @@ class Park {
         const fy = this._footY(a.x, a.z);
         P.metal.push(tint(rod(a, V3(a.x, fy, a.z), 0.05), WHITE));
         if (fy === GROUND) P.paint.push(tint(cylY(0.12, 0.16, GROUND, GROUND + 0.2, a.x, a.z, 10), PURPLE));
+        else P.metal.push(tint(cylY(0.09, 0.12, fy, fy + 0.07, a.x, a.z, 10), GOLD)); // 踩在侧墙顶上的脚座
       }
     }
 
@@ -565,6 +566,7 @@ class Park {
         const fy = this._footY(a.x, a.z);
         P.metal.push(tint(rod(a, V3(a.x, fy, a.z), 0.05), WHITE));
         if (fy === GROUND) P.paint.push(tint(cylY(0.12, 0.16, GROUND, GROUND + 0.2, a.x, a.z, 10), PURPLE));
+        else P.metal.push(tint(cylY(0.09, 0.12, fy, fy + 0.07, a.x, a.z, 10), GOLD)); // 踩在侧墙顶上的脚座
       }
     }
     this.framePoints.push(V3(x1 + 0.2, GROUND + 1, z1), V3(x1 + 0.2, roof + 1.2, z1), V3(9.4, GROUND + 1, 1.2));
@@ -604,8 +606,9 @@ class Park {
     this.gondolaR = Rp;
     // 会转的轮辋：一圈细金属环 + 16 根短辐条（从外框外沿伸到吊点）
     const rim = new THREE.Group();
-    // 轿厢和轮辋所在的竖直面：比第二期往前挪了 0.3（c.z + 0.05），轿厢不再蹭到两边格构塔的正面
-    this.gondolaZ = c.z + 0.05;
+    // 轿厢和轮辋所在的竖直面：比第二期往前挪了 0.28（c.z + 0.03），轿厢不再蹭到两边格构塔的正面；
+    // 车身半径 0.38，前面离进球管背面、后面离格构塔正面那串灯都还有 0.03 以上
+    this.gondolaZ = c.z + 0.03;
     rim.position.set(c.x, c.y, this.gondolaZ);
     const parts = [tint(new THREE.TorusGeometry(Rp, 0.06, 6, 128), GOLD)];
     for (let k = 0; k < L.pockets; k++) {
@@ -620,13 +623,13 @@ class Park {
     this.rim = rim;
     // 轿厢：圆角小屋（彩色车身 + 白顶 + 金色吊杆），车身颜色 = 那个坑的底色
     // 车身底离吊点 0.72（第二期 0.93）：吊杆缩短，车身矮一点
-    const body = new THREE.CylinderGeometry(0.42, 0.34, 0.44, 12);
+    const body = new THREE.CylinderGeometry(0.38, 0.31, 0.44, 12);
     body.translate(0, -0.5, 0);
-    const roofG = new THREE.CylinderGeometry(0.06, 0.5, 0.22, 12, 1);
+    const roofG = new THREE.CylinderGeometry(0.06, 0.45, 0.22, 12, 1);
     roofG.translate(0, -0.17, 0);
     const hang = new THREE.CylinderGeometry(0.03, 0.03, 0.08, 6);
     hang.translate(0, -0.04, 0);
-    const win = new THREE.CylinderGeometry(0.425, 0.4, 0.14, 12, 1, true);
+    const win = new THREE.CylinderGeometry(0.385, 0.36, 0.14, 12, 1, true);
     win.translate(0, -0.42, 0);
     const n = L.pockets;
     this.gBody = new THREE.InstancedMesh(body, v.paint, n);
