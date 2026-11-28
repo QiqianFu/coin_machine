@@ -14,8 +14,8 @@
 // 用法：const d = new Display({ wheelCfg, width }); parent.add(d.group); 每帧 d.update(dt, rules)
 // group 的局部坐标：原点在屏幕中心，+x 右，+y 上，+z 朝外（朝着观众）。
 import * as THREE from 'three';
-import { digitAtlasTexture, DIGIT_GLYPHS, payoutPlateTexture, bandTexture } from '../../textures.js';
-import { SCREEN_W, SCREEN_H, idleScreenTexture, superScreenTexture, feverScreenTexture, slotScreenTexture, reelStripTexture, makeBanner } from './textures.js';
+import { DIGIT_GLYPHS, bandTexture } from '../../textures.js';
+import { SCREEN_W, SCREEN_H, idleScreenTexture, superScreenTexture, feverScreenTexture, slotScreenTexture, reelStripTexture, makeBanner, plankPlateTexture, inkDigitAtlasTexture } from './textures.js';
 
 const LAYER = 0.012; // 相邻两层在 z 上的间隔
 const ORDER = 2; // 整块屏的 renderOrder 基数（在亚克力墙之前画）
@@ -92,7 +92,7 @@ export class Display {
     this.scenes.red.visible = false;
     this.scenes.blue.visible = false;
     this.shown = 'wheel';
-    const atlas = digitAtlasTexture();
+    const atlas = inkDigitAtlasTexture(DIGIT_GLYPHS); // 墨水衬线字（和羊皮纸的画风一致）
 
     // ---- 平时 / 超级 ----
     this.idleMat = basic({ map: idleScreenTexture(cfg) });
@@ -114,13 +114,13 @@ export class Display {
       const m4 = new THREE.Matrix4();
       for (let i = 0; i < n; i++) {
         this.lamps.setMatrixAt(i, m4.makeTranslation((n === 1 ? 0 : i / (n - 1) - 0.5) * span, 0, 0));
-        this.lamps.setColorAt(i, this._c.setRGB(0.25, 0.04, 0.05));
+        this.lamps.setColorAt(i, this._c.setRGB(0.62, 0.5, 0.36));
       }
       put(S, this.lamps, 0, Y(0.47), 2);
       this.lampsLit = -1;
       this.lampsPhase = -1;
       this.feverDigits = new Digits(atlas, 6, H * 0.24, 0);
-      this.feverDigits.material.color.set(0xffd8a0);
+      this.feverDigits.material.color.set(0x8a160e); // 暗红的墨水
       put(S, this.feverDigits.group, 0, Y(0.69), 3);
       this.feverKick = 0;
       this.lastHits = 0;
@@ -129,7 +129,7 @@ export class Display {
     // ---- 黑色老虎机 ----
     {
       const S = this.scenes.blue;
-      const win = { x0: 0.13, x1: 0.87, y0: 0.2, y1: 0.83 };
+      const win = { x0: 0.15, x1: 0.85, y0: 0.22, y1: 0.78 }; // 上下给羊皮纸上的标题和「三连」留出地方
       this.slotMat = basic({ map: slotScreenTexture(cfg.blue, win) });
       put(S, new THREE.Mesh(plane, this.slotMat), 0, 0, 0);
       const strip = cfg.blue.reel;
@@ -171,7 +171,7 @@ export class Display {
 
     // ---- 共用：「出币 ×N」计数牌（和横幅同一个位置，横幅不在的时候显示）----
     {
-      const pt = payoutPlateTexture();
+      const pt = plankPlateTexture(); // 烙字的小木牌
       const g = new THREE.Group();
       const pw = W * 0.5;
       const ph = pw / pt.aspect;
@@ -180,7 +180,7 @@ export class Display {
       g.add(plate);
       this.plateDigits = new Digits(atlas, 4, ph * 0.66, 0);
       this.plateDigits.group.position.set((pt.digitsX - 0.5) * pw, -ph * 0.02, LAYER * 0.5);
-      this.plateDigits.material.color.set(0xffe27a);
+      this.plateDigits.material.color.set(0xf0d8a8);
       g.add(this.plateDigits.group);
       this.plate = put(this.group, g, 0, Y(0.88), 5);
       this.plateDigits.cells.forEach((m) => (m.renderOrder += 0.05));
@@ -213,7 +213,7 @@ export class Display {
     }
     if (mode === 'wheel') {
       this.tint.copy(TINT.wheel).lerp(TINT.super, sb);
-      this.idleMat.color.setScalar(0.86 + 0.06 * Math.sin(t * 1.7));
+      this.idleMat.color.setScalar(0.9); // 羊皮纸：不呼吸，只比纯白暗一点（不受光照的材质，太亮会发白）
       this.superMesh.visible = sb > 0.01;
       this.superMat.opacity = sb;
       this.superMat.color.setScalar(0.9 + 0.1 * Math.sin(t * 7));
@@ -299,9 +299,9 @@ export class Display {
       this.lampsPhase = blink;
       const n = Math.min(f.shots, this.lamps.count);
       for (let i = 0; i < n; i++) {
-        if (i >= lit) this._c.setRGB(0.25, 0.04, 0.05);
-        else if (i === lit - 1 && run) this._c.setRGB(1, blink ? 0.95 : 0.35, blink ? 0.8 : 0.2);
-        else this._c.setRGB(1, 0.32, 0.22);
+        if (i >= lit) this._c.setRGB(0.62, 0.5, 0.36); // 射掉的：褪色的空印
+        else if (i === lit - 1 && run) this._c.setRGB(blink ? 0.95 : 0.6, blink ? 0.3 : 0.06, blink ? 0.2 : 0.05);
+        else this._c.setRGB(0.6, 0.06, 0.05); // 还没射的：红火漆
         this.lamps.setColorAt(i, this._c);
       }
       this.lamps.instanceColor.needsUpdate = true;

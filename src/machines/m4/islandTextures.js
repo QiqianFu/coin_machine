@@ -194,16 +194,29 @@ export function friezeTexture() {
   return texture(c, { repeat: true });
 }
 
-// 海面的法线贴图（几层正弦叠的小浪，平铺）
+// 海面的法线贴图（几层正弦叠的小浪，平铺）。每一层在 u、v 上的频率都是整数，贴图四边首尾相接：
+// 以前有非整数的频率，平铺的接缝在海面上连成一张斜格子（远处特别明显）
 export function waveNormalTexture() {
   const S = 256;
   const [c, x] = canvas(S, S);
   const img = x.createImageData(S, S);
-  const h = (u, v) =>
-    Math.sin((u + v * 0.3) * TAU * 3) * 0.5 +
-    Math.sin((u * 0.7 - v) * TAU * 5 + 1.3) * 0.3 +
-    Math.sin((u * 2 + v * 1.7) * TAU * 4 + 0.4) * 0.2 +
-    Math.sin((u - v * 2.3) * TAU * 7) * 0.12;
+  // 很多个方向不同的小浪叠起来（频率都是整数，振幅 ∝ 1 / 频率），看起来是碎的水纹，没有一眼看得出的方向和格子
+  const rnd = seeded(2024);
+  const waves = [];
+  for (let i = 0; i < 28; i++) {
+    let a = 0;
+    let b = 0;
+    while (a === 0 && b === 0) {
+      a = Math.round((rnd() - 0.5) * 18);
+      b = Math.round((rnd() - 0.5) * 18);
+    }
+    waves.push([a, b, rnd() * TAU, 1 / Math.hypot(a, b)]);
+  }
+  const h = (u, v) => {
+    let s = 0;
+    for (const [a, b, ph, k] of waves) s += Math.sin((a * u + b * v) * TAU + ph) * k;
+    return s * 2.2;
+  };
   const e = 1 / S;
   for (let j = 0; j < S; j++) {
     for (let i = 0; i < S; i++) {
