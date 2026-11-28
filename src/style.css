@@ -1229,7 +1229,7 @@ body.touch #hint .by-touch {
 /* 换关：五个小方块，号码大、名字小 */
 .levels {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(6, 1fr);
   gap: 5px;
 }
 

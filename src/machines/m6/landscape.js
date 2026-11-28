@@ -35,8 +35,8 @@ const fbm = (x, y) => vnoise(x, y) * 0.55 + vnoise(x * 2.1 + 7, y * 2.1 + 3) * 0
 
 // 线性空间的颜色
 const C = (hex) => new THREE.Color(hex).convertSRGBToLinear();
-const STRATA = [C(0x8a3a22), C(0xb8562e), C(0xd8875a), C(0xe8c39a), C(0xa0482a), C(0x6e3226), C(0xc8703e), C(0xf0d2a8)];
-const SAND = C(0xd8a872);
+const STRATA = [C(0x7a3020), C(0xa04a28), C(0xc0744a), C(0xd8aa80), C(0x8e3e24), C(0x5e2a20), C(0xb0603a), C(0xe0bc90)];
+const SAND = C(0xc09060);
 const SCRUB = C(0x8a7a4a);
 const tmpC = new THREE.Color();
 
@@ -66,8 +66,8 @@ export function buildLandscape({ scene, sim, cfg, root }) {
   const PL = 16.4; // 左边平顶山
   const PR = 12.6; // 右边平顶山
   const PH = 12.9; // 沟头后面的台地
-  const BL = 8.6; // 左边的台地（显示器广告牌站在上面）
-  const BR = 7.9; // 右边的台地
+  const BL = 6.2; // 左边的台地（显示器广告牌站在上面）
+  const BR = 5.6; // 右边的台地
   const zb = train.z;
   const portalX = train.portalX;
   const deckLedge = br.deckY - 0.35; // 栈桥两头窄台的高度（= 崖脚压低后的高度）
@@ -78,12 +78,12 @@ export function buildLandscape({ scene, sim, cfg, root }) {
     const P = side < 0 ? PL : PR;
     const B = side < 0 ? BL : BR;
     const zc = side < 0 ? -8.6 : -7.0; // 平顶的前沿
-    const zf = side < 0 ? -2.6 : -2.2; // 台地的前沿
+    const zf = side < 0 ? -3.6 : -3.2; // 台地的前沿
     let h;
     if (z < zc) h = P;
     else if (z < zc + 0.9) h = lerp(P, B, smooth(zc, zc + 0.9, z));
     else if (z < zf) h = B;
-    else h = lerp(B, GROUND, smooth(zf, zf + 6.5, z) ** 0.8);
+    else h = lerp(B, GROUND, smooth(zf, zf + 5.5, z) ** 0.8);
     // 平顶的后面和外侧往下落（转着看时不是一块无限大的平板）
     const ax = Math.abs(x);
     h = lerp(h, GROUND + 2, smooth(26, 34, ax));

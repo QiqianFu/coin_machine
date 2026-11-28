@@ -44,7 +44,7 @@ export default {
     hide: ['backWall', 'channelSideL', 'channelSideR'],
     marquee: false,
     // 显示器：左边平顶山山脚的一块木头广告牌（核心的 look.screen，西部皮肤见 textures.js 的 SCREEN_SKINS.western）
-    screen: { x: -9.1, y: 7.2, z: -5.6, ry: 0.42, rx: -0.04, scale: 0.5, skin: 'western' },
+    screen: { x: -9.4, y: 9.0, z: -6.0, ry: 0.42, rx: -0.04, scale: 0.5, skin: 'western' },
   },
 
   // ---------- 峡谷沟（物理在 machines/m6/canyon.js，画面在 m6/canyonView.js） ----------
@@ -238,6 +238,6 @@ export default {
     },
     skin: { body: 0x7a4a26, pattern: 'wood', glow: 0xffa040, neon: 0xffb347, panel: ['#4a2a12', '#1e0e04'], hot: ['#7a4a0a', '#2e1802'], ink: '#ffe0a8', accent: '#ffb347' },
     deck: { x: -9.8, y: 17.1, z: -12.2, scale: 1.05, beam: false },
-    slot: { x: 9.9, y: 10.35, z: -4.4, ry: -0.5, scale: 1.25, from: { x: 0, y: 13, z: 0 } },
+    slot: { x: 10.0, y: 8.2, z: -4.8, ry: -0.5, scale: 1.25, from: { x: 0, y: 13, z: 0 } },
   },
 };

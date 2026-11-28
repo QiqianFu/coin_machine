@@ -378,6 +378,85 @@ const LEVEL_PAGES = {
   },
 };
 
+// 第六关淘金峡谷（写在 LEVEL_PAGES 外面，下面挂进去）
+LEVEL_PAGES[6] = ({ cfg }) => {
+  const tg = cfg.targets;
+  const rk = cfg.rockets;
+  const ring = rk.ring;
+  const ringBox = () => discXY(ring.x, ring.y, ring.z, ring.R + 1.4);
+  return {
+    // 投币那页高亮淘金炮
+    inlet: (g) => {
+      const p = g.sim.ext.cannon.pivot;
+      return [P(p.x - 1.4, p.y + 0.9, p.z), P(p.x + 1.4, p.y + 0.9, p.z), P(p.x - 1.4, p.y - 1.4, p.z), P(p.x + 1.4, p.y - 1.4, p.z)];
+    },
+    controls: [
+      {
+        icon: 'keys',
+        title: '瞄准淘金炮',
+        text: '硬币从峡谷顶上的淘金炮打出来。<kbd>←</kbd><kbd>→</kbd> 转方向，<kbd>↑</kbd><kbd>↓</kbd> 抬高 / 压低（按住连续转）。金色虚线是<b>没有风时</b>的弹道。',
+        touchText: '硬币从峡谷顶上的淘金炮打出来。手指在画面左右哪边，炮口就转向哪边；金色虚线是没有风时的弹道。',
+        target: {
+          world: (g) => {
+            const c = g.sim.ext.cannon;
+            const e = c.exitPos();
+            return [P(c.pivot.x - 1.3, c.pivot.y + 0.8, c.pivot.z), P(c.pivot.x + 1.3, c.pivot.y + 0.8, c.pivot.z), P(e.x, e.y - 3, e.z + 3)];
+          },
+          pad: 10,
+        },
+      },
+      {
+        icon: 'star',
+        title: '风向袋',
+        text: '峡谷里一阵一阵地刮风，空中的硬币和火箭会被吹偏。看<b>红白风向袋</b>：指向哪边就往哪边吹，越平风越大。瞄准时往上风那边修一点。',
+        target: {
+          world: (g) => {
+            const s = (g.view.ext && g.view.ext.sockPos) || P(7.4, 10, -5.6);
+            return [P(s.x - 0.4, s.y - 0.6, s.z), P(s.x + 1.9, s.y + 0.4, s.z), P(s.x - 1.9, s.y + 0.4, s.z)];
+          },
+          pad: 22,
+        },
+      },
+    ],
+    machine: [
+      {
+        icon: 'score',
+        title: '打靶',
+        text: `峡谷两边的坡上、栈桥底下挂着一组铁皮靶。打倒一个 <b>+${tg.points.knock} 分</b>，过几秒自己立起来。左上的灯牌全亮（一轮全打倒过）= <b>全中</b>：+${tg.points.sweep} 分，炮口再打出一个小球。`,
+        target: {
+          world: (g) => g.sim.ext.targets.list.map((t) => P(t.center.x, t.center.y, t.center.z)),
+          pad: 14,
+        },
+      },
+      {
+        icon: 'basket',
+        title: '打进矿斗',
+        text: '矿山小火车一趟趟地从左边隧道开出来，在栈桥正中停一下（鸣笛），再钻进右边隧道。硬币落进<b>矿斗</b>并留在里面 = 进筐，点一枚火箭；斗里的币被火车<b>运进金库</b>。',
+        target: {
+          world: (g) => {
+            const t = g.sim.ext.train;
+            return [P(-5, t.deckY - 0.5, t.z), P(5, t.deckY + 1.8, t.z), P(0, t.deckY + 1.8, t.z + 1)];
+          },
+          pad: 8,
+        },
+      },
+      {
+        icon: 'wheel',
+        title: '火箭打气球',
+        text: '每进一次筐，右山的发射架点一枚烟花火箭。火箭撞上哪个<b>奖品气球</b>就发哪个的奖（一半积分一半硬币，也有红 / 蓝 / 金球）。风也会吹偏火箭。',
+        target: { world: ringBox, pad: 6 },
+      },
+      {
+        icon: 'star',
+        title: '超级气球',
+        text: `撞上金色的「超级」气球 → 气球圈换成金色大奖、发射架<b>连发 ${rk.timing.superShots} 枚</b>。最大的那格会触发金库大奖。`,
+        target: { world: ringBox, pad: 6 },
+      },
+    ],
+    ballExtra: '',
+  };
+};
+
 // 某一关的全部教程页。ctx = { cfg, wheel, inlet? }，inlet 是投币口的世界坐标函数（main.js 给）
 export function tutorialPages(ctx) {
   const { cfg } = ctx;
