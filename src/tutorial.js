@@ -394,7 +394,7 @@ LEVEL_PAGES[6] = ({ cfg }) => {
       {
         icon: 'keys',
         title: '淘金炮自己会转',
-        text: '硬币从峡谷顶上的淘金炮打出来。炮<b>自己左右来回扫</b>，每扫到头换一档高低。金色虚线是<b>这一刻开炮</b>会飞的路线（不算风）：等它扫过靶子或矿斗的那一下，按 <kbd>空格</kbd> 开炮。',
+        text: '硬币从峡谷顶上的淘金炮打出来。炮<b>自己左右来回扫</b>，每扫到头换一档高低（高的一档打下面那条轨道的靶，低的一档打上面那条和火车）。金色虚线是<b>这一刻开炮</b>会飞的路线（不算风）：等它扫过靶子或矿斗的那一下，按 <kbd>空格</kbd> 开炮。',
         touchText: '硬币从峡谷顶上的淘金炮打出来。炮<b>自己左右来回扫</b>，每扫到头换一档高低。金色虚线是这一刻开炮会飞的路线（不算风）：等它扫过靶子或矿斗的那一下，轻触画面开炮。',
         target: {
           world: (g) => {
@@ -422,7 +422,7 @@ LEVEL_PAGES[6] = ({ cfg }) => {
       {
         icon: 'score',
         title: '打靶',
-        text: `栈桥下面吊着 ${tg.items.length} 个发光的铁皮靶（中间那个挂在钢索上来回走）。打中靶心就翻成侧面、灯灭，<b>不会自己立起来</b>：每个靶 ${[...new Set(tg.items.map((it) => it.points ?? tg.points.knock))].sort((a, b) => a - b).join(' / ')} 分。<b>全部打倒 = 全中</b>：+${tg.points.sweep} 分，炮口再打出一个小球，然后靶子一起立起来开下一轮。`,
+        text: `栈桥下面横着两条架空轨道，${tg.tracks.reduce((n, t) => n + t.items.length, 0)} 块发光的靶牌挂在滑车上来回走（上面那条 ${tg.tracks[0].points} 分、下面那条快一点 ${tg.tracks[1].points} 分）。硬币打中靶心，靶牌就翻起来、转成侧面、灯灭，<b>不会自己立起来</b>。<b>全部打倒 = 全中</b>：+${tg.points.sweep} 分，炮口再打出一个小球，然后靶子一起立起来开下一轮。`,
         target: {
           world: (g) => g.sim.ext.targets.list.map((t) => P(t.center.x, t.center.y, t.center.z)),
           pad: 14,

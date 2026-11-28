@@ -197,7 +197,7 @@ export function createM6View(ctx) {
     for (let a = 0; a < TAU; a += 0.5) gmin = Math.min(gmin, land.H(fin.deck.x + Math.cos(a) * 1.55, fin.deck.z + Math.sin(a) * 1.55));
     buildStage({ parts, bulbs, x: fin.deck.x, z: fin.deck.z, y: fin.deck.y - 0.42, r: 1.55, h: Math.max(0.6, fin.deck.y - 0.42 - gmin + 0.3), group: 9 });
   }
-  if (fin.slot) {
+  if (fin.slot && fin.slot.stage !== false) {
     const s = fin.slot;
     const yTop = s.y - 1.7 * (s.scale ?? 1) - 0.05;
     // 台子一直落到地面以下（台地前沿是斜的，取台子底下最低的地面）
@@ -206,7 +206,7 @@ export function createM6View(ctx) {
     buildStage({ parts, bulbs, x: s.x, z: s.z, y: yTop, r: 3.3, h: Math.max(0.6, yTop - gmin + 0.3), sides: 10, group: 9 });
   }
 
-  // ================= 显示器：左边台地上的木头广告牌 =================
+  // ================= 显示器：右边台地上的木头广告牌（第三轮从左边挪过来） =================
   const scr = view.screen;
   if (scr && cfg.look && cfg.look.screen) {
     const ls = cfg.look.screen;
@@ -222,11 +222,13 @@ export function createM6View(ctx) {
   }
 
   // ================= 招牌：沟头崖壁上、矿洞口上方 =================
+  let signTop = null;
   {
     const sg = signTexture(['GOLD RUSH CANYON', 'LEVEL 6'], { w: 1024, h: 300 });
-    const w = 6.4;
+    const w = 5.0; // 第三轮：6.4 → 5.0、往下挪（取景以它和银行招牌为顶，越低峡谷越大）
     const h = w / sg.aspect;
-    const y = base.top + 1.75;
+    const y = base.top + 1.25;
+    signTop = V(0, y + h / 2 + 0.15, base.zw + 0.42);
     const z = base.zw + 0.42;
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: sg.texture, toneMapped: false }));
     m.position.set(0, y, z);
@@ -278,7 +280,7 @@ export function createM6View(ctx) {
     const rocks = [];
     let a = 11;
     const r = () => ((a = (a * 1664525 + 1013904223) >>> 0) / 4294967296);
-    const clusters = [[-8.0, -3.0], [8.4, -2.2], [-12, -6], [12.5, -5], [-7.5, -18], [7.2, -18.5], [-16, -20], [18, -20], [-6.8, 3.5], [7.6, 3.0], [-19, -2], [19, -1]];
+    const clusters = [[-8.0, -3.0], [8.4, -2.2], [-11.5, -2.4], [14.5, -3.0], [-7.5, -18], [7.2, -18.5], [-16, -20], [18, -20], [-6.8, 3.5], [7.6, 3.0], [-19, -2], [19, -1]];
     for (const [cx, cz] of clusters) {
       const n = 3 + Math.floor(r() * 3);
       for (let k = 0; k < n; k++) rocks.push({ x: cx + (r() - 0.5) * 2.4, z: cz + (r() - 0.5) * 2.0, size: 0.35 + r() * 0.75, sink: 0.35 });
@@ -355,9 +357,9 @@ export function createM6View(ctx) {
   root.add(aimRing);
   const aimBuf = [];
 
-  // ================= 靶牌（跟着物理的铰链角度转） =================
-  // 每个靶：grp 在铰链上（朝向 = 物理的 _q：朝着炮台 × 侧转 turn × 往后荡 angle），plate 在吊杆头上、后仰 tilt（同物理）。
-  // 牌两面都画（镜头看到的是背对炮台的那一面），牌外一圈发光的靶圈 + 吊点一盏灯：立着时亮、呼吸；倒下（侧过去）就灭
+  // ================= 移动靶（跟着物理的滑车位置和翻转角度走） =================
+  // 每个靶：grp 在铰链上（滑车下面，朝向 = 物理的 _q：侧转 turn × 往镜头这边翻 angle），plate 在吊杆头上，竖直、正对镜头。
+  // 牌外一圈发光的靶圈 + 吊点一盏灯：立着时亮、呼吸；倒下（侧过去）就灭。在棚子里（hidden）不画
   const targetMeshes = [];
   {
     const bullMat = new THREE.MeshStandardMaterial({ map: bullseyeTexture(), roughness: 0.5, metalness: 0.25, emissive: 0xffffff, emissiveMap: bullseyeTexture(), emissiveIntensity: 0.18 });
@@ -386,7 +388,6 @@ export function createM6View(ctx) {
       root.add(grp);
       const plate = new THREE.Group();
       plate.position.set(0, -t.drop, 0);
-      plate.rotation.x = -t.tilt;
       grp.add(plate);
       const sh = t.shape;
       let mesh;
@@ -418,12 +419,17 @@ export function createM6View(ctx) {
       const halo = new THREE.Mesh(new THREE.RingGeometry(sh.r, sh.r + 0.35, 32), lit(0xffe080, { transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
       halo.position.set(0, cy, 0.08);
       plate.add(halo);
-      // 滑轮靶：吊杆 + 滑轮
-      if (t.trolley) {
-        grp.add(new THREE.Mesh(rod(V(0, 0, 0), V(0, -t.drop, 0), 0.035, 6), mats.iron));
-        const wheel = new THREE.Mesh(merge([new THREE.CylinderGeometry(0.16, 0.16, 0.08, 16).rotateX(Math.PI / 2).translate(0, 0.12, 0), box(-0.09, 0.09, -0.08, 0.12, -0.07, 0.07)]), mats.brass);
-        grp.add(wheel);
-      }
+      // 吊杆 + 滑车（两个轮子骑在工字钢上）
+      if (t.drop > 0) grp.add(new THREE.Mesh(rod(V(0, 0.02, 0), V(0, -t.drop, 0), 0.035, 6), mats.iron));
+      const wheel = new THREE.Mesh(
+        merge([
+          ...[-0.13, 0.13].map((x) => new THREE.CylinderGeometry(0.08, 0.08, 0.05, 12).rotateX(Math.PI / 2).translate(x, 0.16, 0.09)),
+          ...[-0.13, 0.13].map((x) => new THREE.CylinderGeometry(0.08, 0.08, 0.05, 12).rotateX(Math.PI / 2).translate(x, 0.16, -0.09)),
+          box(-0.2, 0.2, -0.02, 0.1, -0.12, 0.12),
+        ]),
+        mats.brass,
+      );
+      grp.add(wheel);
       targetMeshes.push({ t, grp, plate, halo, glowMat });
     }
   }
@@ -621,7 +627,7 @@ export function createM6View(ctx) {
       socks.push({ pivot, sock, base0, droop: 0, flap: Math.random() * 6 });
     };
     // 右山前沿（最显眼，正对镜头）、栈桥右头的桥台上、左边台地上
-    mk(7.4, -5.6, 2.1);
+    mk(7.0, -6.6, 2.1);
     mk(-7.4, -10.2, 1.7);
     mk(3.0, -18.0, 1.8);
   }
@@ -665,7 +671,6 @@ export function createM6View(ctx) {
     const lanes = [
       { z: 3.2, x0: -26, x1: 26, ground: (x, z) => land.H(x, z) },
       { z: -21.5, x0: -24, x1: 24, ground: (x, z) => land.H(x, z) },
-      { z: -6.0, x0: -26, x1: -9.5, ground: (x, z) => land.H(x, z) },
       { z: -4.2, x0: 8.6, x1: 26, ground: (x, z) => land.H(x, z) },
     ];
     for (let i = 0; i < lanes.length; i++) {
@@ -891,6 +896,7 @@ export function createM6View(ctx) {
     return m;
   };
   let lastFov = 0;
+  let lastCamD = 0;
   const ay = V(0, 1, 0);
 
   for (const m of [bulbMat, galMesh.material, aimMat, sparkPts.material, dust.material]) sized(m);
@@ -918,7 +924,10 @@ export function createM6View(ctx) {
       V(rg.cx - rg.R - rg.r, rg.cy, rg.z),
       V(rg.cx + rg.R + rg.r, rg.cy, rg.z),
       V(rg.cx, rg.cy + rg.R + rg.r, rg.z),
-      V(rack.x1, rack.y, rack.z),
+      // 发射架不进取景点：它在气球轮左下、贴着地，算进去的话左边界被它撑开，画面左上的 HUD 竖栏就压不下，会换成顶栏（少一截高度）
+      // 第三轮：取景的顶由矿洞口招牌、银行招牌决定（气球轮挪到台地上之后它们是最高的）
+      signTop,
+      ...(bank ? [V(bank.x0, bank.y1 + 1.6, bank.zf + 0.3), V(bank.x1, bank.y1 + 1.6, bank.zf + 0.3)] : []),
     ],
     // 熄灯时（核心 view.setSpotlight）超级阶段聚光的东西：气球轮、发射架上的火箭
     get spotFocus() {
@@ -938,6 +947,26 @@ export function createM6View(ctx) {
 
     update(dt, rules) {
       time += dt;
+      // 长焦相机离得远（手机竖屏是宽度先满，更远）：雾的起止、天空球的大小、远裁剪面都按相机到取景中心的距离跟着变，
+      // 不然整个画面泛紫（全在雾里）、或者相机跑到天空球外面去
+      if (view.camera && view.controls) {
+        const cam = view.camera;
+        const d = cam.position.distanceTo(view.controls.target);
+        if (Math.abs(d - lastCamD) > 0.5) {
+          lastCamD = d;
+          if (scene.fog) {
+            scene.fog.near = d + 12;
+            scene.fog.far = d + 140;
+          }
+          const r = cam.position.length() + 60;
+          if (land.sky) land.sky.scale.setScalar(Math.max(1, r / 230));
+          const far = Math.max(600, r * 2.2);
+          if (cam.far !== far) {
+            cam.far = far;
+            cam.updateProjectionMatrix();
+          }
+        }
+      }
       const sb = (rules && rules.superBlend) || 0;
       // 核心两侧的染色点光源（青 / 品红）换成油灯的暖色（核心每帧先设一遍，这里在它之后改）
       if (view.neonLights) {
@@ -1003,20 +1032,20 @@ export function createM6View(ctx) {
         }
       }
 
-      // ---- 靶牌 ----
+      // ---- 移动靶 ----
       for (let i = 0; i < targetMeshes.length; i++) {
         const { t, grp, halo, glowMat } = targetMeshes[i];
+        grp.visible = !t.hidden;
         grp.position.set(t.hinge.x, t.hinge.y, t.hinge.z);
-        // 和 targets.js 的 _q 同一个式子：朝着炮台 × 侧转 turn × 往后荡 angle
-        tq.setFromAxisAngle(ay, t.yaw + t.turn);
+        // 和 targets.js 的 _q 同一个式子：侧转 turn × 往镜头这边翻 angle
+        tq.setFromAxisAngle(ay, t.turn);
         tq2.setFromAxisAngle(ax, t.angle);
         grp.quaternion.copy(tq).multiply(tq2);
         knockFlash[i] = Math.max(0, knockFlash[i] - dt * 2);
         if (t.flash > 0.95 && knockFlash[i] < 0.5) knockFlash[i] = 1;
         halo.material.opacity = knockFlash[i] * 0.9;
         halo.scale.setScalar(1 + (1 - knockFlash[i]) * 1.2);
-        // 靶圈：立着亮（呼吸），转过去就灭；全中后立起来的那一下全部闪
-        const on = t.state === 'up' || t.state === 'rise' ? 1 : t.state === 'fall' ? Math.max(0, 1 - t.t / 0.4) : 0;
+        const on = t.state === 'up' || t.state === 'rise' ? 1 : t.state === 'fall' ? Math.max(0, 1 - t.t / 0.3) : 0;
         const k = on * (0.75 + 0.25 * Math.sin(time * 5 + i * 1.3));
         glowMat.color.setRGB(0.16 + 0.84 * k, 0.09 + 0.73 * k, 0.04 + 0.26 * k);
       }

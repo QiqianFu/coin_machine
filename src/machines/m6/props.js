@@ -149,34 +149,50 @@ export function buildCannonBase({ parts, bulbs, sim, land }) {
 }
 
 // ---------------- 靶子的桩、计分灯牌 ----------------
-export function buildTargetBases({ parts, bulbs, sim, land }) {
+export function buildTargetBases({ parts, bulbs, sim }) {
+  // 第三轮：移动靶的架空轨道（工字钢，物理是同一条折线上的胶囊）、循环链两头的木棚、往返短轨的斜拉杆
   const T = sim.ext.targets;
-  for (const t of T.list) {
-    if (t.arm) {
-      // 吊臂：一根方木从崖顶斜伸下来（物理是同样粗的胶囊），崖顶那头压一块石头 + 铁箍，头上一根横着的铁轴挂靶牌
-      const a = V(t.arm.a.x, t.arm.a.y, t.arm.a.z);
-      const b = V(t.arm.b.x, t.arm.b.y, t.arm.b.z);
-      parts.add('woodDark', rod(a, b.clone().addScaledVector(b.clone().sub(a).normalize(), 0.5), 0.075, 6));
-      parts.add('iron', ring(0.085, 0.02, a.clone().lerp(b, 0.15), b.clone().sub(a).normalize(), 10, 4));
-      parts.add('stone', box(b.x - 0.35, b.x + 0.35, b.y - 1.6, b.y + 0.25, b.z - 0.35, b.z + 0.35));
-      const ax = V(Math.cos(t.yaw), 0, -Math.sin(t.yaw)).multiplyScalar(0.3);
-      parts.add('iron', rod(V(t.hinge.x - ax.x, t.hinge.y, t.hinge.z - ax.z), V(t.hinge.x + ax.x, t.hinge.y, t.hinge.z + ax.z), 0.035, 8));
-      // 吊臂上一串小灯（招引眼睛）
-      if (bulbs) chain(bulbs, [a.clone().lerp(b, 0.12).setY(a.y + (b.y - a.y) * 0.12 + 0.1), a.clone().lerp(b, 0.85).setY(a.y + (b.y - a.y) * 0.85 + 0.1)], 0.42, 3);
+  for (const tr of T.tracks) {
+    const z = tr.z;
+    const P = tr.path;
+    for (let i = 0; i + 1 < P.length; i++) {
+      const a = V(P[i][0], P[i][1], z);
+      const b = V(P[i + 1][0], P[i + 1][1], z);
+      // 工字钢：上下两道翼缘 + 腰板（沿 a→b 的细长方体用 rod 近似）
+      parts.add('iron', rod(a.clone().setY(a.y + 0.06), b.clone().setY(b.y + 0.06), 0.06, 6));
+      parts.add('steel', rod(a.clone().setY(a.y - 0.05), b.clone().setY(b.y - 0.05), 0.045, 6));
+      // 轨道上面一串灯
+      if (bulbs) chain(bulbs, [a.clone().setY(a.y + 0.2), b.clone().setY(b.y + 0.2)], 0.42, 3 + tr.i);
     }
-  }
-  // 滑轮靶的钢索：两头锚在崖顶外沿（崖顶比钢索低的那头立一根木桩撑着），钢索上挂一串小灯
-  for (const cb of T.cables) {
-    const a = V(cb.x0, cb.y, cb.z);
-    const b = V(cb.x1, cb.y, cb.z);
-    parts.add('iron', rod(a, b, 0.035, 6));
-    for (const e of [a, b]) {
-      const g = land ? land.H(e.x, e.z) : sim.ext.canyon.L.heightAt(e.x, e.z);
-      const top = Math.max(g, e.y) + 0.35;
-      parts.add('woodDark', box(e.x - 0.14, e.x + 0.14, g - 0.4, top, e.z - 0.14, e.z + 0.14));
-      parts.add('iron', ring(0.17, 0.03, V(e.x, e.y, e.z), V(0, 1, 0), 10, 4));
+    // 折点上一个黄铜夹
+    for (const [x, y] of P) parts.add('brass', ball(0.1, x, y + 0.02, z, 8, 6));
+    for (const sh of tr.sheds) {
+      // 木棚：后墙、前墙（朝镜头，挡住在棚里绕回去的靶子）、外侧的山墙、棚顶，朝峡谷那面开着门洞；里面涂黑
+      const { x0, x1, y0, y1, z0, z1 } = sh;
+      const t = 0.12;
+      const inner = sh.side < 0 ? x1 : x0;
+      const outer = sh.side < 0 ? x0 : x1;
+      parts.add('wood', box(x0, x1, y0, y1, z0, z0 + t));
+      parts.add('wood', box(x0, x1, y0, y1, z1 - t, z1));
+      parts.add('wood', box(Math.min(outer, outer - sh.side * t), Math.max(outer, outer - sh.side * t), y0, y1, z0, z1));
+      // 门洞上面的门楣、门洞两边的门框
+      parts.add('woodDark', box(Math.min(inner, inner + sh.side * 0.15), Math.max(inner, inner + sh.side * 0.15), y1 - 0.5, y1, z0, z1));
+      for (const zz of [z0 + 0.12, z1 - 0.24]) parts.add('woodDark', box(Math.min(inner, inner + sh.side * 0.15), Math.max(inner, inner + sh.side * 0.15), y0, y1, zz, zz + 0.12));
+      // 斜屋顶（往外侧低）
+      const roof = box(x0 - 0.25, x1 + 0.25, y1, y1 + 0.14, z0 - 0.25, z1 + 0.25);
+      parts.add('woodDark', roof);
+      parts.add('tunnel', box(Math.min(x0, x1) + 0.13, Math.max(x0, x1) - 0.13, y0 + 0.05, y1 - 0.05, z0 + 0.13, z1 - 0.13));
+      // 门洞一圈灯泡
+      if (bulbs) chain(bulbs, [V(inner, y0 + 1.2, z1 + 0.03), V(inner, y1 - 0.05, z1 + 0.03), V(inner + sh.side * 0.6, y1 + 0.05, z1 + 0.03)], 0.3, 6);
     }
-    if (bulbs) chain(bulbs, [a.clone().setY(cb.y + 0.12), b.clone().setY(cb.y + 0.12)], 0.45, 3);
+    for (const st of tr.stays) {
+      parts.add('iron', rod(V(st.a.x, st.a.y, z), V(st.b.x, st.b.y, z), 0.05, 6));
+      // 崖顶上的锚：一块石墩 + 铁环
+      parts.add('stone', box(st.b.x - 0.3, st.b.x + 0.3, st.b.y - 2.2, st.b.y + 0.15, z - 0.35, z + 0.35));
+      parts.add('iron', ring(0.12, 0.03, V(st.b.x, st.b.y + 0.05, z), V(0, 0, 1), 10, 4));
+    }
+    // 往返短轨的两头：挡头
+    if (tr.mode === 'shuttle') for (const e of [P[0], P[P.length - 1]]) parts.add('brass', box(e[0] - 0.08, e[0] + 0.08, e[1] - 0.18, e[1] + 0.18, z - 0.12, z + 0.12));
   }
 }
 
@@ -296,7 +312,7 @@ export function buildChuteAdit({ parts, bulbs, exit, dir }) {
   chain(bulbs, [V(back.x, exit.y + 0.95, exit.z - 0.6), V(back.x, exit.y + 0.95, exit.z + 0.6)], 0.24, 5);
 }
 
-// ---------------- 发射架（右山）：木头台子 + 5 根斜着的铁管 ----------------
+// ---------------- 发射架（第三轮挪到左边台地、气球轮左下）：木头台子 + 5 根斜着的铁管 ----------------
 export function buildLaunchRack({ parts, bulbs, rockets, land }) {
   const c = rockets;
   const z = c.ring.z;

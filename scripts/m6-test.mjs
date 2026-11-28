@@ -81,20 +81,22 @@ function shotPath(sim, withWind, extra = 0, buf = pathBuf) {
   c._set(p0, y0);
   return buf;
 }
-// 瞄准线离靶心最近多远（滑轮靶按硬币到达那一刻的位置）
+// 瞄准线穿过靶牌平面的那一点离靶心多远（移动靶按硬币到达那一刻的位置；穿不过 / 那时在棚里 = Infinity）
 function targetMiss(T, t, pts, extra = 0) {
-  let best = Infinity;
-  for (const q of pts) {
-    let cx = t.center.x;
-    if (t.trolley) {
-      const tr2 = t.trolley;
-      const tt = T.time + LEAD + extra + q.t;
-      const u = 0.5 - 0.5 * Math.cos(((tt / tr2.period) * 2 + tr2.phase) * Math.PI);
-      cx = t.center.x + (tr2.x0 + (tr2.x1 - tr2.x0) * u - t.hinge.x);
-    }
-    best = Math.min(best, Math.hypot(q.x - cx, q.y - t.center.y, q.z - t.center.z));
+  const z = t.hinge.z;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    if (a.z > z || b.z < z) continue;
+    const k = (z - a.z) / (b.z - a.z || 1);
+    const x = a.x + (b.x - a.x) * k;
+    const y = a.y + (b.y - a.y) * k;
+    const p = T._pos(t, T.time + LEAD + extra + a.t + (b.t - a.t) * k);
+    if (p.hidden) return Infinity;
+    const cy = p.y - 0.14 - t.drop - t.shape.h / 2;
+    return Math.hypot(x - p.x, y - cy);
   }
-  return best;
+  return Infinity;
 }
 // 返回 { kind: 'hopper' | 'target', ... } 或 null
 function goodShot(sim, { hoppers = true, targets = true, withWind = true } = {}) {
@@ -319,13 +321,16 @@ if (MODE === 'cannon' || MODE === 'all') {
     const bad = r.bed + r.escaped + r.stuck + r.nudges;
     console.log(`  ${label}：投 ${r.dropped}，第一层 ${r.shelf}，直接第二层 ${r.bed}，跑出峡谷 ${r.escaped}，停投后还在峡谷 ${r.stuck}，坡上轻推 ${r.nudges}，打倒靶 ${r.knocks}，进筐 ${r.train.basket}，出沟口速度 p50/p90/max ${r.exit}${bad ? '  ←' : ''}`);
   };
-  // 自动扫：每种风连投两个完整的俯角循环
+  // 自动扫：每种风连投 6 个完整的俯角循环
   const cyc = (au.period * au.order.length) / 2;
-  for (const w of W) show(`自动扫 ${(2 * cyc).toFixed(0)} 秒 风 ${String(w).padStart(4)}`, cannonRun(null, 0, w, 2 * cyc));
-  // 固定角度：三档俯角（加上两档之间、以及档位外再多 4°）× 两头 / 正中
-  const pitches = [...new Set([Math.min(...au.tiers) - 4, ...au.tiers, Math.max(...au.tiers) + 4])];
+  if (process.env.PITCH === undefined) for (const w of W) show(`自动扫 ${(6 * cyc).toFixed(0)} 秒 风 ${String(w).padStart(4)}`, cannonRun(null, 0, w, 6 * cyc));
+  // 固定角度：各档俯角、两档中间（换档时扫过）、档位外再多 4° × 两头 / 正中（PITCH / YAW 环境变量只跑一个角度）
+  const lo = Math.min(...au.tiers);
+  const hi = Math.max(...au.tiers);
+  const pitches = process.env.PITCH !== undefined ? [Number(process.env.PITCH)] : [...new Set([lo - 4, ...au.tiers, Math.round((lo + hi) / 2), hi + 4])];
+  const yaws = process.env.YAW !== undefined ? [Number(process.env.YAW)] : [-au.yaw, 0, au.yaw];
   for (const p of pitches) {
-    for (const y of [-au.yaw, 0, au.yaw]) {
+    for (const y of yaws) {
       for (const w of W) show(`俯角 ${String(p).padStart(3)} 朝向 ${String(y).padStart(3)} 风 ${String(w).padStart(4)}`, cannonRun(p, y, w, sec));
     }
   }
@@ -371,8 +376,8 @@ if (MODE === 'targets' || MODE === 'all') {
   }
   for (const t of T.list) {
     const kind = { disc: '圆靶', pan: '淘金盘', can: '铁罐', cactus: '仙人掌' }[t.kind];
-    const where = t.trolley ? `滑轮靶 x ${t.trolley.x0} ~ ${t.trolley.x1}` : `吊臂靶 x=${t.it.x}`;
-    check(fellAt[t.i] >= 0, `靶子 ${t.i}（${kind}，${where}，s=${t.it.s}，${t.points} 分）：瞄准开了 ${tries[t.i]} 炮 → ${fellAt[t.i] >= 0 ? `第 ${(fellAt[t.i] - t0).toFixed(1)} 秒倒了` : '没倒'}`);
+    const where = `轨道 ${t.track.i}（s=${t.track.cfg.s}，${t.track.mode === 'loop' ? '循环链' : '往返'}）`;
+    check(fellAt[t.i] >= 0, `靶子 ${t.i}（${kind}，${where}，${t.points} 分）：瞄准开了 ${tries[t.i]} 炮 → ${fellAt[t.i] >= 0 ? `第 ${(fellAt[t.i] - t0).toFixed(1)} 秒倒了` : '没倒'}`);
   }
   check(stayedDown, `倒下的靶子在全中之前没有自己立起来（最早倒下的那个倒了 ${(sweepAt - Math.min(...fellAt.filter((x) => x >= 0))).toFixed(1)} 秒）`);
   check(T.sweeps === 1 && ext.stats.sweepBalls === 1, `全打倒 → 全中 ${T.sweeps} 次，奖励小球 ${ext.stats.sweepBalls} 个（第 ${(sweepAt - t0).toFixed(1)} 秒）`);
@@ -391,9 +396,10 @@ if (MODE === 'targets' || MODE === 'all') {
   for (const c of sim.coins) {
     if (c.state !== 'live') continue;
     const p = c.body.translation();
-    for (const t of T.list) if (Math.hypot(p.x - t.hinge.x, p.z - t.hinge.z) < 1.2 && p.y > ext.canyon.L.heightAt(t.hinge.x, t.hinge.z) - 0.5 && ext.canyon.onSlope(p)) near++;
+    // 靶子都悬在坡面 1 以上：停在坡上的币本来就不该有（这里数峡谷里停着的币）
+    if (ext.canyon.onSlope(p)) near++;
   }
-  check(near === 0, `打完 8 秒后停在靶子附近的币 ${near} 枚`);
+  check(near === 0 && T.warnings.length === 0, `打完 8 秒后峡谷里停着的币 ${near} 枚；轨道 / 拉杆 / 靶牌离坡面都在 1（靶牌 0.9）以上（${T.warnings.length ? T.warnings.join('；') : '构造检查没有警告'}）`);
 }
 
 // ---------------- 火车 ----------------

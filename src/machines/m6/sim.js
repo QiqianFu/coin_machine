@@ -33,7 +33,7 @@ export function createM6(sim) {
   const canyon = new Canyon(sim, cfg);
   const cannon = new GoldCannon(sim, cfg.cannon, canyon);
   const wind = new Wind(cfg.wind, rng);
-  const targets = new Targets(sim, cfg.targets, canyon, cannon);
+  const targets = new Targets(sim, cfg.targets, canyon);
   const train = new Train(sim, cfg.train, canyon);
   const range = new RocketRange(sim.R, cfg.rockets, rng, wind);
 

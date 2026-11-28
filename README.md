@@ -19,7 +19,7 @@
 | 3 | 夜晚游乐园 CARNIVAL | 硬币从两座游乐设施顶上的售票亭出来，顺着螺旋滑梯 / 波浪滑梯真的滑到推板上；出币槽里一个实体小篮子；抽奖是摩天轮，球在钉阵里弹来弹去落进外圈的轿厢 |
 | 4 | 藏宝岛 TREASURE ISLAND | 俯视的海岛：硬币从岩山山顶的洞口出来、顺着山沟滑到石台上，推板左右推；沉船甲板上一台罗盘造型的轮盘，红格数字 = 硬币，黑格数字 = 积分 |
 | 5 | 硬币暴雨机 COIN STORM（雪山） | 硬币从雪山顶上可以调方向的雪炮里打出来，顺着冰沟滑到推板上；推板前端斜坡上的冰洞触发冰瀑上的硬币雨，篮子左右移动接硬币；接到银球，冰湖上的大奖盘放球 |
-| 6 | 淘金峡谷 GOLD RUSH CANYON | 黄昏的红岩峡谷：矿洞口的淘金炮自己左右扫、高低换档，看准金色瞄准线扫过目标的那一下开炮，阵风会把空中的硬币吹偏（看风向袋）；打倒铁皮靶加分（倒下的不会自己立起来，全部打倒 = 全中，奖小球后一起立起来）；硬币落进栈桥上小火车的敞口矿斗 = 进筐（每节每趟算一次；水罐车挡币，金矿斗 = 两枚金火箭），火车把斗里的金子运进银行的金库；发射架点烟花火箭，撞上哪个奖品气球发哪个的奖 |
+| 6 | 淘金峡谷 GOLD RUSH CANYON | 黄昏的红岩峡谷：矿洞口的淘金炮自己左右扫、高低换档，看准金色瞄准线扫过目标的那一下开炮，阵风会把空中的硬币吹偏（看风向袋）；打倒挂在架空轨道上来回走的铁皮靶加分（倒下的不会自己立起来，全部打倒 = 全中，奖小球后一起立起来）；硬币落进栈桥上小火车的敞口矿斗 = 进筐（每节每趟算一次；水罐车挡币，金矿斗 = 两枚金火箭），火车把斗里的金子运进银行的金库；左边台地上的发射架点烟花火箭，撞上旁边哪个奖品气球发哪个的奖 |
 
 ### 规则
 
@@ -96,7 +96,7 @@ A browser coin pusher game built with **three.js + Rapier**. Every coin and ball
 | 3 | Carnival | Coins appear in ticket booths atop two fairground rides and really slide down a helter-skelter / wave slide onto the pusher; a physical hoop basket; the draw is a Ferris wheel with a peg field and spinning gondola pockets |
 | 4 | Treasure Island | Top-down island: coins come out of a cave at the top of a rocky hill and slide down a gully onto the stone deck, pushed sideways; a compass-styled roulette sits on a shipwreck deck — red numbers pay coins, black numbers pay points |
 | 5 | Coin Storm (Snow Mountain) | Coins are fired from a snow cannon you aim on the summit and slide down an ice gully onto the pusher; ice holes on the pusher's front ramp trigger coin storms down the frozen waterfall, caught by a basket you move left and right |
-| 6 | Gold Rush Canyon | A red-rock canyon at dusk: the gold cannon at the mine mouth sweeps left and right on its own and steps between three elevations — watch the golden aiming line and fire when it crosses your target, while gusts of wind push coins sideways (watch the windsocks); knock down the glowing tin targets for points (they stay down until the whole set is cleared, which pays a ball and resets them); a coin that lands in an open hopper of the passing mine train counts as a basket (once per hopper per run; water tank cars deflect coins, the gold hopper fires two gold rockets) and the coins are hauled into the bank vault; a firework rocket flies into a ring of prize balloons and pays whichever balloon it pops |
+| 6 | Gold Rush Canyon | A red-rock canyon at dusk: the gold cannon at the mine mouth sweeps left and right on its own and steps between three elevations — watch the golden aiming line and fire when it crosses your target, while gusts of wind push coins sideways (watch the windsocks); knock down the glowing tin targets that ride back and forth on overhead tracks for points (they stay down until the whole set is cleared, which pays a ball and resets them); a coin that lands in an open hopper of the passing mine train counts as a basket (once per hopper per run; water tank cars deflect coins, the gold hopper fires two gold rockets) and the coins are hauled into the bank vault; a firework rocket flies into a ring of prize balloons and pays whichever balloon it pops |
 
 ### Rules
 

@@ -11,7 +11,7 @@
 //           币落进敞口矿斗 = 进筐（每节每趟只算第一枚），排一次抽奖；金矿斗 = 金火箭（多发一枚）；
 //           车钻进右山隧道后，斗里的币被收走、运进金库（sim.vault.take）
 //   风      峡谷里的阵风（wind.js）：方向和强度每隔一段时间平滑地变，作用在空中的硬币和抽奖的火箭上
-//   抽奖    右山发射架点燃一枚烟花火箭（rocket.js，真刚体：一小段推力 + 抛体，受重力和风），撞上峡谷上空
+//   抽奖    左边台地上的发射架点燃一枚烟花火箭（rocket.js，真刚体：一小段推力 + 抛体，受重力和风），撞上旁边
 //           那一圈奖品气球里的哪一个，就发哪一个的奖（lottery.js）；「超级」气球 → 超级阶段，连发 5 枚
 // 物理和机关在 src/machines/m6/，画面在 src/machines/m6/view.js，奖励表在 level6.wheel.js。
 // 坐标系和单位同第一关：x 左右，y 向上，z 朝向玩家；硬币直径 0.8。
@@ -43,13 +43,14 @@ export default {
   // 核心画的背板和两根高立柱不要（碰撞体还在，后挡板的碰撞体由 canyon.js 换成只到沟口的崖壁），核心招牌也不要
   // 默认取景（第二轮）：长焦（视角 fov 度，核心默认 34）+ 俯角 pitch。场景又高又深，长焦让远处的峡谷（炮、栈桥、靶子）
   // 相对近处的推币机放大（m6/view.js 在建画面时改 camera.fov，核心的 frame() 按它取景）
-  camera: { pitch: 22, fov: 20 },
+  camera: { pitch: 24, fov: 20 },
 
   look: {
     hide: ['backWall', 'channelSideL', 'channelSideR'],
     marquee: false,
     // 显示器：左边平顶山山脚的一块木头广告牌（核心的 look.screen，西部皮肤见 textures.js 的 SCREEN_SKINS.western）
-    screen: { x: -9.4, y: 9.0, z: -6.0, ry: 0.42, rx: -0.04, scale: 0.5, skin: 'western', top: 12.5 },
+    // 第三轮：左边台地让给气球轮，广告牌挪到右边台地（原来老虎机木台的位置）
+    screen: { x: 9.6, y: 8.4, z: -5.0, ry: -0.42, rx: -0.04, scale: 0.5, skin: 'western', top: 11.9 },
   },
 
   // ---------- 峡谷沟（物理在 machines/m6/canyon.js，画面在 m6/canyonView.js） ----------
@@ -103,8 +104,8 @@ export default {
   // 转轴在沟头往下 back、离谷底 height 的地方；炮管长 barrel，硬币在炮口变成真硬币，以 speed 打出去。
   // pitch 是俯角（度，往下为正：越小打得越远），yaw 往右（+x）为正。
   // 炮自己动（auto，玩家只管什么时候开炮）：方向在 ±auto.yaw 之间匀速来回扫，auto.period 秒一个来回；
-  //   俯角按 auto.tiers 分三档：0 远（越过栈桥，打下坡那边的靶子）、1 中（滑轮靶和近处的吊臂靶）、2 矿斗（落进栈桥上的车厢），
-  //   每扫到一头换下一档（auto.order 的顺序循环，矿斗那档隔一趟来一次），ease 秒平滑过去。
+  //   俯角按 auto.tiers 分两档（第三轮）：0 抬到头（越过上面那条轨道，打下面那条轨道上的靶）、1 压低（打上面那条轨道上的靶，
+  //   也正好落进栈桥上的矿斗），每扫到一头换一档（auto.order），ease 秒平滑过去。
   // 硬币先在矿洞里的暗管走 feedLen（看不见，速度 feedSpeed，相邻两枚至少隔 gap）：按下到出炮口只有 0.05 秒，按的时机就是出炮的时机
   cannon: {
     back: 0.9,
@@ -114,7 +115,7 @@ export default {
     pitchRange: [-20, 55],
     yaw: 0,
     yawRange: [-36, 36],
-    auto: { yaw: 34, period: 5.6, tiers: [-14, 6, 26], order: [0, 2, 1, 2], ease: 0.5 },
+    auto: { yaw: 34, period: 5.6, tiers: [-16, 22], order: [0, 1], ease: 0.5 },
     speed: 8.8,
     jitter: 0.03,
     feedLen: 0.3,
@@ -127,26 +128,53 @@ export default {
   // 空中的硬币受 w × coinK（第二轮：炮自己动，玩家只能挑时机，风吹偏太多就没法「看准了打」，打七折），贴着坡面的受 w × groundK，火箭受 w × rocketK
   wind: { gust: [5, 9], ease: 2.2, calmChance: 0.2, calm: 0.6, min: 1.5, max: 5.5, coinK: 0.7, groundK: 0.06, rocketK: 1.0 },
 
-  // ---------- 铁皮靶（machines/m6/targets.js） ----------
-  // 每个靶子：kind（disc 圆靶 / pan 淘金盘 / cactus 仙人掌）、在峡谷里的位置（x，s = 离后挡板往山里量）、points 打倒给几分。
-  //   gallows（默认）  吊臂靶：从崖顶斜伸下来一根木吊臂，靶牌挂在头上，牌底离坡面 clear，坡上没有桩
-  //   trolley          滑轮靶：钢索横跨峡谷（高 cableY），滑轮带着靶牌在 x0 ~ x1 之间来回（period 秒一个来回），吊杆长 drop
-  // 位置：全在栈桥下坡那一边、默认视角里正对着镜头的那一段峡谷（挂在栈桥底下的那种看不见，第二轮拿掉了）。
-  // 打中：撞的那一步硬币速度矢量变了 hitDv 以上 → 往后荡 kickAngle 度（fallTime 秒），再荡回来转成侧面（edgeTime 秒）=「灭掉」。
-  // 倒下的不会自己立起来；全部打倒 = 全中（+points.sweep 分 + 一个小球），resetDelay 秒后一起转回来（riseTime 秒）
+  // ---------- 打靶场：移动靶（machines/m6/targets.js，第三轮） ----------
+  // 两条架空轨道横在栈桥下坡那边，靶子挂在轨道下面的滑车上走（像射击摊的移动靶）：
+  //   上坡那条（s 7.0）：中间平、两头往上翘（峡谷两侧的坡比中间高，靶牌要一直离坡面 1 以上），两头斜拉杆吊在崖顶上；
+  //     3 块一起慢慢来回走，牌心低（≈ 7.1），炮口压低的那一档（tiers[1]，也是打火车的那档）打它，3 分。
+  //     （试过「循环链」：两头钻进崖顶的木棚、在棚里绕回去，左边的棚被气球轮挡住了，靶子像是从气球后面冒出来，改成了往返；
+  //     targets.js 里 loop 的代码还在）
+  //   下坡那条（s 5.6）：短轨，两头斜拉杆吊在崖顶上，2 块一起来回走、快一点；牌心高（≈ 7.2），炮口抬到头的那一档（tiers[0]）
+  //     从上面那条轨道上面飞过去打它，5 分
+  // path：轨道在这个竖直平面里的折线 [[x, y], ...]；drop 吊杆长；（loop 模式的 shed：两头木棚的 x 范围、棚顶、进深）；
+  // stays.rise：往返短轨的拉杆锚点比崖顶外沿高多少；spacing / margin：往返的靶间距、离轨道两头的余量。
+  // 打中（命中体积）：硬币按当前速度再飞 lookahead 秒内穿过牌面、穿过的点离靶心 r × hitK 以内、速度 > hitV → 倒。
+  // 倒：往镜头这边翻起来 kickAngle 度（fallTime 秒），再荡回来转成侧面（edgeTime 秒）=「灭掉」；不会自己立起来，
+  // 全部打倒 = 全中（+points.sweep 分 + 一个小球），resetDelay 秒后一起转回来（riseTime 秒）
   targets: {
-    items: [
-      { kind: 'disc', x: -2.3, s: 6.5, clear: 1.0, points: 3 },
-      { kind: 'disc', x: 2.7, s: 6.55, clear: 1.0, points: 3 },
-      { kind: 'cactus', x: -1.9, s: 5.4, clear: 1.0, points: 4 },
-      { kind: 'pan', x: 1.9, s: 5.4, clear: 1.0, points: 4 },
-      { kind: 'disc', s: 5.9, trolley: { x0: -0.6, x1: 0.6, period: 6.4, cableY: 9.1, drop: 1.6 }, kick: 15, points: 6 },
+    tracks: [
+      {
+        s: 7.0,
+        mode: 'shuttle',
+        path: [[-4.6, 10.9], [-3.9, 10.05], [-2.4, 8.62], [2.4, 8.62], [3.9, 10.05], [4.6, 10.9]],
+        stays: { rise: 1.8 },
+        speed: 1.0,
+        dir: 1,
+        spacing: 2.4,
+        margin: 0.8,
+        drop: 0.6,
+        points: 3,
+        items: [{ kind: 'disc' }, { kind: 'cactus' }, { kind: 'disc' }],
+      },
+      {
+        s: 5.6,
+        mode: 'shuttle',
+        path: [[-3.1, 8.15], [3.1, 8.15]],
+        stays: { rise: 1.6 },
+        speed: 1.4,
+        dir: -1,
+        spacing: 2.5,
+        margin: 0.8,
+        drop: 0.3,
+        points: 5,
+        items: [{ kind: 'pan' }, { kind: 'disc' }],
+      },
     ],
-    tilt: 30, // 牌面往上仰几度（对着从高处落下来的弹道，见 targets.js）
-    hitK: 0.9, // 硬币中心在牌面上离靶心 r × hitK 以内才算打中（擦到边只弹开）
-    hitDv: 3.0,
-    fallTime: 0.25,
-    kickAngle: 35,
+    hitK: 0.85,
+    hitV: 4,
+    lookahead: 0.15,
+    kickAngle: 75,
+    fallTime: 0.22,
     edgeTime: 0.45,
     resetDelay: 1.6,
     riseTime: 0.7,
@@ -182,7 +210,10 @@ export default {
   // timing：maxAir 普通阶段同时在天上的最多几枚，gap / rushGap（排队 rushFrom 个以上）相邻两次点火的间隔；
   //   superShots / superGap 超级阶段连发几枚、间隔；superIntro 超级阶段开场（气球圈换表）
   rockets: {
-    ring: { x: -1.0, y: 19.6, z: -19.5, R: 5.0, n: 12, omega: [1.0, 2.4], superOmega: 1.25 },
+    // 第三轮：气球轮从沟头台地（−1, 19.6, −19.5）挪到左边台地上、正对镜头（取景里气球轮不再是最高的东西，主区域放大约 1/3）。
+    // 火箭的物理是平面上的，整体平移 + 左右镜像（发射架从气球轮右下换到左下，launchAngle 124 → 56、da 取反）：
+    // 相对几何和统计性质不变（风、轮子转向本来就是左右对称的随机），m6-test rocket 重测过
+    ring: { x: -11.0, y: 12.8, z: -5.9, R: 5.0, n: 12, omega: [1.0, 2.4], superOmega: 1.25 },
     gravity: 18,
     thrust: 40,
     burn: 0.6,
@@ -191,18 +222,18 @@ export default {
     vane: 40,
     len: 0.62,
     radius: 0.1,
-    launchAngle: 124,
+    launchAngle: 56,
     angleJitter: 4,
     fuse: [0.6, 2.0],
     windK: 1.0,
     maxFlight: 5,
     reinflate: 1.4,
     pads: [
-      { x: 5.7, y: 14.0, da: 0 },
-      { x: 6.05, y: 14.0, da: -3 },
-      { x: 5.35, y: 14.0, da: 3 },
-      { x: 6.4, y: 14.0, da: -6 },
-      { x: 5.0, y: 14.0, da: 5 },
+      { x: -17.7, y: 7.2, da: 0 },
+      { x: -18.05, y: 7.2, da: 3 },
+      { x: -17.35, y: 7.2, da: -3 },
+      { x: -18.4, y: 7.2, da: 6 },
+      { x: -17.0, y: 7.2, da: -5 },
     ],
     timing: { maxAir: 2, gap: 1.3, rushGap: 0.8, rushFrom: 3, superShots: 5, superGap: 0.6, superIntro: 1.4 },
   },
@@ -242,7 +273,8 @@ export default {
       gap: 1.0,
     },
     skin: { body: 0x7a4a26, pattern: 'wood', glow: 0xffa040, neon: 0xffb347, panel: ['#4a2a12', '#1e0e04'], hot: ['#7a4a0a', '#2e1802'], ink: '#ffe0a8', accent: '#ffb347' },
-    deck: { x: -9.8, y: 17.1, z: -12.2, scale: 1.05, beam: false },
-    slot: { x: 10.0, y: 8.2, z: -4.8, ry: -0.5, scale: 1.25, from: { x: 0, y: 13, z: 0 } },
+    // 第三轮：飘台挪到沟头台地（原来气球轮井架的位置，矿洞口招牌的左后方）；老虎机改成像别的关一样降到推币机上方（右边台地给了广告牌）
+    deck: { x: -5.2, y: 14.0, z: -18.8, scale: 1.05, beam: false },
+    slot: { x: 0, y: 9.4, z: 0.4, ry: 0, scale: 1.45, from: { x: 0, y: 16, z: 0 }, stage: false },
   },
 };
