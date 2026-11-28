@@ -1055,6 +1055,8 @@ LEVEL=1 node scripts/terrain12-test.mjs 60 0.5 balls # 每 3 秒一个奖励小�
 
 多出来的主要是红砂岩（mid 档 320 三角形 / 块，约 0.17 ms）、地形往前多铺的几排、车头和炮的零件。作弊依次触发抽奖 / 超级 / 红 / 蓝 / 金球 / 金库大奖，新编译的着色器程序 0（新材质都在场景里，预热覆盖到了）。
 
+**测试**：`m6-test all` 全过（cannon 2082 枚：直接第二层 0、跑出峡谷 0、停投后剩 0、轻推 0；rocket 卡方 18.8 / 相邻 5.8；targets、train、chain、compare 都过）、`LEVEL=6 sim-test 120 snap`（直接第二层 0、轻推 0、异常位置 0）、`LEVEL=6 finale-test`、`rules-test`、`vite build` 都过。
+
 **踩到的坑**
 - `Parts` 里的盒子要旋转时，先在原点转再平移（银行屋顶那次是绕世界原点转的）。
 - 挤出几何体换轴时注意行列式的符号（镜像会翻转面朝向）。
