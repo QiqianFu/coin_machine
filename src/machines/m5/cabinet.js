@@ -78,7 +78,29 @@ export function buildCabinet({ cfg, sim, disc, parts, bulbs }) {
   P.frame(ML);
   const X1 = W + 0.9;
   // 背后的冰岩（整块，挡住后面）
-  P.add('rock', box(-X1, X1, WING.slabY, Hh + 0.6, WING.back - 0.6, WING.panelZ - 0.02));
+  P.add('ice', box(-X1, X1, WING.slabY, Hh + 0.6, WING.back - 0.6, WING.panelZ - 0.02));
+  // 背面：从板背往后一层层矮下去的冰川台阶，每层顶上一道积雪（转到背后看不是一整面平墙）
+  for (const [dz, hk, seed] of [
+    [0.0, 0.8, 1.3],
+    [1.0, 0.58, 2.9],
+    [2.0, 0.34, 4.1],
+  ]) {
+    const z1 = WING.back - 0.6 - dz;
+    const top = jag(
+      [
+        [-X1 - 0.3, Hh * hk + 0.6],
+        [-1.2, Hh * hk + 1.5],
+        [1.6, Hh * hk + 0.4],
+        [X1 + 0.3, Hh * hk + 1.0],
+      ],
+      0.45,
+      seed,
+    );
+    const floor = FLOOR_Y - bc.origin.y;
+    P.add('ice', prism([[-X1 - 0.3, floor], [X1 + 0.3, floor], ...[...top].reverse()], z1 - 1.05, z1));
+    const cap = top.map(([x, y]) => [x, y + 0.28]);
+    P.add('snow', prism([...top, ...[...cap].reverse()], z1 - 1.12, z1 + 0.04));
+  }
   // 两边参差的冰岩柱：外沿是锯齿，内沿贴着板的边（碰撞体是直的墙，这里不能往里伸）
   for (const s of [-1, 1]) {
     const outer = jag(

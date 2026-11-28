@@ -14,6 +14,16 @@ import { fbm, ridged, iceSlopeTexture, neonSign, flakeTexture, auroraTexture } f
 import { box, cyl, lathe, rod, ring, ball, merge, TAU, DEG } from './kit.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
+// 沟顶后面那道冰壁（显示器嵌在里面）：半宽、顶的高度
+const WALL_HX = 3.9;
+const WALL_TOP = 14.8;
+// 显示器（核心按第一关背板排版的 8 × 7.6）缩放到多大、中心放在多高
+const SCREEN_K = 0.72;
+const SCREEN_Y = 11.45;
+const smooth01 = (a, b, x) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
 const AXIS_Z = new THREE.Vector3(0, 0, 1);
 
 export function buildMountain({ scene, view, sim, cfg, M, parts, bulbs, root }) {
@@ -69,14 +79,15 @@ export function buildMountain({ scene, view, sim, cfg, M, parts, bulbs, root }) 
     terrain: std({ vertexColors: true, roughness: 0.78, metalness: 0.0, envMapIntensity: 0.35 }),
     slope: new THREE.MeshPhysicalMaterial({
       map: iceSlopeTexture(),
+      color: 0xc4d6ea, // 压一点亮度：贴图 × 顶点色本来就接近白，雪包的明暗会被冲掉
       vertexColors: true,
       roughness: 0.1,
       metalness: 0.05,
       clearcoat: 1,
       clearcoatRoughness: 0.05,
       emissive: 0x1a6cb0,
-      emissiveIntensity: 0.16,
-      envMapIntensity: 1.3,
+      emissiveIntensity: 0.08,
+      envMapIntensity: 0.9,
     }),
     ice: new THREE.MeshPhysicalMaterial({ color: 0x6fb8e8, roughness: 0.12, metalness: 0.0, clearcoat: 1, clearcoatRoughness: 0.1, emissive: 0x0c3a68, emissiveIntensity: 0.4, envMapIntensity: 1.1 }),
     crystal: new THREE.MeshPhysicalMaterial({ color: 0xc8f4ff, transparent: true, opacity: 0.72, roughness: 0.05, metalness: 0.0, emissive: 0x2ab4ff, emissiveIntensity: 0.6, depthWrite: true }),
@@ -91,7 +102,12 @@ export function buildMountain({ scene, view, sim, cfg, M, parts, bulbs, root }) 
   // ================= 山体 =================
   const lipH = (x) => L.heightAt(Math.max(-5.2, Math.min(5.2, x)), wallZ);
   // 金库下面的平台
-  const vaultPad = vc ? { x: vc.x, z: vc.z, y: vc.y - 1.35, r: 2.3 } : null;
+  // 金库坐的平台（比冰块底低一点，冰块下面垫一圈岩座，见下面「金库的岩座」）；cliffZ 以后是背后的岩壁
+  const vaultPad = vc ? { x: vc.x, z: vc.z, y: vc.y - 1.2, r: 2.3, cliffZ: vc.z - (vc.d || 1.3) / 2 - 0.75, cliffTop: vc.y + 5.3 } : null;
+  // 飘台的冰台：峰顶削平的地方（台面比飘台的盘底低一点，飘台在上面慢慢转、轻轻上下浮）
+  const dk = fin.deck || null;
+  const DECK_S = dk ? dk.scale ?? 1 : 1;
+  const deckPad = dk ? { x: dk.x, z: dk.z, y: dk.y - 0.14 * DECK_S - 0.3 - 0.35, top: dk.y - 0.14 * DECK_S - 0.18, r: 1.9 } : null;
   // 接币板的板面（世界坐标里的一条斜线）：山脚不能伸到板前面
   const cb = Math.cos(bc.yaw);
   const sb = Math.sin(bc.yaw);
@@ -112,16 +128,20 @@ export function buildMountain({ scene, view, sim, cfg, M, parts, bulbs, root }) 
     h += 3.6 * ridged(x * 0.17 + 3.1, z * 0.17 + 1.7) - 0.9 + 1.3 * fbm(x * 0.22, z * 0.22, 2) + 0.55 * fbm(x * 0.7, z * 0.7, 3);
     const s = wallZ - z;
     const ax = Math.abs(x);
-    // 沟顶：雪炮站的平台 + 后面的冰壁（显示器嵌在里面）
-    if (s >= L.len - 0.01 && s < L.len + 3 && ax < 5.2) {
+    // 沟顶：雪炮站的平台 + 后面的冰壁（显示器嵌在里面）。冰壁往后是一道往下收的斜坡（从山后面看不是一堵竖直的墙）
+    if (s >= L.len - 0.01 && s < L.len + 5 && ax < 5.2) {
       const t = s - L.len;
       if (t < 0.45) return L.topY - 0.06;
-      if (ax < 3.6) return Math.max(h, 13.6 + 0.4 * fbm(x, z, 2));
-      return Math.max(h, L.topY + 1);
+      // 冰壁背后往下收成一道参差的雪坡、两肩圆下去（从山后面看不是一块方墙）
+      const back = Math.max(0, t - 1.3) * (1.7 + 0.6 * fbm(x * 0.9, z * 0.9, 2));
+      const shoulder = 1.6 * smooth01(WALL_HX - 1.6, WALL_HX, ax);
+      if (ax < WALL_HX) return Math.max(h, WALL_TOP - back - shoulder + 0.35 * fbm(x * 1.3, z * 1.3, 2) + 0.5 * ridged(x * 0.6 + 2, z * 0.6, 2) * smooth01(0.6, 2.0, t));
+      return Math.max(h, L.topY + 1 - back * 0.3);
     }
-    // V 形的谷：谷里就是冰沟（往下 0.06，被冰沟的网格盖住）；谷外从沟沿往两边按 2.3 的坡度抬起来，和山取较低的那个
+    // V 形的谷：谷里就是冰沟（被冰沟的网格盖住）；谷外从沟沿往两边按 2.3 的坡度抬起来，和山取较低的那个。
+    // 沟里有雪包，山体网格（0.42 一格）插值出来的面在雪包之间的凹处会顶出冰沟的面，所以沟沿以内整体再往下压 0.5
     if (s > -0.01 && s < L.len + 0.4) {
-      if (ax < 5.2) return L.heightAt(x, z) - 0.06;
+      if (ax < 5.2) return L.heightAt(x, z) - 0.06 - 0.5 * (1 - smooth01(4.75, 5.05, ax));
       const v = L.heightAt(Math.sign(x) * 5.2, z) + (ax - 5.2) * (2.3 + 0.5 * fbm(x * 0.7, z * 0.7, 2));
       h = Math.min(h, v);
     }
@@ -138,6 +158,19 @@ export function buildMountain({ scene, view, sim, cfg, M, parts, bulbs, root }) 
       const d = Math.hypot(x - vaultPad.x, (z - vaultPad.z) * 1.3);
       if (d < vaultPad.r) h = Math.min(h, vaultPad.y);
       else if (d < vaultPad.r + 1.6) h = Math.min(h, vaultPad.y + (d - vaultPad.r) * 2.2);
+      // 金库背后一道岩壁（右肩往上抬）：提升管藏在里面，顶上的冰洞经一截带顶的雪槽把币送进柜顶的进料斗
+      const dz = vaultPad.cliffZ - z;
+      if (dz > 0) {
+        const dx = Math.abs(x - vaultPad.x);
+        const cliff = vaultPad.cliffTop + 0.6 * fbm(x * 0.8, z * 0.8, 2) + 0.7 * ridged(x * 0.5 + 1, z * 0.5, 2) - Math.max(0, dx - 1.2) * 1.5 - Math.max(0, dz - 1.6) * 1.3;
+        h = Math.max(h, Math.min(cliff, vaultPad.y + dz * 9));
+      }
+    }
+    // 飘台坐的峰顶：削平一小块（冰台从这里立起来）
+    if (deckPad) {
+      const d = Math.hypot(x - deckPad.x, z - deckPad.z);
+      if (d < deckPad.r) h = Math.min(h, deckPad.y);
+      else h = Math.min(h, deckPad.y + (d - deckPad.r) * 1.4);
     }
     return h;
   };
@@ -173,7 +206,14 @@ export function buildMountain({ scene, view, sim, cfg, M, parts, bulbs, root }) 
         const dz = ((hu < -15 ? h : hu) - (hd < -15 ? h : hd)) / (2 * STEP_Z);
         const n = V(-dx, 1, -dz).normalize();
         map[j * nx + i] = pos.length / 3;
-        pos.push(x, h, z);
+        // 机身两侧的山脚：被机身挖掉的那一列旁边的第一列顶点贴到机身外壁里面（x = halfW + sideT − 0.05），
+        // 不然网格按 0.42 一格切，山脚和机身外壁之间会留一道能看穿的缝
+        let px = x;
+        if (z > wallZ - 0.01 && Math.abs(x) < BACK + 1.2) {
+          const inner = x > 0 ? hl : hr;
+          if (inner < -15) px = Math.sign(x) * (g.halfW + g.sideT - 0.05);
+        }
+        pos.push(px, h, z);
         nor.push(n.x, n.y, n.z);
         // 颜色：缓 = 雪，陡 = 冰，很陡 = 岩石；越高越白
         const k = n.y;
@@ -218,7 +258,23 @@ export function buildMountain({ scene, view, sim, cfg, M, parts, bulbs, root }) 
       // 粉雪区白一点，光冰区透蓝
       const w = Math.min(1, Math.max(0, (s - sc.snowFrom + 0.6) / 1.2));
       const bank = Math.min(1, Math.abs(v[k]) / 5.2);
-      col.push(0.45 + 0.4 * w + 0.15 * bank, 0.7 + 0.22 * w + 0.1 * bank, 0.95);
+      // 起伏：雪包顶上发白（积雪），浅槽、雪包之间的凹处偏蓝（露出冰）
+      const rl = Math.max(-1, Math.min(1, L.reliefAt(v[k], v[k + 2]) / 0.3));
+      const up = Math.max(0, rl);
+      const dn = Math.max(0, -rl);
+      // 冰面材质很亮（清漆 + 自发光），光照出来的明暗不够看出雪包，这里再烘一层「左前上方来的光」：
+      // 朝左、朝镜头（往沟口）的那一面亮，背面暗
+      const e = 0.1;
+      const x0 = v[k];
+      const z0 = v[k + 2];
+      const gx = (L.reliefAt(x0 + e, z0) - L.reliefAt(x0 - e, z0)) / (2 * e);
+      const gs = (L.reliefAt(x0, z0 - e) - L.reliefAt(x0, z0 + e)) / (2 * e); // 往山里（s 增大）的坡
+      const sh = 0.82 * Math.max(0.4, Math.min(1.2, 1 + 1.5 * gs - 0.9 * gx));
+      col.push(
+        Math.min(1, (0.42 + 0.4 * w + 0.15 * bank + 0.35 * up - 0.3 * dn) * sh),
+        Math.min(1, (0.66 + 0.22 * w + 0.1 * bank + 0.2 * up - 0.16 * dn) * sh),
+        Math.min(1, 0.95 * (0.6 + 0.4 * sh)),
+      );
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
@@ -314,10 +370,10 @@ export function buildMountain({ scene, view, sim, cfg, M, parts, bulbs, root }) 
   let scrBox = null;
   if (scr) {
     const r = scr.rect;
-    const k = 0.5;
+    const k = SCREEN_K;
     const cx = (r.x0 + r.x1) / 2;
     const cy = (r.y0 + r.y1) / 2;
-    const target = V(0, 11.05, wallZ - L.len - 0.12);
+    const target = V(0, SCREEN_Y, wallZ - L.len - 0.12);
     scr.group.scale.setScalar(k);
     scr.group.position.set(target.x - cx * k, target.y - cy * k, target.z - r.z * k);
     const hw = ((r.x1 - r.x0) / 2) * k;
@@ -356,13 +412,74 @@ export function buildMountain({ scene, view, sim, cfg, M, parts, bulbs, root }) 
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w / sign.aspect), new THREE.MeshBasicMaterial({ map: sign.texture, transparent: true, depthWrite: false, toneMapped: false }));
     const sx = 0;
     const sz = wallZ - L.len - 0.35;
-    const sy = 14.55;
+    const sy = WALL_TOP + 0.95;
     m.position.set(sx, sy, sz);
     m.renderOrder = 6;
     root.add(m);
     // 招牌立在冰壁顶上：两根支架插进冰里
-    for (const dx of [-2.2, 2.2]) parts.add('chrome', rod(V(dx, 13.2, sz - 0.05), V(dx, sy + 0.4, sz - 0.05), 0.06));
+    for (const dx of [-2.2, 2.2]) parts.add('chrome', rod(V(dx, WALL_TOP - 0.3, sz - 0.05), V(dx, sy + 0.4, sz - 0.05), 0.06));
     root.userData.sign = m;
+  }
+
+  // ================= 金库的岩座、进料斗和雪槽 =================
+  // 金库（冻在冰块里，冰块和换皮在 view.js 的 skinFinale）坐在右肩挖出来的平台上：冰块下面垫一圈岩座 + 雪堆，不再有伸到地下的腿。
+  // 提升管藏在背后的岩壁里，币从岩壁上的冰洞出来，经一截带顶的雪槽进柜顶的进料斗（提升管的最后一个点就在进料斗里，
+  // 币在里面才出现，看到的只是它从斗底掉进柜子）
+  if (vc && sim.vault) {
+    const G = sim.vault.geo;
+    const W2 = G.w / 2 + 0.55; // 和 view.js 的冰块一样大
+    const D2 = G.d / 2 + 0.5;
+    const y0 = G.gateY - 0.55;
+    const py = vaultPad.y;
+    parts.add('rock', box(G.x - W2 - 0.12, G.x + W2 + 0.12, py - 0.8, y0 - 0.01, G.z - D2 - 0.12, G.z + D2 + 0.12));
+    // 平台前沿外面山坡掉下去了：岩座往下接一截往外撇的岩根，从正面低处看不会像悬在半空
+    parts.add('rock', lathe([[1.3, py - 4.5], [0.95, py - 0.75], [0, py - 0.75]], 7).scale(W2 + 0.9, 1, D2 + 0.6).translate(G.x, 0, G.z + 0.2));
+    parts.add('neonC', box(G.x - W2 - 0.13, G.x + W2 + 0.13, y0 - 0.09, y0 - 0.03, G.z + D2 + 0.1, G.z + D2 + 0.15));
+    // 岩座脚下的雪堆（一团团压扁的球）
+    const lumps = [];
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * TAU;
+      const r = 0.45 + 0.2 * Math.abs(Math.sin(i * 2.1));
+      const g2 = new THREE.SphereGeometry(r, 10, 7);
+      g2.scale(1.4, 0.6, 1.1);
+      g2.translate(G.x + Math.cos(a) * (W2 + 0.2), py + 0.05, G.z + Math.sin(a) * (D2 + 0.2));
+      lumps.push(g2);
+    }
+    parts.add('snow', merge(lumps));
+    // 进料斗：柜顶入口上面一个带顶的冰斗，后面一截带顶的雪槽钻进岩壁
+    const lh = G.lidHole || { x: G.x, z: G.z };
+    const hy0 = G.top + 0.01;
+    const hy1 = G.top + 0.95;
+    parts.add('ice', box(lh.x - 0.5, lh.x + 0.5, hy0, hy1, lh.z - 0.5, lh.z + 0.5));
+    parts.add('snow', box(lh.x - 0.58, lh.x + 0.58, hy1, hy1 + 0.14, lh.z - 0.58, lh.z + 0.58));
+    parts.add('neonC', box(lh.x - 0.52, lh.x + 0.52, hy1 - 0.12, hy1 - 0.06, lh.z + 0.5, lh.z + 0.53));
+    const cz1 = vaultPad.cliffZ - 1.1;
+    parts.add('ice', box(lh.x - 0.36, lh.x + 0.36, hy1 - 0.62, hy1 - 0.05, cz1, lh.z - 0.45));
+    parts.add('snow', box(lh.x - 0.46, lh.x + 0.46, hy1 - 0.05, hy1 + 0.1, cz1, lh.z - 0.4));
+    // 雪槽两侧一串小灯（顺着送币的方向追逐）
+    chainPts([V(lh.x + 0.42, hy1 + 0.12, cz1 + 0.2), V(lh.x + 0.42, hy1 + 0.12, lh.z - 0.45), V(lh.x + 0.6, hy1 + 0.2, lh.z + 0.45)], 0.3);
+  }
+
+  // ================= 飘台的冰台：左边主峰削平的峰顶上 =================
+  if (deckPad) {
+    const { x, z, top } = deckPad;
+    // 冰台：九棱的冰柱（棱面反光，像一块凿出来的冰），根部往外撇、埋进山里，外面一圈积雪
+    parts.add('ice', lathe([[2.9, deckPad.y - 2.6], [2.2, deckPad.y - 0.6], [1.75, deckPad.y + 0.1], [1.62, top - 0.1], [1.5, top], [0, top]], 9).rotateY(0.2).translate(x, 0, z));
+    parts.add('snow', lathe([[2.5, deckPad.y - 0.5], [2.15, deckPad.y + 0.25], [1.85, deckPad.y + 0.35], [1.75, deckPad.y + 0.15]], 18).translate(x, 0, z));
+    parts.add('neonGold', ring(1.52, 0.04, V(x, top + 0.005, z), UP, 56, 6));
+    // 一圈往外斜的冰晶（比飘台的盘大一圈，转起来碰不到）
+    const cr = [];
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * TAU + 0.3;
+      const hgt = 0.9 + 0.5 * Math.abs(Math.sin(i * 2.7));
+      const geo = new THREE.CylinderGeometry(0, 0.18, hgt, 6);
+      geo.translate(0, hgt / 2, 0);
+      geo.rotateZ(-0.35);
+      geo.rotateY(-a);
+      geo.translate(x + Math.cos(a) * 1.95, deckPad.y + 0.2, z + Math.sin(a) * 1.95);
+      cr.push(geo);
+    }
+    parts.add('crystal', merge(cr));
   }
 
   // ================= 冰晶（山上发光的大冰晶簇）=================
@@ -505,7 +622,7 @@ export function buildMountain({ scene, view, sim, cfg, M, parts, bulbs, root }) 
   root.add(summitLamp, leftLamp, rightLamp);
 
   // ---------- 取景 ----------
-  const framePoints = [V(-7, 15.5, -12), V(0, 15.6, wallZ - L.len - 0.35), V(6.5, 14.8, -9.6)];
+  const framePoints = [V(-7, 15.5, -12), V(0, WALL_TOP + 1.9, wallZ - L.len - 0.35), V(6.5, 14.8, -9.6)];
 
   // ---------- 小工具（函数声明会被提升）----------
   function chainPts(pts, spacing) {

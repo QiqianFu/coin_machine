@@ -323,8 +323,8 @@ const LEVEL_PAGES = {
         {
           icon: 'keys',
           title: '调山顶的雪炮',
-          text: '硬币从山顶的雪炮打出来，顺着冰沟滑到推板上。<kbd>Q</kbd><kbd>E</kbd> 左右转，<kbd>↑</kbd><kbd>↓</kbd> 抬高 / 压低，换一条线滑下来。',
-          touchText: '硬币从山顶的雪炮打出来，顺着冰沟滑到推板上。键盘上能调雪炮的方向（Q E / ↑↓）；触屏上直接轻触投币就好。',
+          text: '硬币从山顶的雪炮打出来，在坑坑洼洼的雪道上颠着滑到推板上。雪炮自己左右摆；按住 <kbd>Q</kbd><kbd>E</kbd> 接管方向，松开后绕着新方向摆。<kbd>↑</kbd><kbd>↓</kbd> 抬高 / 压低：打远越过雪包、打近撞进雪包。',
+          touchText: '硬币从山顶的雪炮打出来，在坑坑洼洼的雪道上颠着滑到推板上。雪炮自己左右摆，挑好时机轻触投币。',
           target: {
             world: (g) => {
               const c = g.sim.ext.cannon;
