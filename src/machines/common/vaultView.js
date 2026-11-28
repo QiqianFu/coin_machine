@@ -60,7 +60,16 @@ function displayTexture() {
   return { tex, draw };
 }
 
-export function buildVaultView({ scene, vault, view, face = 0 }) {
+// 每关可以在 levelN.js 的 finale 段里关掉不想要的零件（用户嫌透明管子丑、和主题地形穿模）：
+//   finale.lift.hidden = true   不画提升管、金箍，也不画管里的硬币（漏掉的币从看不见的地方进金库，只在柜顶入口掉进来时才看得见）
+//   finale.pour.tube = false    不画出币管和出口的金环（管里的硬币照画：出币路径短、或者关卡自己画了滑槽时用）
+//   finale.pour.hidden = true   出币管和管里的硬币都不画（出币路径藏在山体 / 建筑里面时用）
+//   finale.vault.legs = false   不画底座后面伸到地下的两条腿（金库坐在山上时用）
+export function buildVaultView({ scene, vault, view, face = 0, fin = {} }) {
+  const liftHidden = !!(fin.lift && fin.lift.hidden);
+  const pourHidden = !!(fin.pour && fin.pour.hidden);
+  const pourTubeOn = !pourHidden && !(fin.pour && fin.pour.tube === false);
+  const legsOn = !(fin.vault && fin.vault.legs === false);
   const g = vault.geo;
   const t = g.wallT;
   const group = new THREE.Group();
@@ -94,7 +103,7 @@ export function buildVaultView({ scene, vault, view, face = 0 }) {
     for (const sx of [-1, 1]) add(new THREE.BoxGeometry(e, e, D + e), gold, g.x + (sx * W) / 2, y, g.z);
   }
   // 顶盖上提升管的入口（物理上是顶盖开的方口）：一圈金箍
-  if (g.lidHole) {
+  if (g.lidHole && !liftHidden) {
     const ring = add(new THREE.TorusGeometry(g.lidHole.r * 0.9, 0.05, 8, 28), gold, g.lidHole.x, y1 + 0.02, g.lidHole.z);
     ring.rotation.x = Math.PI / 2;
   }
@@ -126,7 +135,7 @@ export function buildVaultView({ scene, vault, view, face = 0 }) {
   add(new THREE.BoxGeometry(baseW + 0.06, 0.08, baseD + 0.06), gold, g.x, by1, g.z);
   // 两条腿：底座后面两个角一直伸到地面以下。「后面」= 离屏幕远的那一侧
   const legY0 = -6;
-  for (const s of [-1, 1]) {
+  for (const s of legsOn ? [-1, 1] : []) {
     const lx = Math.abs(fx) > 0.5 ? g.x - fx * (baseW / 2 - 0.14) : g.x + s * (baseW / 2 - 0.14);
     const lz = Math.abs(fx) > 0.5 ? g.z + s * (baseD / 2 - 0.14) : g.z - fz * (baseD / 2 - 0.14);
     add(new THREE.CylinderGeometry(0.09, 0.11, by0 - legY0, 12), mats.chrome, lx, (by0 + legY0) / 2, lz);
@@ -143,11 +152,11 @@ export function buildVaultView({ scene, vault, view, face = 0 }) {
     // 两根金色导轨贴着管子下沿（硬币是「摆」的，导轨只是让管子看起来有东西托着）
     return m;
   };
-  const liftTube = tube(vault.riserPts, 0.5, -6);
+  const liftTube = liftHidden ? null : tube(vault.riserPts, 0.5, -6);
   const pourPts = [{ x: g.x, y: by0, z: g.z }, ...vault.pourPts.slice(1)];
-  const pourTube = tube(pourPts, 0.5, -6);
+  const pourTube = pourTubeOn ? tube(pourPts, 0.5, -6) : null;
   // 出币口的金色喇叭口
-  {
+  if (pourTubeOn) {
     const P = vault.pourPts;
     const a = P[P.length - 2];
     const b = P[P.length - 1];
@@ -156,7 +165,7 @@ export function buildVaultView({ scene, vault, view, face = 0 }) {
     ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
   }
   // 提升管每隔一段一个金箍
-  {
+  if (!liftHidden) {
     const pts = vault.riserPts;
     const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(p.x, p.y, p.z)));
     const L = curve.getLength();
@@ -213,7 +222,7 @@ export function buildVaultView({ scene, vault, view, face = 0 }) {
       new THREE.Vector3(g.x + W / 2, y1 + 0.3, g.z),
       new THREE.Vector3(g.x - W / 2, by0, g.z),
       new THREE.Vector3(g.x + W / 2, by0, g.z),
-      ...vault.riserPts.filter((p) => p.y > -2.5).map((p) => new THREE.Vector3(p.x, p.y + 0.5, p.z)),
+      ...(liftHidden ? [] : vault.riserPts.filter((p) => p.y > -2.5).map((p) => new THREE.Vector3(p.x, p.y + 0.5, p.z))),
     ],
     kick() {
       flash = 1;
@@ -227,8 +236,8 @@ export function buildVaultView({ scene, vault, view, face = 0 }) {
         m4.compose(p.set(tr.x, tr.y, tr.z), q.set(ro.x, ro.y, ro.z, ro.w), one);
         coins.setMatrixAt(n++, m4);
       }
-      for (const r of vault.lift) if (n < MAX && r.y > -4) putRider(r, n++);
-      for (const r of vault.pour) if (n < MAX) putRider(r, n++);
+      if (!liftHidden) for (const r of vault.lift) if (n < MAX && r.y > -4) putRider(r, n++);
+      if (!pourHidden) for (const r of vault.pour) if (n < MAX) putRider(r, n++);
       coins.count = n;
       coins.instanceMatrix.needsUpdate = true;
       disp.draw(vault.value, vault.c.capacity, hot || vault.gateOpen > 0);

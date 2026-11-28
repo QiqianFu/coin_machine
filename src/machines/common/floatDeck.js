@@ -95,6 +95,7 @@ export function buildFloatDeck({ scene, cfg, colors, view }) {
   const beamMat = new THREE.MeshBasicMaterial({ color: 0xffc23a, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
   const beam = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.5, R * 0.95, 2.2, 32, 1, true), beamMat);
   beam.position.y = -1.3;
+  beam.visible = cfg.beam !== false; // finale.deck.beam = false：不要底下那道光锥（容易和场景穿模、和主题不搭）
   root.add(beam);
   const light = new THREE.PointLight(0xffd080, 4, 5, 1.5);
   light.position.y = 1.2;

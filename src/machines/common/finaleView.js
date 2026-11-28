@@ -25,7 +25,7 @@ export class FinaleView {
     const scene = view.scene;
     this.rulesCfg = finaleRulesCfg(cfg);
     const face = fin.vault.face ?? ((cfg.camera && cfg.camera.yaw) || 0);
-    this.vault = buildVaultView({ scene, vault: view.sim.vault, view, face });
+    this.vault = buildVaultView({ scene, vault: view.sim.vault, view, face, fin });
     // 飘台上三个球的颜色：跟着小球的皮肤走（第四关的蓝球是黑球）
     const skin = view.wheelCfg.ballSkin || {};
     const colors = {
