@@ -1,6 +1,7 @@
 // 推币机物理模拟。不依赖渲染，可以在 Node 里无头运行（见 scripts/sim-test.mjs）。
 import { buildLayout } from './layout.js';
 import { Roulette } from './roulette.js';
+import { Vault } from './machines/common/vault.js';
 
 const TAU = Math.PI * 2;
 const QX90 = { x: Math.SQRT1_2, y: 0, z: 0, w: Math.SQRT1_2 }; // 圆柱轴从 y 转到 z
@@ -127,6 +128,21 @@ export class Sim {
     //   setInput(input)       每帧收到玩家的指针 / 方向键状态（见 ui.js 的 input）
     //   afterLoad()           loadSnapshot 之后：把自己的运动学部件传送到位
     this.ext = cfg.simExt ? cfg.simExt(this) : null;
+
+    // 终极大奖的玻璃金库（五关共用，见 machines/common/vault.js）：独立的物理世界，收两侧漏掉的硬币，开闸时把硬币倒回台面。
+    // 配置在关卡的 finale 段；没有就是 null
+    this.vault = cfg.finale && cfg.finale.vault ? new Vault(this, cfg.finale) : null;
+  }
+
+  // 把一枚硬币从核心世界里拿掉（金库收走漏掉的硬币用）。不在列表里（已经被删了）返回 false
+  removeCoin(c) {
+    const i = this.coins.indexOf(c);
+    if (i < 0) return false;
+    if (c.rest === REST_LATCHED) this.restCount--;
+    this.world.removeRigidBody(c.body);
+    this.coins[i] = this.coins[this.coins.length - 1];
+    this.coins.pop();
+    return true;
   }
 
   // 登记一个会动、会推硬币的部件（关卡扩展用），让静止锁存知道它：
@@ -336,10 +352,11 @@ export class Sim {
 
   // ---------- 硬币 ----------
 
-  spawnCoin({ x, y, z, upright = false, type = 'gold', vel, angvel, rot }) {
+  // ball：是不是小球。不写时 red / blue 是小球；金球（type 'gold'）和普通硬币同名，必须写 ball: true（spawnBall 会写）
+  spawnCoin({ x, y, z, upright = false, type = 'gold', ball, vel, angvel, rot }) {
     const R = this.R;
-    // 小球（red / blue）和硬币走同一套流程，只是碰撞体是球，放在同一个 coins 列表里
-    const isBall = type === 'red' || type === 'blue';
+    // 小球（red / blue / 金球）和硬币走同一套流程，只是碰撞体是球，放在同一个 coins 列表里
+    const isBall = ball ?? (type === 'red' || type === 'blue');
     const spec = isBall ? this.cfg.ball : this.cfg.coin;
     const bd = R.RigidBodyDesc.dynamic()
       .setTranslation(x, y, z)
@@ -380,7 +397,7 @@ export class Sim {
       body,
       collider,
       kind: isBall ? 'ball' : 'coin',
-      type, // gold | red | blue
+      type, // 硬币：gold；小球：red | blue | gold（金球，kind === 'ball' 才是球）
       value: isBall ? 0 : 1, // 小球不算币，掉出出币口时由规则层计数
       radius: spec.radius,
       thickness: isBall ? spec.radius * 2 : spec.thickness,
@@ -454,7 +471,7 @@ export class Sim {
     });
   }
 
-  // 放一个小球。where: 'shelf' 落到第一层上方（奖励用）；'bed' 落到第二层中间一带的随机位置（开局用）
+  // 放一个小球（color: red | blue | gold）。where: 'shelf' 落到第一层上方（奖励用）；'bed' 落到第二层中间一带的随机位置（开局用）
   spawnBall(color = 'red', where = 'shelf') {
     const g = this.cfg.geo;
     const r = this.cfg.ball.radius;
@@ -464,6 +481,7 @@ export class Sim {
         y: 1.4,
         z: g.flareZ0 + 0.6 + this.rng() * (g.bedFrontZ - g.flareZ0 - 2.4),
         type: color,
+        ball: true,
       });
     }
     return this.spawnCoin({
@@ -471,6 +489,7 @@ export class Sim {
       y: g.shelfTopY + 3.2 + this.rng() * 1.2,
       z: g.backWallZ + 1.1 + this.rng() * 0.9,
       type: color,
+      ball: true,
     });
   }
 
@@ -537,8 +556,8 @@ export class Sim {
       const p = c.body.translation();
       const q = c.body.rotation();
       // 最后一项：存盘时是不是已经静止（锁定）。加载时直接恢复成锁定状态，开局第一帧就是纹丝不动的
-      // 第一项是种类：0 金币，2 红球，3 蓝球（1 是已经取消的大币，读到按金币处理）
-      const code = c.type === 'red' ? 2 : c.type === 'blue' ? 3 : 0;
+      // 第一项是种类：0 金币，2 红球，3 蓝球，4 金球（1 是已经取消的大币，读到按金币处理）
+      const code = c.kind !== 'ball' ? 0 : c.type === 'red' ? 2 : c.type === 'blue' ? 3 : 4;
       const row = [code, r4(p.x), r4(p.y), r4(p.z), r4(q.x), r4(q.y), r4(q.z), r4(q.w)];
       if (c.rest === REST_LATCHED) row.push(1);
       coins.push(row);
@@ -563,7 +582,7 @@ export class Sim {
     if (this.ext && this.ext.afterLoad) this.ext.afterLoad();
     for (const [code, x, y, z, qx, qy, qz, qw, resting] of snap.coins) {
       const type = code === 2 ? 'red' : code === 3 ? 'blue' : 'gold';
-      const c = this.spawnCoin({ x, y, z, type, rot: { x: qx, y: qy, z: qz, w: qw } });
+      const c = this.spawnCoin({ x, y, z, type, ball: code >= 2, rot: { x: qx, y: qy, z: qz, w: qw } });
       // 存盘时已经静止的硬币直接恢复成锁定状态（被推到 / 砸到时照常醒来）
       if (resting && this.rest.enabled) this._restLatch(c);
     }
@@ -608,6 +627,7 @@ export class Sim {
     const g = this.cfg.geo;
     const L = this.layout;
     this.time += dt;
+    const ev0 = this.events.length;
     this._updateMovers(dt);
     const ext = this.ext;
     if (ext && ext.beforeStep) ext.beforeStep(dt);
@@ -714,6 +734,13 @@ export class Sim {
       }
     }
     if (ext && ext.afterStep) ext.afterStep(dt);
+    // 金库：这一步两侧漏掉的硬币送进提升管（满了就不收），再走金库自己的物理和管路
+    const vault = this.vault;
+    if (vault) {
+      const ev = this.events;
+      for (let i = ev0; i < ev.length; i++) if (ev[i].type === 'lost' && this.coins.includes(ev[i].coin)) vault.take(ev[i].coin);
+      vault.step(dt);
+    }
   }
   // ---------- 静止锁存 ----------
   //
