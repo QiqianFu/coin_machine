@@ -1,8 +1,10 @@
 // 第五关（硬币暴雨机）的物理扩展：cfg.simExt = (sim) => createM5(sim)。不能 import three（要能在 Node 里跑）。
 //
-// 由四块组成（各自的说明见对应文件）：
-//   rail      装在左边的进币轨（rail.js，包了一层的共用 CoinRail）：dropCoin() 往轨上放一枚立着的硬币，滚出轨口倒在推板顶上。
-//             玩家用 ↑ ↓ / W S 调俯仰、Q E 调水平朝向（beforeStep 里读 input），轨道绕进币盒上的万向节转
+// 由五块组成（各自的说明见对应文件）：
+//   slope     背板后面的冰沟（snow.js 的 SnowSlope）：从山顶一路下到推板顶上，硬币真的在上面滑
+//   cannon    山顶的雪炮（snow.js 的 SnowCannon）：dropCoin() 往山体里的暗管放一枚，到炮口变成真硬币打到坡上。
+//             玩家用 ↑ ↓ / W S 调俯仰、Q E 调左右（beforeStep 里读 input）。ext.rail 是它的别名（老脚本用这个名字）。
+//             奖励小球也从雪炮里出来（接管 sim.spawnBall(color, 'shelf')）
 //   apron     推板前端带 3 个洞的斜坡（apron.js）：硬币掉进洞 → sim.events 里放 'basket'
 //   board     左翼的接币板（board.js，独立 world）：硬币雨 + 玩家用方向键操控的篮子
 //   disc      右翼的大奖盘（src/roulette.js 的 Roulette，只有一层，独立 world）
@@ -19,7 +21,7 @@
 import { Apron } from './apron.js';
 import { CatchBoard } from './board.js';
 import { Roulette } from '../../roulette.js';
-import { M5Rail } from './rail.js';
+import { SnowSlope, SnowCannon } from './snow.js';
 import { RainLottery } from './lottery.js';
 
 export function createM5(sim) {
@@ -31,27 +33,41 @@ export function createM5(sim) {
   const apron = new Apron(sim, cfg);
   const board = new CatchBoard(R, bc, rng);
   const disc = new Roulette(R, cfg.disc, rng);
-  const rail = new M5Rail(sim, cfg.rail);
+  const slope = new SnowSlope(sim, cfg);
+  const cannon = new SnowCannon(sim, cfg.snow.cannon, slope);
+  const rail = cannon;
+  // 奖励的小球（规则层调 sim.spawnBall(color, 'shelf')）不再凭空出现在推板上方，而是从雪炮里打出来、顺着冰沟滚下来。
+  // 开局铺在台面上的（'bed'）不管。炮口的暗管被占着时排队（_ballQueue），下一步再试
+  const ballQueue = [];
+  const spawnBall = sim.spawnBall.bind(sim);
+  sim.spawnBall = (color = 'red', where = 'shelf') => {
+    if (where !== 'shelf') return spawnBall(color, where);
+    ballQueue.push(color);
+    return null;
+  };
 
   const ext = {
     apron,
     board,
     disc,
     rail,
+    slope,
+    cannon,
+    ballQueue,
     pending: [], // 接到了、储球斗还没放出来的球 { id, t }
     events: [],
     input: null,
     stats: { launched: 0, arrived: 0, discResults: 0 },
     _nextTransfer: 1,
 
-    // 投币口：往进币轨的上端放一枚。轨口还被上一枚占着就返回 null（调用方下一步再试）
+    // 投币口：往雪炮的暗管里放一枚。暗管入口还被上一枚占着就返回 null（调用方下一步再试）
     dropCoin() {
-      return rail.drop();
+      return cannon.drop('coin');
     },
 
     outletPos() {
-      const p = rail.exitPos();
-      p.y += 0.1;
+      const p = cannon.exitPos();
+      p.y += 0.2;
       return p;
     },
 
@@ -70,15 +86,17 @@ export function createM5(sim) {
 
     beforeStep(dt) {
       apron.beforeStep(dt);
-      // 玩家调进币轨的角度（ui.js 的 input）：↑ / W 轨口抬高（更平、送得更远），↓ / S 轨口压低（更陡、落得更近），
-      // Q 朝里（轨口往背板那边偏），E 朝外（轨口往玩家这边偏）。范围和转速见 level5.js 的 rail 段
+      // 玩家调雪炮（ui.js 的 input）：↑ / W 炮口抬高（打得远），↓ / S 压低（打得近），Q 往左转，E 往右转。
+      // 范围和转速见 level5.js 的 snow.cannon 段
       const inp = ext.input;
-      if (inp) rail.steer((inp.down ? 1 : 0) - (inp.up ? 1 : 0), (inp.turnR ? 1 : 0) - (inp.turnL ? 1 : 0), dt);
-      rail.step(dt);
+      if (inp) cannon.steer((inp.down ? 1 : 0) - (inp.up ? 1 : 0), (inp.turnR ? 1 : 0) - (inp.turnL ? 1 : 0), dt);
+      while (ballQueue.length && cannon.drop('ball', ballQueue[0])) ballQueue.shift();
+      cannon.step(dt);
     },
 
     afterStep(dt) {
       apron.afterStep(dt);
+      slope.afterStep(dt);
 
       // 接币板
       board.setControl(ext.input, sim.time);
@@ -113,6 +131,11 @@ export function createM5(sim) {
 
       // 没人读事件（只跑物理的脚本）时不让它无限长
       if (ext.events.length > 2000) ext.events.splice(0, ext.events.length - 500);
+    },
+
+    // 这枚硬币此刻在冰沟上（scripts/sim-test.mjs 用：坡上正在滑的币在后挡板后面，不算异常位置）
+    onTerrain(c) {
+      return slope.onSlope(c.body.translation());
     },
 
     afterLoad() {

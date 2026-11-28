@@ -248,7 +248,7 @@ for (const c of sim.coins) {
     !Number.isFinite(p.x) ||
     Math.abs(p.x) > L.outerHalfW + 0.1 ||
     p.y > L.ceilY + 0.1 ||
-    p.z < g.backWallZ - 0.2 ||
+    (p.z < g.backWallZ - 0.2 && !(sim.ext && sim.ext.onTerrain && sim.ext.onTerrain(c))) || // 关卡地形上（第五关背板后面的冰沟）正在滑的不算
     p.z > L.trayZ + 0.4
   ) bad++;
   const q = c.body.rotation();

@@ -304,24 +304,25 @@ const LEVEL_PAGES = {
       controls: [
         {
           icon: 'keys',
-          title: '调进币轨',
-          text: '按 <kbd>↑</kbd><kbd>↓</kbd> 调俯仰，<kbd>Q</kbd><kbd>E</kbd> 调朝向，让硬币落到不同的地方。',
-          touchText: '左边是进币轨，角度在键盘上可以调（↑↓ / Q E）；触屏上直接轻触投币就好。',
+          title: '调山顶的雪炮',
+          text: '硬币从山顶的雪炮打出来，顺着冰沟滑到推板上。<kbd>Q</kbd><kbd>E</kbd> 左右转，<kbd>↑</kbd><kbd>↓</kbd> 抬高 / 压低，换一条线滑下来。',
+          touchText: '硬币从山顶的雪炮打出来，顺着冰沟滑到推板上。键盘上能调雪炮的方向（Q E / ↑↓）；触屏上直接轻触投币就好。',
           target: {
             world: (g) => {
-              const e = g.sim.ext.rail.exitPos();
-              const p = cfg.rail.pivot;
-              return [P(e.x, e.y - 0.4, e.z), P(p.x, p.y + 0.4, p.z), P(p.x - 0.6, p.y, p.z)];
+              const c = g.sim.ext.cannon;
+              const p = c.pivot;
+              const L = g.sim.ext.slope.L;
+              return [P(p.x - 1.2, p.y + 1.0, p.z), P(p.x + 1.2, p.y + 1.0, p.z), P(-3, L.lipY, L.wallZ), P(3, L.lipY, L.wallZ)];
             },
-            pad: 20,
+            pad: 10,
           },
         },
       ],
       machine: [
         {
           icon: 'basket',
-          title: '斜坡上的洞',
-          text: '推板前端斜坡上有 3 个洞。硬币掉进洞 → 左边的接币板<b>下一阵硬币雨</b>。',
+          title: '斜坡上的冰洞',
+          text: '推板前端斜坡上有 3 个冰洞。硬币掉进洞 → 左边的冰瀑<b>下一阵硬币雨</b>。',
           target: {
             world: (g) => {
               const z = g.sim.pusherZ ?? -0.5;
@@ -335,7 +336,7 @@ const LEVEL_PAGES = {
         {
           icon: 'rain',
           title: '接硬币雨',
-          text: '按 <kbd>←</kbd> <kbd>→</kbd> 移动篮子接硬币（不按会自己摆）。接到几枚奖几枚，一半积分一半硬币。',
+          text: '硬币雨从冰瀑顶上的冰缝里滚下来。按 <kbd>←</kbd> <kbd>→</kbd> 移动篮子接（不按会自己摆）。接到几枚奖几枚，一半积分一半硬币。',
           touchText: '篮子会自己左右摆着接硬币。接到几枚奖几枚，一半积分一半硬币。',
           target: {
             world: () => {
@@ -351,7 +352,7 @@ const LEVEL_PAGES = {
         {
           icon: 'wheel',
           title: '大奖盘',
-          text: '雨里有时会掉银球，接住它 → 右边的<b>大奖盘</b>放一个球，落进哪格奖哪格。',
+          text: '雨里有时会掉银球，接住它 → 右边冰湖上的<b>大奖盘</b>放一个球，落进哪格奖哪格。',
           target: { world: () => discXZ(dc.center.x, dc.tiers[0].y, dc.center.z, dc.tiers[0].rimR + 0.3), pad: 10 },
         },
       ],
