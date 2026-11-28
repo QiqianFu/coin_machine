@@ -11,7 +11,7 @@
 //   两侧的细格构塔（原来的立柱）：顶上是储球斗（右边钢球、左边金球），做成爆米花机的样子
 //   头顶  彩旗灯串从左塔尖拉到招牌，再从招牌拉到右边的售票亭
 import * as THREE from 'three';
-import { tint, merge, box, cylY, rod, torus, sphere, extrudeXY, panel } from './geo.js';
+import { tint, merge, flip, box, cylY, rod, torus, sphere, extrudeXY, panel } from './geo.js';
 import { ATLAS } from './textures.js';
 
 const TAU = Math.PI * 2;
@@ -34,37 +34,37 @@ const WHITE = 0xf4f0ff;
 // ---------- 滑道的网格：沿中心线把截面拉出来 ----------
 // 截面（u = 沿左右，v = 沿法向）：外沿顶 → 内沿顶 → 底左 → 底右 → 内沿顶 → 外沿顶 → 外底右 → 外底左（围一圈）
 // colorAt(i, k)：第 i 个采样点、截面第 k 条边（0..7）的颜色
-function slideGeometry(geo, colorAt, s0 = 0, t = 0.07) {
+// wallAt(i)：第 i 个采样点画出来的墙高（出口那一段画矮，上面另外补透明挡板；物理上的墙高不变）
+function slideGeometry(geo, colorAt, s0 = 0, t = 0.07, wallAt = () => geo.wall) {
   const hw = geo.width / 2;
-  const H = geo.wall;
-  const prof = [
-    [hw + t, H],
-    [hw, H],
-    [hw, 0],
-    [-hw, 0],
-    [-hw, H],
-    [-hw - t, H],
-    [-hw - t, -t],
-    [hw + t, -t],
-  ];
   const F = geo.frames;
   const pos = [];
   const col = [];
   const c = new THREE.Color();
-  const pt = (f, k) => {
+  const pt = (i, k) => {
+    const f = F[i];
+    const H = wallAt(i);
+    const prof = [
+      [hw + t, H],
+      [hw, H],
+      [hw, 0],
+      [-hw, 0],
+      [-hw, H],
+      [-hw - t, H],
+      [-hw - t, -t],
+      [hw + t, -t],
+    ];
     const [u, v] = prof[k % 8];
     return [f.p.x + f.L.x * u + f.N.x * v, f.p.y + f.L.y * u + f.N.y * v, f.p.z + f.L.z * u + f.N.z * v];
   };
   let i0 = 0;
   while (i0 < F.length - 1 && F[i0].s < s0) i0++;
   for (let i = i0; i + 1 < F.length; i++) {
-    const a = F[i];
-    const b = F[i + 1];
     for (let k = 0; k < 8; k++) {
-      const A0 = pt(a, k);
-      const A1 = pt(a, k + 1);
-      const B0 = pt(b, k);
-      const B1 = pt(b, k + 1);
+      const A0 = pt(i, k);
+      const A1 = pt(i, k + 1);
+      const B0 = pt(i + 1, k);
+      const B1 = pt(i + 1, k + 1);
       c.set(colorAt(i, k));
       for (const v of [A0, A1, B1, A0, B1, B0]) {
         pos.push(...v);
@@ -74,9 +74,8 @@ function slideGeometry(geo, colorAt, s0 = 0, t = 0.07) {
   }
   // 出口那一头封上截面（看得见的一头）
   {
-    const f = F[F.length - 1];
     c.set(colorAt(F.length - 1, 6));
-    const ring = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => pt(f, k));
+    const ring = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => pt(F.length - 1, k));
     // 只封壁和底的厚度：内沿顶-外沿顶-外底……按三角扇画外轮廓减内槽，简单起见画四块
     const quads = [
       [0, 1, 2, 7],
@@ -86,6 +85,36 @@ function slideGeometry(geo, colorAt, s0 = 0, t = 0.07) {
     for (const [p, q, r, s] of quads) for (const v of [ring[p], ring[r], ring[q], ring[p], ring[s], ring[r]]) {
       pos.push(...v);
       col.push(c.r, c.g, c.b);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+// 沿一串坐标架（{ p, L, N }）把一个闭合的截面（u = 沿 L，v = 沿 N）扫出来；colorAt(k) 是截面第 k 条边的颜色
+function sweep(frames, prof, colorAt) {
+  const pos = [];
+  const col = [];
+  const c = new THREE.Color();
+  const n = prof.length;
+  const pt = (f, k) => {
+    const [u, v] = prof[k % n];
+    return [f.p.x + f.L.x * u + f.N.x * v, f.p.y + f.L.y * u + f.N.y * v, f.p.z + f.L.z * u + f.N.z * v];
+  };
+  for (let i = 0; i + 1 < frames.length; i++) {
+    for (let k = 0; k < n; k++) {
+      const A0 = pt(frames[i], k);
+      const A1 = pt(frames[i], k + 1);
+      const B0 = pt(frames[i + 1], k);
+      const B1 = pt(frames[i + 1], k + 1);
+      c.set(colorAt(k));
+      for (const v of [A0, A1, B1, A0, B1, B0]) {
+        pos.push(...v);
+        col.push(c.r, c.g, c.b);
+      }
     }
   }
   const g = new THREE.BufferGeometry();
@@ -153,47 +182,97 @@ class Park {
     this._buildGondolas();
     this._buildBunting();
     this._buildCarts();
+    this._buildSkin();
     this._buildRiders();
   }
 
   // ---------- 两条滑道（和物理同一份几何） ----------
+  // 出口那一段（最后 CLEAR 长）：从正面的默认视角看，靠镜头那面墙正好挡住滑道里的硬币。
+  // 这一段的实心墙只画到 LOW 高，上面换成透明挡板 + 金色扶手 + 几根小立柱（物理上的墙高不变，硬币照样被挡住）
   _buildSlides() {
     const P = this.v.P;
+    const CLEAR = 3.4;
+    const LOW = 0.14;
     for (const ln of this.slides.lanes) {
       const geo = ln.geo;
+      const F = geo.frames;
       const left = geo.side < 0;
+      const H = geo.wall;
+      const s0 = geo.len - CLEAR;
+      // 墙高：从 s0 往后 0.5 的距离里平滑降到 LOW
+      const wallAt = (i) => {
+        const u = Math.min(1, Math.max(0, (F[i].s - s0) / 0.5));
+        return H + (LOW - H) * u * u * (3 - 2 * u);
+      };
       // 底：亮黄；两边的墙一段一段换色（左塔红白，右边青紫）；外壳深一点
       const wallA = left ? RED : TEAL;
       const wallB = left ? CREAM : PURPLE;
-      const g = slideGeometry(geo, (i, k) => {
-        const f = geo.frames[i];
-        const seg = Math.floor(f.s / 0.9) % 2;
-        if (k === 2) return YELLOW;
-        if (k === 1 || k === 3) return seg ? wallA : wallB;
-        if (k === 0 || k === 4) return GOLD;
-        return left ? 0xb81e38 : 0x5a2ab0;
-      });
+      const g = slideGeometry(
+        geo,
+        (i, k) => {
+          const f = F[i];
+          const seg = Math.floor(f.s / 0.9) % 2;
+          if (k === 2) return YELLOW;
+          if (k === 1 || k === 3) return seg ? wallA : wallB;
+          if (k === 0 || k === 4) return GOLD;
+          return left ? 0xb81e38 : 0x5a2ab0;
+        },
+        0,
+        0.07,
+        wallAt,
+      );
       P.paint.push(g);
 
-      // 墙顶一排小灯（沿滑道往下追），每 0.75 一颗，两边交错
+      // 墙顶一排小灯（沿滑道往下追），每 0.75 一颗，两边交错；透明挡板那一段灯放在扶手上
       const n = Math.floor(geo.len / 0.75);
       for (let i = 1; i < n; i++) {
         const s = i * 0.75;
+        if (s > geo.len - 0.3) break;
         const f = this._frameAt(geo, s);
         const u = (i % 2 ? 1 : -1) * (geo.width / 2 + 0.035);
-        this.v._addBulb(f.p.x + f.L.x * u + f.N.x * (geo.wall + 0.07), f.p.y + f.L.y * u + f.N.y * (geo.wall + 0.07), f.p.z + f.L.z * u + f.N.z * (geo.wall + 0.07), this.G.WALL, i, n, geo.side, 0.62);
+        const h = (s > s0 ? H : wallAt(F.indexOf(f))) + 0.07;
+        this.v._addBulb(f.p.x + f.L.x * u + f.N.x * h, f.p.y + f.L.y * u + f.N.y * h, f.p.z + f.L.z * u + f.N.z * h, this.G.WALL, i, n, geo.side, 0.62);
       }
-      // 出口：一道金色的拱门 + 两颗大灯
+
+      // 出口段：两边的透明挡板（从 LOW 到原来的墙高）+ 扶手 + 立柱
+      const i0 = F.findIndex((f) => f.s >= s0);
+      const seg = F.slice(Math.max(0, i0));
+      const hw = geo.width / 2 + 0.035;
+      for (const sd of [-1, 1]) {
+        const at = (f, v) => V3(f.p.x + f.L.x * sd * hw + f.N.x * v, f.p.y + f.L.y * sd * hw + f.N.y * v, f.p.z + f.L.z * sd * hw + f.N.z * v);
+        const pos = [];
+        for (let j = 0; j + 1 < seg.length; j++) {
+          const a0 = at(seg[j], wallAt(i0 + j));
+          const a1 = at(seg[j], H);
+          const b0 = at(seg[j + 1], wallAt(i0 + j + 1));
+          const b1 = at(seg[j + 1], H);
+          for (const q of [a0, a1, b1, a0, b1, b0]) pos.push(q.x, q.y, q.z);
+        }
+        const pg = new THREE.BufferGeometry();
+        pg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        pg.computeVertexNormals();
+        P.glass.push(pg);
+        // 扶手：沿挡板顶的一根金管
+        const rail = [];
+        for (let j = 0; j < seg.length; j += 3) rail.push(at(seg[j], H + 0.02));
+        rail.push(at(seg[seg.length - 1], H + 0.02));
+        P.metal.push(tint(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rail), rail.length * 2, 0.035, 6, false), GOLD));
+        // 立柱：每 0.7 一根
+        for (let s = s0 + 0.35; s < geo.len; s += 0.7) {
+          const f = this._frameAt(geo, s);
+          P.metal.push(tint(rod(at(f, LOW - 0.02), at(f, H + 0.02), 0.022, 6), GOLD));
+        }
+      }
+      // 出口：两根矮金柱 + 两颗大灯（不要横梁：摩天轮最下面的轿厢会从出口上方转过去）
       {
         const e = geo.end;
-        const a = V3(e.p.x + e.L.x * (geo.width / 2 + 0.07), e.p.y + e.L.y * (geo.width / 2 + 0.07), e.p.z + e.L.z * (geo.width / 2 + 0.07));
-        const b = V3(e.p.x - e.L.x * (geo.width / 2 + 0.07), e.p.y - e.L.y * (geo.width / 2 + 0.07), e.p.z - e.L.z * (geo.width / 2 + 0.07));
-        const up = V3(e.N.x, e.N.y, e.N.z).multiplyScalar(geo.wall + 0.25);
-        P.metal.push(tint(rod(a, a.clone().add(up), 0.04), GOLD), tint(rod(b, b.clone().add(up), 0.04), GOLD), tint(rod(a.clone().add(up), b.clone().add(up), 0.04), GOLD));
-        const ta = a.clone().add(up);
-        const tb = b.clone().add(up);
-        this.v._addBulb(ta.x, ta.y + 0.06, ta.z, this.G.HOUSE, -2, 1, geo.side, 1.1);
-        this.v._addBulb(tb.x, tb.y + 0.06, tb.z, this.G.HOUSE, -2, 1, geo.side, 1.1);
+        for (const sd of [-1, 1]) {
+          const u = sd * (geo.width / 2 + 0.07);
+          const a = V3(e.p.x + e.L.x * u, e.p.y + e.L.y * u, e.p.z + e.L.z * u);
+          const top = a.clone().add(V3(e.N.x, e.N.y, e.N.z).multiplyScalar(H + 0.06));
+          P.metal.push(tint(rod(a, top, 0.045), GOLD));
+          this.v._addBulb(top.x, top.y + 0.05, top.z, this.G.HOUSE, -2, 1, geo.side, 1.0);
+        }
       }
     }
   }
@@ -225,7 +304,9 @@ class Park {
     const sp = sc.spiral;
     const geo = this.slides.lanes[0].geo;
     const { cx, cz } = sp;
-    const rT = sp.r - geo.width / 2 - 0.12; // 塔身半径：滑道内墙贴着塔
+    // 塔身半径：螺旋段的弯道往弯心倾斜（最大 16°），内墙顶会往塔这边歪 0.15 左右；第二期贴着塔（留 0.12）时内墙扎进了塔身，
+    // 现在留 0.32，托架照样从滑道外壳底下斜着插进塔身
+    const rT = sp.r - geo.width / 2 - 0.32;
     const top = sp.y0 + 0.05;
     // 塔身：红白横条
     P.paint.push(...bandedCylinder(cx, cz, GROUND, top, rT, 0.9, [RED, CREAM]));
@@ -280,59 +361,95 @@ class Park {
       const a = (i / 18) * TAU;
       this.v._addBulb(cx + Math.sin(a) * (kr + 0.56), ky1 + 0.02, cz + Math.cos(a) * (kr + 0.56), this.G.HOUSE, i, 18, -1, 0.8);
     }
-    // 门（滑道起点）：一间罩住滑道起点的小门楼，前面敞开，里面涂黑，硬币就在里面出现
-    this._doorway(geo, 0.85, BLUE, -1);
+    // 门（滑道起点）：顺着弯道扫出来的小门廊（两侧墙 + 顶，里面涂黑），从亭子侧面长出来，硬币就在里面出现
+    this._hood(geo, -0.15, 0.75, BLUE, -1);
     // 塔身上竖着两串灯（追逐往下）
     for (const a of [0.9, -0.9]) {
       const n = 22;
       for (let i = 0; i < n; i++) {
         const y = GROUND + 0.9 + (i / (n - 1)) * (top - GROUND - 1.4);
-        this.v._addBulb(cx + Math.sin(a) * (rT + 0.04), y, cz + Math.cos(a) * (rT + 0.04), this.G.PILLAR, n - 1 - i, n, -1, 0.7);
+        this.v._addBulb(cx + Math.sin(a) * (rT + 0.03), y, cz + Math.cos(a) * (rT + 0.03), this.G.PILLAR, n - 1 - i, n, -1, 0.7);
       }
     }
     this.framePoints.push(V3(cx - sp.r - 0.4, this.leftTop + 1, cz), V3(cx - sp.r - 0.4, GROUND + 1, cz + sp.r), V3(cx + sp.r, this.leftTop, cz));
   }
 
-  // 滑道起点上的门楼：罩住 [0, len] 那一段，顶 + 两侧 + 背面，前面敞开（里面深色）
-  _doorway(geo, len, color, side) {
+  // 滑道起点上的门廊：顺着滑道的中心线从 s0 扫到 s1（两侧墙 + 顶，外面是亭子的颜色、里面涂黑），
+  // 起点那头封一块背板，出口那头上面挂一块条纹雨篷 + 一道金边 + 两颗信号灯（下一枚从这边出就亮）。
+  // 跟着弯道走，所以不会像第二期的直盒子那样被弯出去的滑道墙捅穿
+  _hood(geo, s0, s1, color, side) {
     const P = this.v.P;
     const F = geo.frames;
+    const hw = geo.width / 2 + 0.16; // 内侧
+    const t = 0.08;
+    const top = geo.wall + 0.7;
+    const bot = -0.12;
+    // 坐标架：只取水平的左右方向和竖直向上（门廊是立着的房子，不跟着滑道倾斜）
+    const fr = [];
     const f0 = F[0];
-    const f1 = this._frameAt(geo, len);
-    const hw = geo.width / 2 + 0.2;
-    const H = geo.wall + 0.75;
-    const T = V3(f1.p.x - f0.p.x, 0, f1.p.z - f0.p.z).normalize();
-    const L = V3(T.z, 0, -T.x);
-    const o = V3(f0.p.x, Math.min(f0.p.y, f1.p.y) - 0.1, f0.p.z).addScaledVector(T, -0.25);
-    const d = len + 0.25;
-    const mk = (u0, u1, y0, y1, t0, t1, c) => {
-      const g = new THREE.BoxGeometry(u1 - u0, y1 - y0, t1 - t0);
-      const m = new THREE.Matrix4().makeBasis(L, V3(0, 1, 0), T);
-      g.translate((u0 + u1) / 2, (y0 + y1) / 2, (t0 + t1) / 2).applyMatrix4(m).translate(o.x, o.y, o.z);
-      return tint(g, c);
-    };
-    const top = f0.p.y - o.y + H;
-    P.paint.push(mk(-hw - 0.08, -hw, 0, top, 0, d, color), mk(hw, hw + 0.08, 0, top, 0, d, color), mk(-hw - 0.08, hw + 0.08, 0, top, -0.08, 0, color));
-    P.paint.push(mk(-hw - 0.02, -hw + 0.01, 0, top, 0, d, DARK), mk(hw - 0.01, hw + 0.02, 0, top, 0, d, DARK));
-    // 门楣：条纹雨篷
-    const aw = panel(2 * hw + 0.4, 0.6, ATLAS.stripe, ATLAS.size);
-    aw.rotateX(-0.9).applyMatrix4(new THREE.Matrix4().makeBasis(L, V3(0, 1, 0), T)).translate(o.x + T.x * d, o.y + top + 0.12, o.z + T.z * d);
+    const T0 = V3(f0.T.x, 0, f0.T.z).normalize();
+    for (let s = s0; s <= s1 + 1e-6; s += 0.08) {
+      let p;
+      let T;
+      if (s < 0) {
+        p = V3(f0.p.x, f0.p.y, f0.p.z).addScaledVector(T0, s);
+        T = T0;
+      } else {
+        const f = this._frameAt(geo, s);
+        p = V3(f.p.x, f.p.y, f.p.z);
+        T = V3(f.T.x, 0, f.T.z).normalize();
+      }
+      // 顶面保持水平：都按起点的高度
+      p.y = f0.p.y;
+      fr.push({ p, L: V3(T.z, 0, -T.x), N: V3(0, 1, 0) });
+    }
+    const prof = [
+      [hw + t, bot],
+      [hw + t, top + t],
+      [-hw - t, top + t],
+      [-hw - t, bot],
+      [-hw, bot],
+      [-hw, top],
+      [hw, top],
+      [hw, bot],
+    ];
+    P.paint.push(sweep(fr, prof, (k) => (k >= 4 && k <= 6 ? DARK : color)));
+    // 背板（起点那头）
+    {
+      const f = fr[0];
+      const at = (u, v) => [f.p.x + f.L.x * u, f.p.y + v, f.p.z + f.L.z * u];
+      const q = [at(hw + t, bot), at(hw + t, top + t), at(-hw - t, top + t), at(-hw - t, bot)];
+      const pos = [];
+      for (const v of [q[0], q[2], q[1], q[0], q[3], q[2], q[0], q[1], q[2], q[0], q[2], q[3]]) pos.push(...v);
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.computeVertexNormals();
+      P.paint.push(tint(g, color));
+    }
+    // 出口那头：条纹雨篷 + 金边 + 信号灯
+    const fe = fr[fr.length - 1];
+    const T = V3(-fe.L.z, 0, fe.L.x); // 前进方向（L = (T.z, 0, -T.x) 反解）
+    const basis = new THREE.Matrix4().makeBasis(fe.L, V3(0, 1, 0), T);
+    const aw = panel(2 * (hw + t) + 0.3, 0.55, ATLAS.stripe, ATLAS.size);
+    aw.rotateX(-0.95).applyMatrix4(basis).translate(fe.p.x + T.x * 0.2, fe.p.y + top + 0.02, fe.p.z + T.z * 0.2);
     P.atlas.push(aw);
-    P.paint.push(mk(-hw - 0.1, hw + 0.1, top, top + 0.1, -0.1, d + 0.05, color));
-    P.metal.push(mk(-hw - 0.12, hw + 0.12, top + 0.1, top + 0.15, -0.12, d + 0.08, GOLD));
-    // 门口两侧的信号灯：下一枚从这边出就亮
-    const tip = o.clone().addScaledVector(T, d + 0.02);
-    for (const u of [-hw - 0.04, hw + 0.04]) this.v._addBulb(tip.x + L.x * u, o.y + top - 0.1, tip.z + L.z * u, this.G.HOUSE, -1, 1, side, 1.25);
+    const trim = new THREE.BoxGeometry(2 * (hw + t) + 0.1, 0.07, 0.07);
+    trim.applyMatrix4(basis).translate(fe.p.x, fe.p.y + top + t + 0.02, fe.p.z);
+    P.metal.push(tint(trim, GOLD));
+    for (const u of [-hw - t - 0.05, hw + t + 0.05]) this.v._addBulb(fe.p.x + fe.L.x * u, fe.p.y + top - 0.12, fe.p.z + fe.L.z * u, this.G.HOUSE, -1, 1, side, 1.25);
   }
 
-  // ---------- 右：欢乐屋 + 波浪滑梯（金库架在售票亭上面） ----------
+  // ---------- 右：欢乐屋 + 波浪滑梯 + 楼顶的奖品台（金库坐在上面） ----------
+  // 欢乐屋两层：一楼（GROUND ~ roof）是原来的菱格方楼；二楼「奖品台」从楼顶一直到金库底座底下，
+  // 正面开一个门洞，波浪滑梯从门洞里出来（硬币和金库倒出来的币都在门洞里面出现）。金库出币管藏在二楼里。
+  // 背后一根条纹旗杆一直通到金库帐篷的檐下：漏掉的币就是从它里面升上去、从帐篷里的进料口掉进金库的（提升管不画）
   _buildRightHouse() {
     const P = this.v.P;
     const geo = this.slides.lanes[1].geo;
     const f0 = geo.frames[0];
-    const roof = f0.p.y - 0.42; // 楼顶（滑道起点在楼顶的售票亭里）
+    const roof = f0.p.y - 0.42; // 一楼楼顶（滑道起点在二楼门洞里）
     const x0 = 8.25;
-    const x1 = 11.0;
+    const x1 = 11.4;
     const z0 = -3.95;
     const z1 = -2.45;
     this.houseRoof = roof;
@@ -346,11 +463,15 @@ class Park {
       const sd = panel(z1 - z0 - 0.2, hh - 0.1, ATLAS.pillar, ATLAS.size);
       sd.rotateY(Math.PI / 2).translate(x1 + 0.012, GROUND + 0.4 + hh * (k + 0.5), (z0 + z1) / 2);
       P.atlas.push(sd);
+      const bk = panel(hh - 0.1, x1 - x0 - 0.3, ATLAS.pillar, ATLAS.size);
+      bk.rotateZ(Math.PI / 2).rotateY(Math.PI).translate((x0 + x1) / 2, GROUND + 0.4 + hh * (k + 0.5), z0 - 0.012);
+      P.atlas.push(bk);
     }
     for (const [x, z] of [
       [x0, z1],
       [x1, z1],
       [x1, z0],
+      [x0, z0],
     ]) P.metal.push(tint(box(x - 0.06, x + 0.06, GROUND, roof + 0.05, z - 0.06, z + 0.06), GOLD));
     P.metal.push(tint(box(x0 - 0.1, x1 + 0.1, roof, roof + 0.12, z0 - 0.1, z1 + 0.1), GOLD));
     // 楼正面两竖排灯
@@ -358,15 +479,84 @@ class Park {
       const n = 16;
       for (let i = 0; i < n; i++) this.v._addBulb(x, GROUND + 0.6 + (i / (n - 1)) * (roof - GROUND - 1.0), z1 + 0.06, this.G.PILLAR, i, n, 1, 0.7);
     }
-    // 楼顶的售票亭：罩住滑道起点、金库出币管的出口，前面开门
-    this._doorway(geo, 0.75, ORANGE, 1);
-    // 亭子背后的小屋：把金库出币管的出口罩住
+
+    // ---- 二楼：奖品台。顶面就是金库底座的底面（留 0.03 的缝，不和底座共面） ----
+    const vg = this.sim.vault ? this.sim.vault.geo : null;
+    const deckY = vg ? vg.gateY - 0.45 - 0.03 : roof + 2; // 金库底座底面（vaultView.js：by0 = gateY − 0.45）
+    this.prizeTop = deckY;
+    const y0 = roof + 0.12;
+    // 门洞：罩住滑道起点那一段（滑道从这里朝 +z 出来）
+    const dx0 = f0.p.x - 0.85;
+    const dx1 = f0.p.x + 0.85;
+    const dTop = f0.p.y + geo.wall + 0.65;
+    const zb = z0 + 0.55; // 门洞里面的后墙
+    P.paint.push(
+      tint(box(x0, x1, y0, deckY, z0, zb), ORANGE), // 后半截（整块）
+      tint(box(x0, dx0, y0, deckY, zb, z1), ORANGE), // 门洞左边
+      tint(box(dx1, x1, y0, deckY, zb, z1), ORANGE), // 门洞右边
+      tint(box(dx0, dx1, dTop, deckY, zb, z1), ORANGE), // 门楣
+    );
+    // 门洞里面涂黑（翻过来的盒子，只画朝里的面）
+    P.paint.push(tint(flip(box(dx0 + 0.01, dx1 - 0.01, y0 + 0.01, dTop - 0.01, zb + 0.01, z1 + 0.02)), DARK));
+    // 正面、侧面的条纹面板 + 金边
     {
-      const fin = this.sim.cfg.finale;
-      const d = fin.pour.route[fin.pour.route.length - 1];
-      P.paint.push(tint(box(d.x - 0.45, Math.min(x1, d.x + 1.1), roof + 0.1, d.y + 0.55, z0 + 0.1, f0.p.z + 0.15), ORANGE));
-      P.metal.push(tint(box(d.x - 0.5, Math.min(x1, d.x + 1.1) + 0.05, d.y + 0.55, d.y + 0.62, z0 + 0.05, f0.p.z + 0.2), GOLD));
+      const h2 = deckY - y0;
+      for (const [u0, u1] of [
+        [x0, dx0],
+        [dx1, x1],
+      ]) {
+        const g = panel(u1 - u0 - 0.12, h2 - 0.16, ATLAS.candy, ATLAS.size);
+        g.translate((u0 + u1) / 2, (y0 + deckY) / 2, z1 + 0.012);
+        P.atlas.push(g);
+      }
+      const sg = panel(z1 - z0 - 0.16, h2 - 0.16, ATLAS.candy, ATLAS.size);
+      sg.rotateY(Math.PI / 2).translate(x1 + 0.012, (y0 + deckY) / 2, (z0 + z1) / 2);
+      P.atlas.push(sg);
+      const bp = panel(x1 - x0 - 0.16, h2 - 0.16, ATLAS.candy, ATLAS.size);
+      bp.rotateY(Math.PI).translate((x0 + x1) / 2, (y0 + deckY) / 2, z0 - 0.012);
+      P.atlas.push(bp);
+      const sg2 = panel(z1 - z0 - 0.16, h2 - 0.16, ATLAS.candy, ATLAS.size);
+      sg2.rotateY(-Math.PI / 2).translate(x0 - 0.012, (y0 + deckY) / 2, (z0 + z1) / 2);
+      P.atlas.push(sg2);
+      // 门框
+      P.metal.push(tint(box(dx0 - 0.07, dx0, y0, dTop, z1 - 0.05, z1 + 0.04), GOLD), tint(box(dx1, dx1 + 0.07, y0, dTop, z1 - 0.05, z1 + 0.04), GOLD), tint(box(dx0 - 0.07, dx1 + 0.07, dTop, dTop + 0.07, z1 - 0.05, z1 + 0.04), GOLD));
+      // 顶上一圈金边（托着金库底座）
+      P.metal.push(tint(box(x0 - 0.06, x1 + 0.06, deckY - 0.1, deckY, z0 - 0.06, z1 + 0.06), GOLD));
+      // 门洞上面的条纹雨篷 + 两颗信号灯
+      const aw = panel(dx1 - dx0 + 0.5, 0.55, ATLAS.stripe, ATLAS.size);
+      aw.rotateX(-0.95).translate(f0.p.x, dTop + 0.12, z1 + 0.2);
+      P.atlas.push(aw);
+      for (const x of [dx0 - 0.2, dx1 + 0.2]) this.v._addBulb(x, dTop - 0.1, z1 + 0.08, this.G.HOUSE, -1, 1, 1, 1.25);
+      // 二楼四角的灯
+      for (let i = 0; i < 6; i++) {
+        const y = y0 + 0.2 + (i / 5) * (h2 - 0.4);
+        this.v._addBulb(x0 + 0.1, y, z1 + 0.06, this.G.HOUSE, i, 6, 1, 0.7);
+        this.v._addBulb(x1 - 0.1, y, z1 + 0.06, this.G.HOUSE, i, 6, 1, 0.7);
+      }
     }
+
+    // ---- 背后的条纹旗杆（藏着提升管）：从地面升到帐篷檐那么高，再一截横管钻进帐篷 ----
+    const fin = this.sim.cfg.finale;
+    if (fin && fin.lift && fin.lift.riser && vg) {
+      const rp = fin.lift.riser[1];
+      const rq = fin.lift.riser[2];
+      const r = 0.26;
+      P.paint.push(...bandedCylinder(rp.x, rp.z, GROUND, rp.y, r, 0.7, [RED, CREAM]));
+      P.metal.push(tint(cylY(r + 0.1, r + 0.12, GROUND, GROUND + 0.4, rp.x, rp.z, 20), GOLD));
+      P.paint.push(tint(sphere(r + 0.02, rp.x, rp.y, rp.z, 20, 12), RED));
+      P.metal.push(tint(torus(r + 0.02, 0.05, V3(rp.x, rp.y - 0.05, rp.z), V3(0, 1, 0), 24), GOLD));
+      // 横管：旗杆顶 → 帐篷里（管口埋进帐篷布里）
+      const a = V3(rp.x, rp.y, rp.z);
+      const b = V3(rq.x, rq.y, rq.z);
+      P.paint.push(tint(rod(a, b, 0.2, 16), RED));
+      for (const u of [0.25, 0.55]) P.metal.push(tint(torus(0.22, 0.035, a.clone().lerp(b, u), b.clone().sub(a), 20), GOLD));
+      // 每隔一段一副卡箍，锁在欢乐屋 / 奖品台的背面
+      for (const y of [GROUND + 2.5, roof - 1.5, (roof + deckY) / 2]) {
+        P.metal.push(tint(torus(r + 0.03, 0.04, V3(rp.x, y, rp.z), V3(0, 1, 0), 24), GOLD));
+        P.metal.push(tint(box(rp.x - 0.05, rp.x + 0.05, y - 0.05, y + 0.05, rp.z + r - 0.03, z0 + 0.01), CHROME));
+      }
+    }
+
     // 波浪滑梯的支柱：落地（或者落在侧墙顶上）
     for (let s = 1.6; s < geo.len - 0.6; s += 1.35) {
       const f = this._frameAt(geo, s);
@@ -400,7 +590,9 @@ class Park {
       }
       P.metal.push(tint(box(foot.x - 0.3, foot.x + 0.3, g.sideH, g.sideH + 0.15, zb - 0.7, zb + 0.2), GOLD));
     }
-    P.metal.push(tint(cylY(0.25, 0.25, c.y - 0.25, c.y + 0.25, c.x, zb - 0.25, 16).rotateX(Math.PI / 2).translate(0, 0, 0), GOLD));
+    // 轮轴：沿 z 的一截金色圆柱，穿在两副支架的顶点之间（第二期这里先平移再绕原点转，轴被甩到了出币槽上方 (0, 3.45, 9.2)，
+    // 就是用户说的「篮子上面多余的金色柱体」）
+    P.metal.push(tint(new THREE.CylinderGeometry(0.25, 0.25, 0.7, 16).rotateX(Math.PI / 2).translate(c.x, c.y, zb - 0.25), GOLD));
   }
 
   // ---------- 摩天轮的轿厢：外圈每个坑一个，挂在会转的轮辋上，永远朝下 ----------
@@ -412,7 +604,9 @@ class Park {
     this.gondolaR = Rp;
     // 会转的轮辋：一圈细金属环 + 16 根短辐条（从外框外沿伸到吊点）
     const rim = new THREE.Group();
-    rim.position.set(c.x, c.y, c.z - 0.25);
+    // 轿厢和轮辋所在的竖直面：比第二期往前挪了 0.3（c.z + 0.05），轿厢不再蹭到两边格构塔的正面
+    this.gondolaZ = c.z + 0.05;
+    rim.position.set(c.x, c.y, this.gondolaZ);
     const parts = [tint(new THREE.TorusGeometry(Rp, 0.06, 6, 128), GOLD)];
     for (let k = 0; k < L.pockets; k++) {
       const a = (k + 0.5) * L.step;
@@ -425,14 +619,15 @@ class Park {
     v.scene.add(rim);
     this.rim = rim;
     // 轿厢：圆角小屋（彩色车身 + 白顶 + 金色吊杆），车身颜色 = 那个坑的底色
-    const body = new THREE.CylinderGeometry(0.42, 0.34, 0.5, 12);
-    body.translate(0, -0.68, 0);
-    const roofG = new THREE.CylinderGeometry(0.06, 0.5, 0.24, 12, 1);
-    roofG.translate(0, -0.31, 0);
-    const hang = new THREE.CylinderGeometry(0.03, 0.03, 0.22, 6);
-    hang.translate(0, -0.11, 0);
-    const win = new THREE.CylinderGeometry(0.425, 0.4, 0.16, 12, 1, true);
-    win.translate(0, -0.58, 0);
+    // 车身底离吊点 0.72（第二期 0.93）：吊杆缩短，车身矮一点
+    const body = new THREE.CylinderGeometry(0.42, 0.34, 0.44, 12);
+    body.translate(0, -0.5, 0);
+    const roofG = new THREE.CylinderGeometry(0.06, 0.5, 0.22, 12, 1);
+    roofG.translate(0, -0.17, 0);
+    const hang = new THREE.CylinderGeometry(0.03, 0.03, 0.08, 6);
+    hang.translate(0, -0.04, 0);
+    const win = new THREE.CylinderGeometry(0.425, 0.4, 0.14, 12, 1, true);
+    win.translate(0, -0.42, 0);
     const n = L.pockets;
     this.gBody = new THREE.InstancedMesh(body, v.paint, n);
     this.gTrim = new THREE.InstancedMesh(merge([tint(roofG, WHITE), tint(hang, GOLD)]), v.metal, n);
@@ -466,7 +661,7 @@ class Park {
       const a = (k + 0.5) * L.step + ang;
       const x = c.x + Math.cos(a) * this.gondolaR;
       const y = c.y + Math.sin(a) * this.gondolaR;
-      m4.makeTranslation(x, y, c.z - 0.25);
+      m4.makeTranslation(x, y, this.gondolaZ);
       this.gBody.setMatrixAt(k, m4);
       this.gTrim.setMatrixAt(k, m4);
       this.gWin.setMatrixAt(k, m4);
@@ -490,14 +685,14 @@ class Park {
     const P = this.v.P;
     const sp = this.sim.cfg.m3.slides.left.spiral;
     const lt = V3(sp.cx, this.leftTop + 0.6, sp.cz);
-    const signL = V3(-5.2, 17.1, -4.5);
-    const signR = V3(5.2, 17.1, -4.5);
-    const fin = this.sim.cfg.finale;
-    const rh = V3(9.0, this.houseRoof + 1.6, -2.6);
+    const DY = this.v.DY;
+    const signL = V3(-5.2, 17.1 + DY, -4.5);
+    const signR = V3(5.2, 17.1 + DY, -4.5);
+    const rh = V3(8.3, this.prizeTop - 0.05, -2.4); // 奖品台左前角
     const lines = [
       [lt, signL, 1.4],
       [signR, rh, 1.8],
-      [V3(sp.cx + 0.4, 9.2, sp.cz + 0.8), V3(-6.2, 15.2, -3.0), 0.9],
+      [V3(sp.cx + 0.4, 9.2, sp.cz + 0.8), V3(-6.2, 15.2 + DY, -3.0), 0.9],
     ];
     const flagCols = [RED, YELLOW, BLUE, PINK, TEAL, ORANGE, PURPLE];
     let fi = 0;
@@ -552,6 +747,131 @@ class Park {
     }
   }
 
+  // ---------- 机柜换皮：让核心画的机柜像游乐园里的一个摊位 / 舞台 ----------
+  // 核心的盒子（背板、两侧高墙、顶罩、外壳、漏币槽外壁、出币槽前挡板）不改文件，只做两件事：
+  //   1) 核心的公共材质换色（这一关的 View 自己一份，不影响别的关）：黑色喷塑 → 深紫，外壳 → 紫红
+  //   2) 在看得见的外表面上贴一层薄面板（条纹布帘 / 菱格），出币槽前挡板换成奖品台招牌
+  // 再铺一块游乐园的地面（机身底 GROUND 那一圈），把伸到地下的下半截机身盖住
+  _buildSkin() {
+    const P = this.v.P;
+    const M = this.v.mats;
+    const sim = this.sim;
+    const L = sim.layout;
+    const g = sim.cfg.geo;
+    const A = ATLAS.size;
+    if (M.wall) M.wall.color.setHex(0x2a1458);
+    if (M.shell) M.shell.color.setHex(0x3a1268);
+    if (M.dark) M.dark.color.setHex(0x1a0b2e);
+
+    // 竖着贴一面墙：在 (cx, cz) 处、法线 (nx, nz)、宽 w、从 y0 到 y1，按 tile 宽一块一块贴
+    const wallPanels = (cx, cz, nx, nz, w, y0, y1, region, tile = 1.3, tileH = 5.2) => {
+      const nCol = Math.max(1, Math.round(w / tile));
+      const nRow = Math.max(1, Math.round((y1 - y0) / tileH));
+      const tw = w / nCol;
+      const th = (y1 - y0) / nRow;
+      const ry = Math.atan2(nx, nz);
+      const tx = nz; // 沿墙的方向（法线转 90°）
+      const tz = -nx;
+      for (let i = 0; i < nCol; i++) {
+        for (let j = 0; j < nRow; j++) {
+          const q = panel(tw - 0.04, th - 0.04, region, A);
+          const u = -w / 2 + (i + 0.5) * tw;
+          q.rotateY(ry).translate(cx + tx * u + nx * 0.012, y0 + (j + 0.5) * th, cz + tz * u + nz * 0.012);
+          P.atlas.push(q);
+        }
+      }
+    };
+    const W = g.halfW;
+    const T = g.sideT;
+    const BACK = W + T + 0.3;
+    const yTop = g.topY;
+    for (const sd of [-1, 1]) {
+      // 推板两侧直墙的外壳外面（x = ±5.5）
+      wallPanels(sd * BACK, (g.bedBackZ + g.flareZ0) / 2, sd, 0, g.flareZ0 - g.bedBackZ - 0.1, GROUND, g.sideH - 0.05, ATLAS.candy);
+      // 后半段两侧高墙的外面（x = ±5.2，格构塔后面露着）
+      wallPanels(sd * (W + T), (g.backWallZ - 1.2 + L.glassZ1) / 2, sd, 0, L.glassZ1 - (g.backWallZ - 1.2) - 0.05, g.sideH, yTop, ATLAS.pillar, 1.6, 4.6);
+      // 漏币槽外壁（斜的）
+      const b = L.boxes.find((x) => x.id === (sd > 0 ? 'gutterWallR' : 'gutterWallL'));
+      if (b) {
+        const ry = b.ry || 0;
+        const nx = Math.cos(ry) * sd;
+        const nz = -Math.sin(ry) * sd;
+        wallPanels(b.c[0] + nx * b.h[0], b.c[2] + nz * b.h[0], nx, nz, b.h[2] * 2 - 0.3, GROUND, g.sideH - 0.05, ATLAS.candy);
+      }
+    }
+    // 背面（z = backWallZ − 1.5）：整面条纹布帘
+    wallPanels(0, g.backWallZ - 1.5, 0, -1, BACK * 2 - 0.1, GROUND, yTop, ATLAS.candy, 1.3, 5.2);
+    // 推板缩到最后面时屁股伸出背板（核心的机柜没有罩住这一截，从后面能看见推板和两边侧墙的断头）：
+    // 后面加一间「后台」小房子罩住，顶和侧墙顶一样高
+    {
+      const zb0 = L.boxes.find((x) => x.id === 'sideR');
+      const zEnd = zb0 ? zb0.c[2] - zb0.h[2] : g.bedBackZ; // 侧墙的后端
+      const zBack = g.pusherCenterZ - g.pusherAmp - L.pusher.h[2] * 2 - 0.35;
+      P.paint.push(tint(box(-BACK, BACK, GROUND, g.sideH, zBack, zEnd - 0.01), PURPLE));
+      P.metal.push(tint(box(-BACK - 0.06, BACK + 0.06, g.sideH - 0.1, g.sideH + 0.04, zBack - 0.06, zBack + 0.12), GOLD));
+      wallPanels(0, zBack, 0, -1, BACK * 2 - 0.1, GROUND, g.sideH - 0.05, ATLAS.candy, 1.3, 6.7);
+      for (const sd of [-1, 1]) wallPanels(sd * BACK, (zBack + zEnd) / 2, sd, 0, zEnd - zBack - 0.1, GROUND, g.sideH - 0.05, ATLAS.candy, 1.2, 6.7);
+    }
+    // 出币槽两边的前角（核心画成透明亚克力块）：下半截（挡板顶以下）贴上布帘，像奖品台的柜台；上半截照旧透明
+    {
+      const W1 = L.bed.halfW1;
+      const OUT = L.outerHalfW;
+      const FRONT = L.trayZ + 0.3;
+      for (const sd of [-1, 1]) {
+        wallPanels(sd * OUT, (g.bedFrontZ + FRONT) / 2, sd, 0, FRONT - g.bedFrontZ - 0.05, GROUND, -1.0, ATLAS.candy, 1.2, 2.5);
+        wallPanels(sd * (W1 + OUT) / 2, FRONT, 0, 1, OUT - W1 - 0.05, GROUND, -1.0, ATLAS.candy, 0.8, 2.5);
+        P.metal.push(tint(box(sd > 0 ? W1 : -OUT - 0.03, sd > 0 ? OUT + 0.03 : -W1, -1.0, -0.94, g.bedFrontZ, FRONT + 0.03), GOLD));
+      }
+    }
+    // 出币槽前挡板：奖品台招牌（核心的 PAYOUT 面板在它后面 0.012）
+    {
+      const FRONT = L.trayZ + 0.3;
+      const hw = L.bed.halfW1;
+      const q = panel(hw * 2 - 0.1, -1.0 - GROUND - 0.1, ATLAS.prize, A);
+      q.translate(0, (GROUND - 1.0) / 2, FRONT + 0.012);
+      P.atlas.push(q);
+      // 招牌两边各一根带灯的金柱（立在地上，顶到挡板顶）
+      for (const sd of [-1, 1]) {
+        P.metal.push(tint(cylY(0.09, 0.11, GROUND, -0.95, sd * (hw + 0.05), FRONT + 0.08, 12), GOLD));
+        this.v._addBulb(sd * (hw + 0.05), -0.85, FRONT + 0.08, this.G.STRING, sd > 0 ? 3 : 1, 7, 0, 1.2);
+      }
+    }
+
+    // 地面：一大块圆形的游乐园地面（深紫 + 一圈圈彩色的砖），比机身底低 0.02（不和下半截机身的顶面共面）
+    {
+      const c = document.createElement('canvas');
+      c.width = c.height = 512;
+      const x = c.getContext('2d');
+      x.fillStyle = '#1c0c34';
+      x.fillRect(0, 0, 512, 512);
+      const cols = ['#3a1c6a', '#2a1450', '#4a1f72', '#2e1858'];
+      for (let i = 0; i < 16; i++) for (let j = 0; j < 16; j++) {
+        x.fillStyle = cols[(i * 7 + j * 3 + ((i * j) % 3)) % 4];
+        x.fillRect(i * 32 + 1, j * 32 + 1, 30, 30);
+      }
+      x.fillStyle = 'rgba(255,210,74,0.18)';
+      for (let i = 0; i < 16; i += 4) for (let j = 0; j < 16; j += 4) x.fillRect(i * 32 + 12, j * 32 + 12, 8, 8);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(7, 7);
+      tex.anisotropy = 4;
+      const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85, metalness: 0.05 });
+      const floor = new THREE.Mesh(new THREE.CircleGeometry(17, 64), mat);
+      floor.rotation.x = -Math.PI / 2;
+      floor.position.set(0, GROUND - 0.02, 0);
+      floor.receiveShadow = true;
+      this.v.scene.add(floor);
+      this.floor = floor;
+      // 地面边上一圈灯
+      const n = 56;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * TAU;
+        this.v._addBulb(Math.sin(a) * 16.6, GROUND + 0.06, Math.cos(a) * 16.6, this.G.STRING, i, n, 0, 1.1);
+      }
+    }
+  }
+
   // ---------- 滑梯上的硬币和小球（InstancedMesh，和台面上的同一套几何 / 材质）----------
   _buildRiders() {
     const view = this.v.view;
@@ -571,7 +891,10 @@ class Park {
   }
 
   // 终极大奖的金库 / 飘台换成游乐园的样子（核心在关卡画面扩展建好之后才建 view.finale，所以第一帧再来改）：
-  //   金库顶上加一顶条纹帐篷尖顶 + 一圈灯，底座换成紫色（飘台、老虎机保持共用的款式）
+  //   金库顶上一顶条纹帐篷 + 一圈灯；帐篷里面封一块顶板，正中是进料口（一截深色的短管 + 金圈），
+  //     漏掉的币从背后的旗杆升上来、从这里掉进柜子（riser 的最后一点就在这截短管里）
+  //   帐篷尖顶上插一根条纹旗杆，飘台（三盏灯）是套在杆顶的旋转木马顶
+  //   底座换成紫色（坐在奖品台上，不要腿：level3.js 的 vault.legs = false）
   skinFinale(fin) {
     const v = this.v;
     const vault = this.sim.vault;
@@ -580,11 +903,35 @@ class Park {
       const grp = new THREE.Group();
       const r = Math.hypot(g.w, g.d) / 2 + 0.35;
       const y0 = g.top + 0.12;
-      const parts = stripedCone(g.x, g.z, y0, y0 + 1.05, r, 12, [PINK, CREAM]); // 尖顶上面是飘台，留出空
+      const apex = y0 + 1.05;
+      const parts = stripedCone(g.x, g.z, y0, apex, r, 12, [PINK, CREAM]);
       parts.push(tint(cylY(r, r, y0 - 0.12, y0, g.x, g.z, 24, true), GOLD));
+      // 帐篷里面的顶板（朝下），正中留进料口
+      const hole = g.lidHole ? g.lidHole.r : 0.55;
+      const ceil = new THREE.RingGeometry(hole, r, 32, 1);
+      ceil.rotateX(Math.PI / 2).translate(g.x, y0 - 0.005, g.z);
+      parts.push(tint(ceil, 0x5a2a8a));
+      // 进料口：一截深色短管（里面朝外画）+ 顶盖
+      parts.push(tint(flip(cylY(hole, hole, y0 - 0.01, y0 + 0.75, g.x, g.z, 20, true)), DARK));
+      const cap = new THREE.CircleGeometry(hole, 20);
+      cap.rotateX(Math.PI / 2).translate(g.x, y0 + 0.74, g.z);
+      parts.push(tint(cap, DARK));
       const roof = new THREE.Mesh(merge(parts), v.paint);
       roof.castShadow = true;
       grp.add(roof);
+      const trim = [tint(torus(hole + 0.03, 0.04, V3(g.x, y0 - 0.02, g.z), V3(0, 1, 0), 28), GOLD)];
+      // 尖顶上的旗杆（飘台套在杆顶）
+      if (fin.deck) {
+        const d = this.sim.cfg.finale.deck;
+        const s = d.scale ?? 1;
+        const topY = d.y - 0.14 * s; // 飘台上下浮动 ±0.08，杆顶一半时间藏在台身里
+        trim.push(tint(cylY(0.06, 0.06, apex - 0.15, topY, d.x, d.z, 12), GOLD));
+        trim.push(tint(cylY(0.16, 0.12, topY - 0.1, topY, d.x, d.z, 16), GOLD));
+        trim.push(tint(sphere(0.1, d.x, apex - 0.05, d.z, 12, 8), GOLD));
+      }
+      const tm = new THREE.Mesh(merge(trim), v.metal);
+      tm.castShadow = true;
+      grp.add(tm);
       // 帐篷檐下一圈灯（自己的小 InstancedMesh，跟着全场闪）
       const n = 16;
       const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.075, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), n);

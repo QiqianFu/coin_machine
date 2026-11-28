@@ -427,9 +427,8 @@ export function signTexture(outline, box, title, sub, titleW, marks) {
 export const ATLAS = {
   size: 1024,
   pillar: [0, 0, 256, 1024], // 立柱正面：菱格 + 星星
-  side: [768, 0, 1024, 1024], // 立柱外侧面：人字纹
-  coinL: [256, 0, 512, 256], // 进币盒正面（箭头朝右）
-  coinR: [512, 0, 768, 256], // 进币盒正面（箭头朝左）
+  candy: [768, 0, 1024, 1024], // 竖条纹布帘（机柜外壳换皮用）
+  prize: [256, 0, 768, 128], // 出币槽前挡板的奖品台招牌
   lucky: [256, 256, 768, 448], // 接币斗正面的牌子
   silver: [256, 448, 512, 576], // 储球斗座上的小牌：钢球
   gold: [512, 448, 768, 576], // 储球斗座上的小牌：奖励球
@@ -489,74 +488,51 @@ export function atlasTexture() {
   });
 
   // 立柱外侧面：往上的人字纹
-  region(ATLAS.side, (w, h) => {
-    g.fillStyle = '#1c1060';
-    g.fillRect(0, 0, w, h);
-    const cols = ['#35e6ff', '#ff3fb4', '#ffd24a'];
-    const d = h / 12;
-    for (let i = -1; i < 13; i++) {
-      g.beginPath();
-      g.moveTo(0, i * d + d);
-      g.lineTo(w / 2, i * d + d * 0.35);
-      g.lineTo(w, i * d + d);
-      g.lineTo(w, i * d + d * 1.4);
-      g.lineTo(w / 2, i * d + d * 0.75);
-      g.lineTo(0, i * d + d * 1.4);
-      g.closePath();
-      g.fillStyle = cols[((i % 3) + 3) % 3];
-      g.globalAlpha = 0.8;
+  // 竖条纹的布帘（红 / 奶油），上沿一道金色的扇贝边：机身外壳、出币槽两侧、背面的「帐篷布」
+  region(ATLAS.candy, (w, h) => {
+    const n = 4;
+    const d = w / n;
+    for (let i = 0; i < n; i++) {
+      const sg = g.createLinearGradient(i * d, 0, (i + 1) * d, 0);
+      const base = i % 2 ? ['#fff1e0', '#ffe2c8'] : ['#e8304a', '#b81e38'];
+      sg.addColorStop(0, base[1]);
+      sg.addColorStop(0.5, base[0]);
+      sg.addColorStop(1, base[1]);
+      g.fillStyle = sg;
+      g.fillRect(i * d, 0, d, h);
+    }
+    // 竖着每隔一段一排小星
+    g.fillStyle = 'rgba(255,210,74,0.85)';
+    for (let i = 0; i < n; i += 2) for (let y = 64; y < h; y += 128) {
+      star(g, i * d + d / 2, y, 14);
       g.fill();
     }
-    g.globalAlpha = 1;
+    g.fillStyle = '#ffc94a';
+    g.fillRect(0, 0, w, 10);
+    g.fillRect(0, h - 10, w, 10);
   });
 
-  // 进币盒正面：一枚硬币 + 指向机器里面的箭头
-  const coinPanel = (dir) => (w, h) => {
-    const bg = g.createLinearGradient(0, 0, 0, h);
-    bg.addColorStop(0, '#ff5a3a');
-    bg.addColorStop(1, '#c0146e');
-    g.fillStyle = bg;
-    g.fillRect(0, 0, w, h);
-    neon(g, '#ffe680', 6, (c) => c.roundRect(12, 12, w - 24, h - 24, 22), 2);
-    // 硬币
-    const cx = w / 2 - dir * 46;
-    const cy = h * 0.4;
-    const cg = g.createRadialGradient(cx - 10, cy - 10, 4, cx, cy, 50);
-    cg.addColorStop(0, '#fff6c0');
-    cg.addColorStop(0.6, '#ffc23a');
-    cg.addColorStop(1, '#c97a10');
-    g.fillStyle = cg;
+  // 出币槽前挡板：游乐园的奖品台招牌（条纹底 + 金框 + 灯泡边 + PRIZES）
+  region(ATLAS.prize, (w, h) => {
+    const d = 32;
+    for (let x = 0; x < w; x += d) {
+      g.fillStyle = (x / d) % 2 ? '#fff1e0' : '#e8304a';
+      g.fillRect(x, 0, d, h);
+    }
+    g.fillStyle = 'rgba(40,10,70,0.88)';
     g.beginPath();
-    g.arc(cx, cy, 50, 0, TAU);
+    g.roundRect(54, 14, w - 108, h - 28, 26);
     g.fill();
-    g.lineWidth = 5;
-    g.strokeStyle = '#8a4a00';
-    g.stroke();
-    g.fillStyle = '#a05a00';
-    star(g, cx, cy, 26);
-    g.fill();
-    // 箭头
-    g.save();
-    g.translate(w / 2 + dir * 52, cy);
-    g.scale(dir, 1);
-    g.fillStyle = '#ffffff';
-    g.shadowColor = '#ffffff';
-    g.shadowBlur = 14;
-    g.beginPath();
-    g.moveTo(-26, -20);
-    g.lineTo(6, -20);
-    g.lineTo(6, -42);
-    g.lineTo(52, 0);
-    g.lineTo(6, 42);
-    g.lineTo(6, 20);
-    g.lineTo(-26, 20);
-    g.closePath();
-    g.fill();
-    g.restore();
-    glowText(g, '投 币', w / 2, h * 0.8, 50, '#fff6c8', '#ffb020', FONT_CJK);
-  };
-  region(ATLAS.coinL, coinPanel(1));
-  region(ATLAS.coinR, coinPanel(-1));
+    neon(g, '#ffd24a', 5, (c) => c.roundRect(54, 14, w - 108, h - 28, 26), 2);
+    g.fillStyle = '#fff3c4';
+    for (let x = 72; x < w - 60; x += 24) {
+      g.beginPath();
+      g.arc(x, 24, 4, 0, TAU);
+      g.arc(x, h - 24, 4, 0, TAU);
+      g.fill();
+    }
+    glowText(g, '★  PRIZES  ★', w / 2, h / 2 + 2, 52, '#ffe9a8', '#ff9a1a');
+  });
 
   // 接币斗正面的牌子
   region(ATLAS.lucky, (w, h) => {

@@ -54,8 +54,10 @@ const RING_GLOW = 0.22; // 外圈那一圈坑的自发光 // 盘面自发光的�
 const WALL_X = 4; // 侧墙内侧面
 const SHELL_X = 5.5; // 后半段机身的外侧面
 const WALL_TOP = 3.2; // 侧墙顶
-const CAP_TOP = 16.1; // 核心顶罩的顶面
 const CAP_FRONT = -2.84; // 核心顶罩的正面
+// 第三期整个摩天轮（连同背板、顶罩、储球斗、招牌）抬高了 DY = geo.topY − 15.6。下面这几个高度在构造时按 DY 算
+let DY = 0;
+let CAP_TOP = 16.1; // 核心顶罩的顶面（= topY + 0.5）
 const PILLAR = { x0: 5.5, x1: 6.9, z0: -5.0, z1: -2.95, top: 16.1 }; // 立柱（右边那根，左边镜像）
 
 // 灯泡的分组（每组一种跑法）
@@ -86,6 +88,10 @@ class M3View {
     this.disc = sim.ext.disc;
     this.level = cfg;
     this.cfg = sim.cfg.m3;
+    DY = sim.cfg.geo.topY - 15.6;
+    CAP_TOP = sim.cfg.geo.topY + 0.5;
+    PILLAR.top = CAP_TOP;
+    this.DY = DY;
     this.wheelCfg = wheelCfg;
     this.mats = mats;
     this.view = view;
@@ -153,7 +159,7 @@ class M3View {
     if (!key) return;
     const sc = key.shadow.camera;
     const top0 = sc.top;
-    sc.top = 16.5;
+    sc.top = 16.5 + DY;
     sc.updateProjectionMatrix();
     key.shadow.mapSize.set(2048, Math.round((2048 * (sc.top - sc.bottom)) / (top0 - sc.bottom) / 128) * 128);
   }
@@ -459,13 +465,13 @@ class M3View {
     {
       const z0 = -1.93;
       const z1 = -1.88;
-      P.metal.push(tint(box(-1.02, 1.02, 14.7, 15.7, z0, z1), GOLD));
+      P.metal.push(tint(box(-1.02, 1.02, 14.7 + DY, 15.7 + DY, z0, z1), GOLD));
       const g = panel(1.92, 0.9, ATLAS.crown, ATLAS.size);
-      g.translate(0, 15.2, z1 + 0.006);
+      g.translate(0, 15.2 + DY, z1 + 0.006);
       P.atlas.push(g);
       for (const sx of [-1, 1]) {
-        P.metal.push(tint(rod(V3(sx * 0.8, 15.86, CAP_FRONT), V3(sx * 0.8, 15.5, z0), 0.055), CHROME));
-        P.metal.push(tint(sphere(0.1, sx * 0.8, 15.86, CAP_FRONT, 10, 8), GOLD));
+        P.metal.push(tint(rod(V3(sx * 0.8, 15.86 + DY, CAP_FRONT), V3(sx * 0.8, 15.5 + DY, z0), 0.055), CHROME));
+        P.metal.push(tint(sphere(0.1, sx * 0.8, 15.86 + DY, CAP_FRONT, 10, 8), GOLD));
       }
       const sv = sAtX(0.05) + 0.55; // 汇合之后竖直往下的那一段
       const pv = this._pt(path, sv);
@@ -593,9 +599,9 @@ class M3View {
 
     // ---- 顶上的招牌：中间一个拱，两边矮一截的翼，拱顶一颗立体的星 ----
     const y0 = CAP_TOP;
-    const yw = 17.25; // 两翼的顶
-    const ys = 18.05; // 拱的肩
-    const yp = 18.95; // 拱顶
+    const yw = 17.25 + DY; // 两翼的顶
+    const ys = 18.05 + DY; // 拱的肩
+    const yp = 18.95 + DY; // 拱顶
     const hw = 5.3;
     const outline = [
       [-hw, y0],
@@ -614,10 +620,10 @@ class M3View {
     const zs1 = -4.45;
     const bx = { x0: -hw, x1: hw, y0, y1: yp };
     const st = signTexture(outline, bx, 'CARNIVAL', `LEVEL ${this.level.id}`, 6.3, [
-      [-4.6, 16.68, 0.3],
-      [4.6, 16.68, 0.3],
-      [-1.9, 18.28, 0.15],
-      [1.9, 18.28, 0.15],
+      [-4.6, 16.68 + DY, 0.3],
+      [4.6, 16.68 + DY, 0.3],
+      [-1.9, 18.28 + DY, 0.15],
+      [1.9, 18.28 + DY, 0.15],
     ]);
     this.signMat = new THREE.MeshStandardMaterial({ map: st, emissiveMap: st, emissive: 0xffffff, emissiveIntensity: 0.9, roughness: 0.5, metalness: 0.1 });
     {
@@ -629,6 +635,10 @@ class M3View {
       const sign = new THREE.Mesh(g, [this.signMat, this.metal]);
       sign.castShadow = true;
       this.scene.add(sign);
+      // 背面：拉伸体的后盖用的也是招牌贴图（从后面看是反着的字），贴一块紫色的背板盖住（轮廓左右对称，镜像一下就朝 -z）
+      const back = new THREE.ShapeGeometry(new THREE.Shape(outline.map(([x, y]) => new THREE.Vector2(x, y))));
+      back.scale(-1, 1, 1).translate(0, 0, zs0 - 0.006);
+      P.paint.push(tint(back, 0x5a2a8a));
     }
     // 沿外轮廓一圈灯（往里收一点），底边不放
     {
@@ -745,7 +755,7 @@ class M3View {
     this.wheelLight = new THREE.PointLight(0xfff2e0, WHEEL_LIGHT, 15, 1.5);
     this.wheelLight.position.set(c.x, c.y + 2.2, c.z + 4.6);
     this.topLight = new THREE.PointLight(0xffb8e6, 22, 9, 1.6);
-    this.topLight.position.set(0, 17.6, -1.6);
+    this.topLight.position.set(0, 17.6 + DY, -1.6);
     this.basketLight = new THREE.PointLight(0xffc060, 3, 4, 1.6);
     this.basketLight.position.set(this.ext.basket.x, -1.0, this.ext.basket.z);
     this.scene.add(this.wheelLight, this.topLight, this.basketLight);
