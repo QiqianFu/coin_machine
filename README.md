@@ -14,8 +14,8 @@
 
 | 关 | 名字 | 玩法 |
 |---|---|---|
-| 1 | 新手机 ROOKIE PUSHER | 经典两层推币机：钉板 + 会左右摆的篮筐，进筐转一次显示器上的转盘 |
-| 2 | 双层转盘机 TWIN ROULETTE | 左边一座实体转盘塔：进筐后塔顶螺旋管滚出一个球，落进第一层的特殊洞会掉到第二层抢大奖 |
+| 1 | 火山 VOLCANO | 硬币从火山口的熔岩泉喷出来，顺着熔岩沟滑下、被圆石弹开；从断崖掉进左右移动的熔岩桶 = 进筐，转一次嵌在山上的屏幕转盘 |
+| 2 | 水上乐园 WATER PARK | 硬币从水箱滑梯口冲下 S 形滑道；从跳水台掉进漂着的泳圈 = 进筐，左边的滑梯塔放一个球进两层漩涡池，落进特殊洞掉到第二层抢大奖 |
 | 3 | 夜晚游乐园 CARNIVAL | 硬币从两座游乐设施顶上的售票亭出来，顺着螺旋滑梯 / 波浪滑梯真的滑到推板上；出币槽里一个实体小篮子；抽奖是摩天轮，球在钉阵里弹来弹去落进外圈的轿厢 |
 | 4 | 藏宝岛 TREASURE ISLAND | 俯视的海岛：硬币从岩山山顶的洞口出来、顺着山沟滑到石台上，推板左右推；沉船甲板上一台罗盘造型的轮盘，红格数字 = 硬币，黑格数字 = 积分 |
 | 5 | 硬币暴雨机 COIN STORM（雪山） | 硬币从雪山顶上可以调方向的雪炮里打出来，顺着冰沟滑到推板上；推板前端斜坡上的冰洞触发冰瀑上的硬币雨，篮子左右移动接硬币；接到银球，冰湖上的大奖盘放球 |
@@ -90,8 +90,8 @@ A browser coin pusher game built with **three.js + Rapier**. Every coin and ball
 
 | # | Name | What's special |
 |---|---|---|
-| 1 | Rookie Pusher | Classic two-tier pusher: peg board and a swinging basket; each basket hit spins the on-screen wheel |
-| 2 | Twin Roulette | A physical two-tier roulette tower: a ball rolls down a spiral feed; the special hole on tier 1 drops it to the jackpot tier |
+| 1 | Volcano | Coins erupt from a lava fountain in the crater and slide down a rocky lava gully; dropping off the cliff into the moving lava bucket spins the wheel on the screen set into the mountain |
+| 2 | Water Park | Coins shoot out of a water-tank slide spout down an S-curved slide; dropping through the floating swim ring releases a ball down the spiral slide tower into two whirlpool tiers (special hole drops to the jackpot tier) |
 | 3 | Carnival | Coins appear in ticket booths atop two fairground rides and really slide down a helter-skelter / wave slide onto the pusher; a physical hoop basket; the draw is a Ferris wheel with a peg field and spinning gondola pockets |
 | 4 | Treasure Island | Top-down island: coins come out of a cave at the top of a rocky hill and slide down a gully onto the stone deck, pushed sideways; a compass-styled roulette sits on a shipwreck deck — red numbers pay coins, black numbers pay points |
 | 5 | Coin Storm (Snow Mountain) | Coins are fired from a snow cannon you aim on the summit and slide down an ice gully onto the pusher; ice holes on the pusher's front ramp trigger coin storms down the frozen waterfall, caught by a basket you move left and right |

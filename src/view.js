@@ -221,6 +221,8 @@ export class View {
     const BACK = W + T + 0.3; // 后半段外壳的半宽
     const BODY_TOP = L.gutter.bottomY; // 下半截机身的顶面
     const FRONT = L.trayZ + 0.3; // 机器最前面
+    // 主题地形的关卡（第一、二关）：推板后面没有机柜（背板上半截、两侧高墙、顶罩、招牌），那一块是关卡画面扩展画的山
+    const terr = L.terrain;
 
     const addBox = (x0, x1, y0, y1, z0, z1, mat, shadow = true) => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), mat);
@@ -289,6 +291,7 @@ export class View {
       led.position.set(s * (W + 0.12), g.sideH + 0.02, (z0 + z1) / 2);
       scene.add(led);
       // 钉板两侧立柱正面的竖灯带
+      if (terr) continue;
       const col = new THREE.Mesh(new THREE.BoxGeometry(0.12, g.topY - g.sideH - 0.5, 0.04), s < 0 ? M.ledL : M.ledR);
       col.position.set(s * (W + T * 0.5), (g.topY + g.sideH) / 2, L.glassZ1 + 0.02);
       scene.add(col);
@@ -368,6 +371,22 @@ export class View {
       addBox(-bed.halfW1, bed.halfW1, BODY_TOP, -1.0, L.trayZ, FRONT, [M.wall, M.wall, M.chrome, M.wall, face, M.dark]);
     }
 
+    this.bulbMats = [0, 1].map(() => new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }));
+    this.framePoints = [];
+    if (terr) {
+      // 有地形：机身只到推板后挡板（「凿」出来的竖直面），往后、往上都是山。取景点只给机身下半截，山由画面扩展给
+      addBox(-BACK, BACK, BODY_TOP, L.terrain.yF - L.terrain.lipH, g.backWallZ - 1.5, g.backWallZ - 1.2, M.shell);
+      this.marqueeTop = g.sideH;
+      for (const s of [-1, 1]) {
+        this.framePoints.push(
+          new THREE.Vector3(s * OUT, g.sideH, FRONT),
+          new THREE.Vector3(s * OUT, g.sideH, bed.frontZ),
+          new THREE.Vector3(s * OUT, -2.5, FRONT),
+        );
+      }
+      return;
+    }
+
     // 背后的机壳
     addBox(-BACK, BACK, BODY_TOP, g.topY, g.backWallZ - 1.5, g.backWallZ - 1.2, M.shell);
 
@@ -377,12 +396,10 @@ export class View {
     addBox(-W, W, g.topY - 0.06, g.topY, L.glassZ1 + 0.02, L.glassZ1 + 0.26, M.payout, false); // 罩子下沿的灯条
     const mqH = 2.3;
     const mqZ = g.backWallZ - 0.4;
-    this.bulbMats = [0, 1].map(() => new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }));
     this.marqueeTop = capY1;
     if (look.marquee !== false) this._buildMarquee(addBox, BACK, capY1, mqH, mqZ);
 
     // 取景用的包围点：招牌顶、前角、出币槽前沿（稍微往下留一点前挡板）
-    this.framePoints = [];
     for (const s of [-1, 1]) {
       this.framePoints.push(
         new THREE.Vector3(s * BACK, this.marqueeTop + 0.15, mqZ),
@@ -456,18 +473,46 @@ export class View {
 
   _buildScreen() {
     const g = this.cfg.geo;
+    // cfg.look.screen（主题地形的关卡）：显示器不在背板上，而是嵌在山体里。按原来钉板背后那块屏的尺寸和排版建
+    // （宽 8、转盘中心对着原来篮筐的高度），转盘中心放在局部原点，再整体缩放 scale、挪到 { x, y, z }、转 ry / rx
+    const ls = this.cfg.look && this.cfg.look.screen;
+    if (ls) {
+      const cy = g.basket.y;
+      const rect = { x0: -g.halfW, x1: g.halfW, y0: g.kicker.topY - 0.05 - cy, y1: (ls.top ?? g.topY) - cy, z: 0 };
+      this.screen = new WheelScreen(rect, { x: 0, y: 0 }, this.sim.roulette ? 3.0 : 3.2, this.wheelCfg, this._towerScreenInfo());
+      const grp = this.screen.group;
+      grp.position.set(ls.x, ls.y, ls.z);
+      grp.rotation.set(ls.rx || 0, ls.ry || 0, 0, 'YXZ');
+      grp.scale.setScalar(ls.scale ?? 0.5);
+      this.scene.add(grp);
+      return;
+    }
     const rect = { x0: -g.halfW, x1: g.halfW, y0: g.kicker.topY - 0.05, y1: g.topY, z: g.backWallZ + 0.002 };
     // 没有钉板的机器没有篮筐滑轨：转盘 / 文字的中心就放在屏幕正中偏上
     const rail = this.sim.layout.basketRail || { y: rect.y0 + (rect.y1 - rect.y0) * 0.55 };
     // 转盘中心对着篮筐的滑轨：硬币穿过篮筐，后面的转盘就转。
     // 有转盘塔的关卡，这里画的是塔上那层盘的俯视图（贴图半径 = 碗沿半径 / RIM_RATIO，和 ballLottery.js 给的球坐标一致）
     const rt = this.sim.roulette;
-    const tower = rt && {
-      holes: rt.layout.tiers.map((t) => ({ ring: (t.ringR * RIM_RATIO) / t.rimR, r: (t.holeR * RIM_RATIO) / t.rimR })),
-      ballR: (rt.layout.ballR * RIM_RATIO) / rt.layout.tiers[0].rimR,
-    };
-    this.screen = new WheelScreen(rect, { x: 0, y: rail.y }, rt ? 3.0 : 3.2, this.wheelCfg, tower || null);
+    this.screen = new WheelScreen(rect, { x: 0, y: rail.y }, rt ? 3.0 : 3.2, this.wheelCfg, this._towerScreenInfo());
     this.scene.add(this.screen.group);
+  }
+
+  // 有转盘塔的关卡：显示器上画的是塔上那层盘的俯视图（贴图半径 = 碗沿半径 / RIM_RATIO，和 ballLottery.js 给的球坐标一致）
+  _towerScreenInfo() {
+    const rt = this.sim.roulette;
+    return rt
+      ? {
+          holes: rt.layout.tiers.map((t) => ({ ring: (t.ringR * RIM_RATIO) / t.rimR, r: (t.holeR * RIM_RATIO) / t.rimR })),
+          ballR: (rt.layout.ballR * RIM_RATIO) / rt.layout.tiers[0].rimR,
+        }
+      : null;
+  }
+
+  // 显示器正中（世界坐标）：抽奖结果的火花喷在这里
+  screenCenter() {
+    const ls = this.cfg.look && this.cfg.look.screen;
+    if (ls) return { x: ls.x, y: ls.y, z: ls.z + 0.3 };
+    return null;
   }
 
   _buildPegs() {

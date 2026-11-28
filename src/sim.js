@@ -978,7 +978,7 @@ export class Sim {
   _restAsleep(c, dt) {
     c.spd = 0;
     c.vlin = 0;
-    if (c.state !== 'live' || this._restNearPusher(c) || this._nearMover(c)) return;
+    if (c.state !== 'live' || c.feed || this._restNearPusher(c) || this._nearMover(c)) return;
     if (this.layout.hasBoard && c.cz < this.layout.glassZ1 && c.cy > this.cfg.geo.glassBottomY - 0.6) return; // 还在板底斜面上
     c.calmT += dt;
     if (c.calmT >= this.rest.calmTime) this._restLatch(c);
@@ -1005,7 +1005,8 @@ export class Sim {
     // 不参与锁存的：已经掉下台面的、还在板底斜面上的、挨着推板的、护栏升降时在腰附近的
     const nearMover = this._restNearPusher(c) || (this._guardMoving && this._restNearGuard(c)) || this._nearMover(c);
     if (nearMover) c.hotT = this.time;
-    if (nearMover || c.state !== 'live' || (this.layout.hasBoard && p.z < this.layout.glassZ1 && p.y > g.glassBottomY - 0.6)) {
+    // c.feed：在主题地形的坡上（terrain/terrainSim.js），锁住就永远下不来了
+    if (nearMover || c.state !== 'live' || c.feed || (this.layout.hasBoard && p.z < this.layout.glassZ1 && p.y > g.glassBottomY - 0.6)) {
       c.rest = REST_ACTIVE;
       c.calmT = 0;
       this._restResetWindow(c);
