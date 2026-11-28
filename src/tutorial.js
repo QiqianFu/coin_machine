@@ -127,7 +127,7 @@ function finalePages({ cfg, wheel }) {
       icon: 'vault',
       title: `玻璃金库 · ${finaleRulesCfg(cfg).name}`,
       text:
-        '两侧漏掉的硬币会顺着提升管送进<b>金库</b>攒着。金库大奖时全场熄灯、老虎机登场：' +
+        '两侧漏掉的硬币会被收进<b>金库</b>攒着。金库大奖时全场熄灯、老虎机登场：' +
         '开闸把金库里的硬币倒回台面，一段时间里前沿掉币的积分<b>翻倍</b>。超级阶段抽中最大的格子也会触发。',
       target: { world: vaultBox, pad: 10 },
     },

@@ -95,7 +95,9 @@ export class FinaleView {
     if (ph === 'intro' || ph === 'spin' || ph === 'result') {
       view.setSpotlight(0.9, this.deck ? [this.slot.group, this.deck.group] : [this.slot.group]);
     } else if (ph === 'pour') {
-      view.setSpotlight(0.4, [this.vault.group, this.slot.group]);
+      // 开闸倒币时不再压暗：金库的币是从各关自己的出币口（火山口、滑梯、雪炮……）出来、顺着地形滑下去的，
+      // 压暗全场会把它们一起压暗，最好看的那一段反而看不清
+      view.setSpotlight(0);
     } else if (ph === 'outro') {
       view.setSpotlight(0);
     } else if (rules && rules.superBlend > 0.5 && this._lottery().length) {
