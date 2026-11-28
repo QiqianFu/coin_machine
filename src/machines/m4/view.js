@@ -343,6 +343,14 @@ export class M4View {
       M[k].needsUpdate = true;
     }
     M.dark.color.set(0x2a2320);
+    // 腰上限高挡板的红色警示条（霓虹机柜的样子）→ 一道黄铜压条。核心每帧改 M.hazard 的颜色（护栏升起时闪），
+    // 所以换成自己的材质，亮度跟着核心那份走（update 里）
+    if (M.hazard) {
+      this.hazardMat = new THREE.MeshStandardMaterial({ color: 0xc8963c, roughness: 0.35, metalness: 0.8, emissive: 0x000000 });
+      this.scene.traverse((o) => {
+        if (o.isMesh && o.material === M.hazard) o.material = this.hazardMat;
+      });
+    }
     const dock = plankTexture('warm', { boards: 8 });
     dock.repeat.set(1.6, 1.6);
     M.bed.map = dock;
@@ -1427,6 +1435,42 @@ export class M4View {
       swap(fin.deck.group);
       this._reskinDeck(fin.deck);
     }
+    // 金库老虎机：紫色烤漆机身 → 木头，镀铬 → 黄铜；顶上的招牌换成深色木板 + 金色衬线字
+    if (fin.slot) {
+      swap(fin.slot.group);
+      fin.slot.group.traverse((o) => {
+        if (!o.isMesh || !Array.isArray(o.material) || o.material.length !== 6) return;
+        const m = o.material[4];
+        if (!m || !m.map) return;
+        const cv = document.createElement('canvas');
+        cv.width = 1024;
+        cv.height = 256;
+        const x = cv.getContext('2d');
+        x.drawImage(plankTexture('dark', { boards: 3, nails: false }).image, 0, 0, 1024, 256);
+        x.strokeStyle = '#d8b35a';
+        x.lineWidth = 8;
+        x.strokeRect(12, 12, 1000, 232);
+        x.textAlign = 'center';
+        x.textBaseline = 'middle';
+        x.font = '900 92px Georgia, "Times New Roman", serif';
+        x.lineWidth = 12;
+        x.strokeStyle = 'rgba(30,12,2,0.9)';
+        x.strokeText('VAULT JACKPOT', 512, 100);
+        const tg = x.createLinearGradient(0, 50, 0, 150);
+        tg.addColorStop(0, '#fff1b0');
+        tg.addColorStop(0.5, '#ffc23a');
+        tg.addColorStop(1, '#d07a10');
+        x.fillStyle = tg;
+        x.fillText('VAULT JACKPOT', 512, 100);
+        x.font = '800 52px Georgia, "Songti SC", serif';
+        x.fillStyle = '#ffe7a8';
+        x.fillText('金库大奖', 512, 194);
+        const tex = new THREE.CanvasTexture(cv);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        m.map = tex;
+        m.needsUpdate = true;
+      });
+    }
     // 藏宝箱顶上的四道铁皮箍（沿玻璃柜的立面竖着包下来）
     const g = this.sim.vault.geo;
     const y0 = g.funnelTop;
@@ -1635,6 +1679,10 @@ export class M4View {
     const M = this.mat;
     if (!this._finaleDone) this._reskinFinale();
     this._drawVaultPlate();
+    if (this.hazardMat) {
+      const h = this.M.hazard.color;
+      this.hazardMat.emissive.setRGB(1, 0.55, 0.15).multiplyScalar(Math.max(0, Math.max(h.r, h.g, h.b) - 0.95) * 4);
+    }
 
     const theme = rules.theme;
     const tb = theme === 'red' || theme === 'blue' ? 1 : 0;

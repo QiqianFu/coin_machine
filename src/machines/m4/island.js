@@ -250,7 +250,11 @@ function buildGround(cfg, sim, uniforms) {
   const pos = geo.attributes.position;
   const nor = geo.attributes.normal;
   const col = new Float32Array(pos.count * 3);
+  const low = new Float32Array(pos.count * 3);
+  const lin = (k) => { const q = k.clone().convertSRGBToLinear(); return new THREE.Vector3(q.r, q.g, q.b); };
   const c = new THREE.Color();
+  const c2 = new THREE.Color();
+  const c3 = new THREE.Color();
   const sand = new THREE.Color(0.9, 0.78, 0.55);
   const wet = new THREE.Color(0.62, 0.5, 0.33);
   const seabed = new THREE.Color(0.32, 0.62, 0.6);
@@ -268,33 +272,35 @@ function buildGround(cfg, sim, uniforms) {
     const ny = nor.getY(i);
     const d = islandDist(isl, x, z);
     const n1 = 0.5 + 0.5 * Math.sin(x * 1.7 + z * 0.9) * Math.cos(z * 1.3 - x * 0.5);
-    if (y < sea - 0.35) c.copy(seabed).lerp(wet, smoothstep(sea - 1.4, sea - 0.35, y));
-    else if (y < sea + 0.18) c.copy(wet);
-    else if (y < isl.top + 0.35 && ny > 0.8) {
-      c.copy(sand);
-      // 内陆一块块的草
-      const g = smoothstep(-isl.beach - 0.6, -isl.beach - 2.2, d) * smoothstep(0.35, 0.6, n1);
-      c.lerp(n1 > 0.75 ? grass2 : grass, g);
-    } else if (y < heightAt(m, x, z) - 0.08) {
-      // 山顶的洞（caveCut 凿下去的地方）：越往里越暗
-      c.setRGB(0.24, 0.17, 0.12).multiplyScalar(0.5 + 0.5 * smoothstep(-10.2, -8.6, z));
-    } else {
-      // 山：陡的地方是岩石，缓的地方长苔藓；沟底是压实的红褐色土石
-      const steep = smoothstep(0.9, 0.7, ny);
-      c.copy(moss).lerp(rock, Math.max(steep, smoothstep(5.5, 8, y)));
-      c.lerp(rockDark, 0.35 * (1 - n1) * steep);
-      const inGroove = grooveHeight(m, x, z) <= massifHeight(m, x, z) && Math.abs(y - heightAt(m, x, z)) < 0.05;
-      if (inGroove) {
-        const u = m.lip.z - z;
-        const w = m.wLip + (m.wTop - m.wLip) * Math.min(1, Math.max(0, u / (m.lip.z - m.headZ)));
-        const k = 1 - smoothstep(w - 0.2, w + 0.5, Math.abs(x));
-        c.lerp(groove, k * 0.85);
+    // 颜色都按高度连续过渡（以前按高度分档、档与档之间是跳变，0.25 的网格上每个三角形跨两档，低角度看是一排锯齿）：
+    // 海底 → 湿沙 → 沙（+ 草）→ 山（苔藓 / 岩石 / 沟底），山顶的洞单独涂暗
+    const g = smoothstep(-isl.beach - 0.6, -isl.beach - 2.2, d) * smoothstep(0.35, 0.6, n1);
+    // 「低处」的颜色（沙 / 草）单独存一份（colorLow），海底 → 湿沙 → 沙 → 山的过渡在着色器里按像素的世界高度混合：
+    // 陡坡上一个三角形跨好几档高度，按顶点插值的话等高线跟着三角形走，低角度看是锯齿
+    c2.copy(sand).lerp(n1 > 0.75 ? grass2 : grass, g).convertSRGBToLinear();
+    low[i * 3] = c2.r;
+    low[i * 3 + 1] = c2.g;
+    low[i * 3 + 2] = c2.b;
+    {
+      if (y < heightAt(m, x, z) - 0.08) {
+        // 山顶的洞（caveCut 凿下去的地方）：越往里越暗
+        c3.setRGB(0.24, 0.17, 0.12).multiplyScalar(0.5 + 0.5 * smoothstep(-10.2, -8.6, z));
+      } else {
+        // 山：陡的地方是岩石，缓的地方长苔藓；沟底是压实的红褐色土石
+        const steep = smoothstep(0.9, 0.7, ny);
+        c3.copy(moss).lerp(rock, Math.max(steep, smoothstep(5.5, 8, y)));
+        c3.lerp(rockDark, 0.35 * (1 - n1) * steep);
+        const inGroove = grooveHeight(m, x, z) <= massifHeight(m, x, z) && Math.abs(y - heightAt(m, x, z)) < 0.05;
+        if (inGroove) {
+          const u = m.lip.z - z;
+          const w = m.wLip + (m.wTop - m.wLip) * Math.min(1, Math.max(0, u / (m.lip.z - m.headZ)));
+          const k = 1 - smoothstep(w - 0.2, w + 0.5, Math.abs(x));
+          c3.lerp(groove, k * 0.85);
+        }
+        // 一层层的岩层（按高度的明暗条纹）
+        c3.multiplyScalar(0.88 + 0.12 * Math.sin(y * 3.3 + Math.sin(x * 0.7) * 1.5));
       }
-      // 一层层的岩层（按高度的明暗条纹）
-      c.multiplyScalar(0.88 + 0.12 * Math.sin(y * 3.3 + Math.sin(x * 0.7) * 1.5));
-      // 山脚和沙地接得软一点
-      // 只在缓坡上：陡壁的一个三角形从山脚跨到半山腰，顶点色从沙子插值到岩石，低角度看是一排锯齿
-      c.lerp(sand, smoothstep(isl.top + 0.8, isl.top + 0.35, y) * 0.7 * smoothstep(0.6, 0.85, ny));
+      c.copy(c3);
     }
     c.convertSRGBToLinear(); // 上面的颜色是按 sRGB 写的，顶点色要线性的
     col[i * 3] = c.r;
@@ -302,6 +308,7 @@ function buildGround(cfg, sim, uniforms) {
     col[i * 3 + 2] = c.b;
   }
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  geo.setAttribute('colorLow', new THREE.BufferAttribute(low, 3));
   // 一张浅色的颗粒贴图按世界 x / z 平铺（沙粒、岩石的斑点），乘在顶点色上
   const uv = new Float32Array(pos.count * 2);
   for (let i = 0; i < pos.count; i++) {
@@ -315,14 +322,22 @@ function buildGround(cfg, sim, uniforms) {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = uniforms.uTime;
     sh.uniforms.uSea = { value: sea };
+    sh.uniforms.uTop = { value: isl.top };
+    sh.uniforms.uSeabed = { value: lin(seabed) };
+    sh.uniforms.uWet = { value: lin(wet) };
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWP;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWP;\nattribute vec3 colorLow;\nvarying vec3 vLow;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvLow = colorLow;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWP;\nuniform float uTime;\nuniform float uSea;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWP;\nvarying vec3 vLow;\nuniform float uTime;\nuniform float uSea;\nuniform float uTop;\nuniform vec3 uSeabed;\nuniform vec3 uWet;')
       .replace(
         '#include <color_fragment>',
-        `#include <color_fragment>
+        `{
+          float hy = vWP.y;
+          vec3 lowC = mix(uSeabed, uWet, smoothstep(uSea - 1.4, uSea - 0.35, hy));
+          lowC = mix(lowC, vLow, smoothstep(uSea, uSea + 0.45, hy));
+          diffuseColor.rgb *= mix(lowC, vColor.rgb, smoothstep(uTop + 0.2, uTop + 0.95, hy));
+        }
         {
           float sw = sin(uTime * 1.3 + vWP.x * 0.35 + vWP.z * 0.27) * 0.07;
           float b = vWP.y - (uSea + sw);
