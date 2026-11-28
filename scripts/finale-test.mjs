@@ -1,10 +1,14 @@
-// 终极大奖的物理测试（无头，不跑规则）：LEVEL=N node scripts/finale-test.mjs [vault|all]
+// 终极大奖的物理测试（无头）：LEVEL=N node scripts/finale-test.mjs [vault|rules|all]
 //   vault  金库：往两侧漏币槽里撒硬币 → 全部经提升管进金库、满了就不收；开闸倒 1/3、再倒全部 →
 //          落出柜子的都沿出币管到了台面上、没有卡在闸门 / 管里 / 柜子里；数量守恒（核对每一步）；
 //          倒出来的硬币 10 秒后都在台面上（或者已经被推下去），没有掉出机器、没有异常位置。
-// 不写参数 = vault。规则层（三盏灯、两种触发、金球、老虎机）在 scripts/rules-test.mjs 里测。
+//   rules  带规则层跑真物理：金球放在台面前沿附近 → 被推下去 → +分、金灯亮；直接排一次终极大奖 →
+//          老虎机转完 → 真金库开闸 → 倒出去的币到台面上；金库时间里前沿掉币按倍率加分；数量守恒
+// 不写参数 = all。规则层的细节（三盏灯、两种触发、转轴诚实）在 scripts/rules-test.mjs 里用假 sim 测。
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Sim } from '../src/sim.js';
+import { Rules } from '../src/rules.js';
+const MODE = process.argv[2] || 'all';
 
 const LV = Number(process.env.LEVEL ?? 1);
 const level = (await import(`../src/levels/level${LV}.js`)).default;
@@ -45,6 +49,7 @@ const step = (sec) => {
 const inBox = (p) => Math.abs(p.x - G.x) < G.w / 2 + 0.05 && Math.abs(p.z - G.z) < G.d / 2 + 0.05 && p.y > G.gateY - 0.5 && p.y < G.top + 1.2;
 const t0 = performance.now();
 
+if (MODE === 'vault' || MODE === 'all') {
 console.log(`第 ${LV} 关 金库：开局 ${v.count} 枚，容量 ${v.c.capacity}；柜子 ${G.w}×${G.d}，漏斗口 y=${G.holeY}，柜顶 y=${G.top.toFixed(2)}`);
 
 // ---------- 1. 进金库 ----------
@@ -120,6 +125,64 @@ for (const c of vaultCoins) {
 check(weird === 0, `${vaultCoins.size} 枚：在台面上 ${onTable}，已经被推下去 / 漏掉 ${gone}，异常位置 ${weird}`);
 check(auditBad === 0, `数量守恒：每一步都核对（不守恒 ${auditBad} 步）；${JSON.stringify(v.audit())}`);
 console.log(`  用时 ${((performance.now() - t0) / 1000).toFixed(1)}s`);
+}
+
+// ---------- 4. 带规则层 ----------
+if (MODE === 'rules' || MODE === 'all') {
+  console.log('带规则层（真物理）');
+  const wheelCfg = (await import(`../src/levels/level${LV}.wheel.js`)).default;
+  const sim2 = new Sim(RAPIER, level, rng);
+  sim2.loadSnapshot(init);
+  sim2.warmup(0.5);
+  const rules = new Rules(level, wheelCfg, sim2, rng);
+  const v2 = sim2.vault;
+  const evs = [];
+  const run = (sec, until) => {
+    const n = Math.round(sec / sim2.dt);
+    for (let i = 0; i < n; i++) {
+      rules.step();
+      for (const e of rules.events) evs.push(e);
+      rules.events.length = 0;
+      if (!v2.audit().ok) auditBad++;
+      if (until && until()) return true;
+    }
+    return false;
+  };
+  // 金球：放在台面前沿附近，推板推一会儿
+  // 放在前沿的抬起坡上、带一点往前的速度（台面上挤满硬币时推板要推很久才轮到它，这里只测「推下去之后」那一段）
+  const gb = sim2.spawnCoin({ x: 0.3, y: 0.6, z: g.bedFrontZ + 0.1, type: 'gold', ball: true, vel: { x: 0, y: 0, z: 2 } });
+  check(gb.kind === 'ball' && gb.type === 'gold', '金球是小球刚体（kind ball，type gold）');
+  for (let i = 0; i < 40 && gb.state === 'live'; i++) {
+    sim2.spawnCoin({ x: (rng() - 0.5) * 3, y: 0.4, z: g.bedFrontZ - 2.2 - rng(), vel: { x: 0, y: 0, z: 2.5 } }); // 推它一把
+    run(0.5);
+  }
+  const ballEv = evs.find((e) => e.type === 'ball' && e.color === 'gold');
+  if (gb.state === 'live') {
+    const p = gb.body.translation();
+    console.log(`    金球还在台面上：(${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)})，前沿 z=${g.bedFrontZ}`);
+  }
+  check(gb.state === 'won' && ballEv && rules.finale.lamps.gold && rules.stats.scored.gold === rules.finale.c.goldPoints, `金球被推下前沿：+${rules.stats.scored.gold} 分，金灯亮`);
+  // 终极大奖：指定 777，全倒
+  const before = v2.count;
+  const spawned0 = v2.stats.spawned;
+  rules.debugFinale([0, 0, 0]);
+  const done = run(60, () => !rules.finale.queued && !rules.finale.active);
+  const phases = evs.filter((e) => e.type === 'finale').map((e) => e.phase);
+  check(done && phases.includes('pour') && phases.includes('end'), `终极大奖走完：${phases.join(' → ')}`);
+  run(20, () => !v2.busy);
+  const out = v2.stats.spawned - spawned0;
+  check(out >= before - 2 && v2.pour.length === 0 && !v2.busy, `777 全倒：金库 ${before} 枚 → 倒到台面上 ${out} 枚，出币管里剩 ${v2.pour.length}`);
+  // 金库时间：前沿掉币按 ×5 加分
+  const wins = [];
+  evs.length = 0;
+  run(6, () => {
+    for (const e of evs.splice(0)) if (e.type === 'win') wins.push(e);
+    return wins.length >= 3;
+  });
+  check(wins.length > 0 && wins.every((e) => e.mult === 5), `金库时间里前沿掉了 ${wins.length} 枚，每枚 ×${wins.length ? wins[0].mult : '?'} 分`);
+  check(v2.audit().ok, `数量守恒 ${JSON.stringify(v2.audit())}`);
+}
+
 if (failed) {
   console.log(`\n${failed} 项失败`);
   process.exit(1);
