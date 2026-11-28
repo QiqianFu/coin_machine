@@ -53,6 +53,38 @@ function strataColor(x, y, z, out) {
   return out;
 }
 
+// 三向投影贴图（美术轮）：砂岩颗粒贴图按世界坐标从 x / y / z 三个方向各投一次、按法线混合。
+// 原来按 UV 贴，陡的崖面和峡谷两壁上颗粒被拉成一道道的长条（近看像糊掉的木纹）；顶面那一路降低对比（层理线只该在崖面上）。
+// mat 必须有 map；scale = 每世界单位多少个贴图周期
+export function triplanar(mat, scale = 0.33, key = 'm6tri') {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uTriS = { value: scale };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vTpW;\nvarying vec3 vTpN;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvTpW = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvTpN = normalize(mat3(modelMatrix) * objectNormal);');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uTriS;\nvarying vec3 vTpW;\nvarying vec3 vTpN;')
+      .replace(
+        '#include <map_fragment>',
+        `#ifdef USE_MAP
+        {
+          vec3 bw = pow(abs(normalize(vTpN)), vec3(4.0));
+          bw /= (bw.x + bw.y + bw.z + 1e-5);
+          vec3 p = vTpW * uTriS;
+          vec4 tx = texture2D(map, p.zy);
+          vec4 tz = texture2D(map, p.xy + vec2(0.37, 0.11));
+          // top: two scales mixed, low contrast (no strata lines on flats)
+          vec4 ty = mix(texture2D(map, p.xz * 0.61 + 0.5), texture2D(map, p.zx * 1.7), 0.5);
+          ty = mix(ty, vec4(0.84), 0.45);
+          diffuseColor *= tx * bw.x + ty * bw.y + tz * bw.z;
+        }
+        #endif`,
+      );
+  };
+  mat.customProgramCacheKey = () => key;
+  return mat;
+}
+
 export function buildLandscape({ scene, sim, cfg, root }) {
   const canyon = sim.ext.canyon;
   const L = canyon.L;
@@ -73,17 +105,43 @@ export function buildLandscape({ scene, sim, cfg, root }) {
   const deckLedge = br.deckY - 0.35; // 栈桥两头窄台的高度（= 崖脚压低后的高度）
   const machineW = g.bedFrontHalfW + g.sideT + 0.35 + 0.35; // 机身外沿再让一点
 
-  // 某一侧（side = −1 左 / 1 右）崖顶以上的「顶面」高度：平顶 → 台地 → 碎石坡落到地面
+  // 美术轮：崖边不再是一刀切的直线台阶。每道崖的前沿 z 沿 x 用噪声扭成不规则的弯（沟、嘴），
+  // 崖面的剖面 = 上面一段陡崖（风化的砂岩壁）+ 下面一段凹的碎石坡（talus），再加竖向的冲沟起伏。
+  // 剖面：u = 0 在崖顶边、1 在坡脚；返回 0 → 1（顶 → 底）
+  const cliffDrop = (u) => (u <= 0 ? 0 : u >= 1 ? 1 : 0.8 * smooth(0, 0.42, u) + 0.2 * smooth(0.36, 1, u) ** 0.7);
+  // 冲沟：只在崖面中段起作用，竖着的一道道（沿 x 高频、沿 z 低频）
+  const gully = (x, z, u) => (u <= 0 || u >= 1 ? 0 : ((fbm(x * 0.32 + 3, z * 0.2) - 0.5) * 1.5 + (fbm(x * 1.1, z * 0.5) - 0.5) * 0.35) * Math.sin(Math.PI * u));
+  // 各道崖前沿的 z（随 x 弯）。右边平顶山前沿在银行门廊前面，那一段只许小幅度弯（不然门廊悬在崖外）
+  const edgeMesa = (side, x) => {
+    if (side < 0) return -8.7 + 0.9 * (fbm(x * 0.13 + 4, 1.7) - 0.5) * 2;
+    const amp = x < 13 ? 0.25 : 1.2;
+    return -6.55 + amp * (fbm(x * 0.13 + 9, 2.3) - 0.5) * 2;
+  };
+  // 左边：台地（6.2）前面再落一级到低台（气球轮站在上面，第一次美术轮把气球轮挪到了这里）；右边：台地直接落到沙地
+  const edgeBench = (x) => -4.4 + 0.7 * (fbm(x * 0.17 + 1, 5.1) - 0.5) * 2;
+  const edgeFront = (side, x) => (side < 0 ? 2.9 + 0.9 * (fbm(x * 0.15 + 2, 7.7) - 0.5) * 2 : -3.0 + 0.8 * (fbm(x * 0.15 + 6, 8.3) - 0.5) * 2);
+  const BENCH = 2.2; // 左边低台
+  const MESA_W = 2.6; // 平顶 → 台地那道崖的宽（含坡）
+  const TER_W = 2.2; // 台地 → 低台 / 沙地
+  // 某一侧（side = −1 左 / 1 右）崖顶以上的「顶面」高度：平顶 → 台地 →（左边）低台 → 碎石坡落到地面
   const topAt = (side, x, z) => {
     const P = side < 0 ? PL : PR;
     const B = side < 0 ? BL : BR;
-    const zc = side < 0 ? -8.6 : -7.0; // 平顶的前沿
-    const zf = side < 0 ? -3.6 : -3.2; // 台地的前沿
-    let h;
-    if (z < zc) h = P;
-    else if (z < zc + 0.9) h = lerp(P, B, smooth(zc, zc + 0.9, z));
-    else if (z < zf) h = B;
-    else h = lerp(B, GROUND, smooth(zf, zf + 5.5, z) ** 0.8);
+    const zc = edgeMesa(side, x);
+    let h = P;
+    let u = (z - zc) / MESA_W;
+    h = lerp(P, B, cliffDrop(u)) + gully(x, z, u);
+    if (side < 0) {
+      const zb = edgeBench(x);
+      const ub = (z - zb) / TER_W;
+      if (ub > 0) h = lerp(B, BENCH, cliffDrop(ub)) + gully(x + 7, z, ub);
+      const zf = edgeFront(side, x);
+      if (z > zf) h = lerp(BENCH, GROUND, smooth(zf, zf + 4.5, z) ** 0.8);
+    } else {
+      const zf = edgeFront(side, x);
+      const uf = (z - zf) / 5.0;
+      if (uf > 0) h = lerp(B, GROUND, cliffDrop(uf) ** 0.9) + 0.5 * gully(x - 5, z, uf);
+    }
     // 平顶的后面和外侧往下落（转着看时不是一块无限大的平板）
     const ax = Math.abs(x);
     h = lerp(h, GROUND + 2, smooth(26, 34, ax));
@@ -106,11 +164,17 @@ export function buildLandscape({ scene, sim, cfg, root }) {
       const rim = L.floorY(s) + L.bankY(side * XO, s);
       const d = ax - XO;
       let top = topAt(side, x, z);
-      // 崖面：几级台阶（陡 → 缓 → 陡），宽 cliffW
-      const cliffW = 1.4 + 0.6 * fbm(z * 0.3, side * 3);
+      // 崖面（美术轮）：崖脚外沿起一小段缓的碎石坡，再一道风化的陡崖升到顶面；崖宽沿 z 变（1.6 ~ 3.2），
+      // 崖面上竖着的冲沟。顶面比崖脚外沿还低（左边前面的低台）时，从外沿往外是一道圆的肩落下去，不是一块和外沿齐平的平台
+      const cliffW = 1.6 + 1.6 * fbm(z * 0.22, side * 3);
       const u = Math.min(1, d / cliffW);
-      const shape = u < 0.45 ? smooth(0, 0.45, u) * 0.55 : 0.55 + 0.45 * smooth(0.6, 1, u);
-      let h = rim + (Math.max(top, rim) - rim) * shape;
+      let h;
+      if (top >= rim) {
+        const shape = 0.12 * smooth(0, 0.3, u) + 0.88 * smooth(0.18, 0.92, u) ** 1.25;
+        h = rim + (top - rim) * shape + (u < 1 ? ((fbm(z * 0.35 + side * 11, d * 0.4) - 0.5) * 1.2 + (fbm(z * 1.2, d) - 0.5) * 0.3) * Math.sin(Math.PI * u) : 0);
+      } else {
+        h = rim + (top - rim) * smooth(0, 1, Math.min(1, d / 3.2));
+      }
       // 栈桥两头：崖脚外沿到隧道口之间是和桥面齐平的窄台，隧道口往外才是山
       const dz = Math.abs(z - zb);
       if (dz < 1.7 && ax < portalX + 0.4) {
@@ -121,7 +185,9 @@ export function buildLandscape({ scene, sim, cfg, root }) {
     }
     // 沟头后面：崖壁升到台地
     if (z < headZ) {
-      const top = ax < XO + 1 ? PH : lerp(PH, topAt(side, x, z), smooth(XO + 1, XO + 4, ax));
+      let top = ax < XO + 1 ? PH : lerp(PH, topAt(side, x, z), smooth(XO + 1, XO + 4, ax));
+      // 矿洞口背后的小山包（美术轮）：把洞口外面包的石块、洞的黑盒子埋进山里，从后面 / 上面看不到盒子
+      top += (2.5 + 0.6 * fbm(x * 0.4, z * 0.4)) * (1 - smooth(2.2, 6.5, ax)) * smooth(headZ - 0.55, headZ - 1.7, z) * (1 - smooth(-21, -25, z));
       const edge = ax < XO ? L.heightAt(x, headZ) : L.floorY(L.len) + L.bankY(side * XO, L.len);
       return lerp(edge, top, smooth(headZ, headZ - 0.45, z));
     }
@@ -199,7 +265,7 @@ export function buildLandscape({ scene, sim, cfg, root }) {
   }
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   const grain = rockGrainTexture();
-  const terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, map: grain, roughness: 0.92, metalness: 0, envMapIntensity: 0.4 });
+  const terrainMat = triplanar(new THREE.MeshStandardMaterial({ vertexColors: true, map: grain, roughness: 0.92, metalness: 0, envMapIntensity: 0.4 }), 0.3, 'm6tri-terrain');
   const mesas = new THREE.Mesh(geo, terrainMat);
   mesas.receiveShadow = true;
   mesas.name = 'mesas';
@@ -244,7 +310,7 @@ export function buildLandscape({ scene, sim, cfg, root }) {
   }
   cg.setAttribute('color', new THREE.BufferAttribute(ccol, 3));
   cg.setAttribute('uv', new THREE.BufferAttribute(cuv, 2));
-  const canyonMat = new THREE.MeshStandardMaterial({ vertexColors: true, map: grain, roughness: 0.55, metalness: 0.05, envMapIntensity: 0.6 });
+  const canyonMat = triplanar(new THREE.MeshStandardMaterial({ vertexColors: true, map: grain, roughness: 0.55, metalness: 0.05, envMapIntensity: 0.6 }), 0.42, 'm6tri-canyon');
   const canyonMesh = new THREE.Mesh(cg, canyonMat);
   canyonMesh.receiveShadow = true;
   canyonMesh.castShadow = false;
@@ -359,6 +425,8 @@ export function buildLandscape({ scene, sim, cfg, root }) {
     mesas,
     canyonMesh,
     framePoints: [new THREE.Vector3(-9, BL, -6), new THREE.Vector3(9, BR, -6), new THREE.Vector3(0, PH, headZ - 1)],
+    // 美术轮：各道崖前沿的位置（view.js 沿着它们撒石头、摆景物）
+    edges: { mesa: edgeMesa, bench: edgeBench, front: edgeFront, MESA_W, TER_W, BENCH, XO, headZ, wallZ },
   };
 }
 
