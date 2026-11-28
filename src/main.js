@@ -182,8 +182,11 @@ class Game {
   _handleEvents() {
     const { rules, sfx, view, ui } = this;
     const frontZ = this.cfg.geo.bedFrontZ;
-    const screenZ = this.sim.layout.glassZ1 + 0.3;
-    const basketY = this.sim.layout.hasBoard ? this.cfg.geo.basket.y : this.cfg.geo.topY * 0.6;
+    // 显示器的位置（抽奖结果、特殊状态的火花喷在这里）：主题地形的关卡显示器嵌在山上（view.screenCenter()）
+    const sc = view.screenCenter ? view.screenCenter() : null;
+    const screenX = sc ? sc.x : 0;
+    const screenZ = sc ? sc.z : this.sim.layout.glassZ1 + 0.3;
+    const basketY = sc ? sc.y - 1.6 : this.sim.layout.hasBoard ? this.cfg.geo.basket.y : this.cfg.geo.topY * 0.6;
     const vext = view.ext && view.ext.onEvent ? view.ext : null;
     const fview = view.finale; // 终极大奖的画面（金库、飘台、老虎机）
     let ticked = false;
@@ -328,7 +331,7 @@ class Game {
               this._float(txt, e.x, e.y + 1.0, e.z, r.ball === 'red' ? 'big red' : r.ball === 'blue' ? 'big blue' : 'basket');
             } else if (sup) {
               // 超级奖：指针那里喷一把金色火花
-              view.burst(0, basketY + 3.3, screenZ, e.seg.jackpot ? 80 : 40, 0xffc23a, 6);
+              view.burst(screenX, basketY + 3.3, screenZ, e.seg.jackpot ? 80 : 40, 0xffc23a, 6);
             }
           }
           break;
@@ -364,7 +367,7 @@ class Game {
               'super',
             );
             sfx.specialEnter(e.name);
-            view.burst(0, basketY, screenZ, 70, red ? 0xff4050 : 0x40a0ff, 7);
+            view.burst(screenX, basketY, screenZ, 70, red ? 0xff4050 : 0x40a0ff, 7);
           } else if (e.phase === 'summary') {
             ui.toast(`${c.name}结束：共 ${e.total} ${rules.unit(e.name)}`, 'super');
             sfx.specialEnd();
@@ -376,7 +379,7 @@ class Game {
           break;
         case 'slotResult':
           sfx.prize(e.triple ? 'jackpot' : 'normal');
-          if (e.triple) view.burst(0, basketY + 0.6, screenZ, 70, 0x60c0ff, 7);
+          if (e.triple) view.burst(screenX, basketY + 0.6, screenZ, 70, 0x60c0ff, 7);
           break;
         case 'guard':
           sfx.guard(e.on);

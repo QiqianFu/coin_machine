@@ -1,4 +1,5 @@
 // 由关卡配置生成机器的几何描述。物理和渲染共用同一份数据，保证看到的和算的一致。
+import { buildTerrain } from './terrain/terrain.js';
 //
 // box:  { id, c:[x,y,z], h:[hx,hy,hz], rx, ry, rz, mat, visible, solid, group, friction }
 //       rx / ry / rz 是绕对应轴的转角（弧度），同一个盒子最多只有一个不为 0。
@@ -52,7 +53,10 @@ export function buildLayout(cfg) {
   const g = cfg.geo;
   // geo.board === false：这台机器没有钉板。不建钉子、前玻璃、板底斜面、篮筐滑轨、雨刷和出币口暗槽；
   // 背板和两侧的高墙还在（背板上是显示器）。硬币从哪里进场由关卡自己的扩展决定（见 sim.js 的 ext）
-  const hasBoard = g.board !== false;
+  // cfg.terrain（第一、二关的主题地形，写在关卡配置顶层，不在 geo 里：第三到五关展开的是 level1.geo）：没有钉板，硬币从地形顶上的出币口出来，顺着山坡滑到第一层。
+  // 后挡板只到山脚出口下沿那么高（「凿」出来的竖直面），推板后面的高墙不建，地形自己的围挡见 terrain.js
+  const terrain = cfg.terrain ? buildTerrain({ backZ: g.backWallZ, ...cfg.terrain }, cfg.coin) : null;
+  const hasBoard = g.board !== false && !terrain;
   const W = g.halfW;
   const T = g.sideT;
   const boxes = [];
@@ -136,7 +140,7 @@ export function buildLayout(cfg) {
   });
 
   // ---- 后挡板 / 弹珠板背板 ----
-  add('backWall', -W - T, W + T, g.shelfTopY, g.topY, g.backWallZ - 1.2, g.backWallZ, {
+  add('backWall', -W - T, W + T, g.shelfTopY, terrain ? terrain.yF - terrain.lipH : g.topY, g.backWallZ - 1.2, g.backWallZ, {
     mat: 'board',
     friction: 0.05,
   });
@@ -151,8 +155,8 @@ export function buildLayout(cfg) {
     add('shell' + tag, ...range(W + T, W + T + SHELL_T), SHELL_BOTTOM, g.sideH, g.bedBackZ, g.flareZ0, {
       mat: 'shell',
     });
-    // 弹珠板两侧的高墙
-    add('channelSide' + tag, ...range(W, W + T), g.sideH, g.topY, g.backWallZ - 1.2, glassZ1, {
+    // 弹珠板两侧的高墙（有地形的关卡没有：山坡往后延伸，两侧由地形自己的围挡管）
+    if (!terrain) add('channelSide' + tag, ...range(W, W + T), g.sideH, g.topY, g.backWallZ - 1.2, glassZ1, {
       friction: 0.05,
     });
 
@@ -205,6 +209,9 @@ export function buildLayout(cfg) {
     add('invisTop', -outerHalfW, outerHalfW, g.topY, g.topY + 0.3, g.backWallZ - 1.2, trayZ + 0.3, lid);
   }
 
+  // ---- 地形的看不见的围挡（两侧、坡顶后面、顶上）和山脚出口下面的实心块 ----
+  if (terrain) boxes.push(...terrain.walls);
+
   // ---- 弹珠板前玻璃 ----
   if (hasBoard) add('glass', -W, W, g.glassBottomY, g.topY, glassZ0, glassZ1, { mat: 'glass', friction: 0.05 });
 
@@ -241,8 +248,9 @@ export function buildLayout(cfg) {
     hulls,
     pegs,
     hasBoard, // 有没有钉板（没有的话 pegs 是空的，也没有玻璃 / 篮筐 / 雨刷）
+    terrain, // 主题地形（见 terrain/terrain.js），没有就是 null
     channelZ,
-    ceilY, // 出币口暗槽的顶（钉板里硬币能到的最高处）
+    ceilY: terrain ? Math.max(ceilY, terrain.ceilY) : ceilY, // 硬币能到的最高处（钉板：出币口暗槽的顶；地形：地形的顶盖）
     glassZ0,
     glassZ1,
     lipZ0,

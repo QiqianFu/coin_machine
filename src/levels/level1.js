@@ -1,5 +1,8 @@
 // 第一关：新手机。长度单位沿用最初的「旧硬币直径 = 1」，现在的硬币直径是 0.8。
 // 坐标系：x 左右，y 向上，z 朝向玩家（出币口在 +z）。
+import terrain from './level1.terrain.js';
+import { terrainSimExt } from '../terrain/terrainSim.js';
+
 export default {
   id: 1,
   name: '新手机',
@@ -27,6 +30,11 @@ export default {
   // 红 / 蓝小球：不算币，从出币口掉出来就收集一个。
   // 直径 0.6，比两侧漏币口的高度（geo.slotH）大得多，所以只能从正面出来
   ball: { radius: 0.3, density: 0.6 },
+
+  // 主题地形「火山」（见 level1.terrain.js / src/terrain/）：取代钉板，硬币从火山口出来顺着熔岩沟滑到第一层。
+  // 写在顶层而不是 geo 里：第三到五关展开的是 level1.geo，不能带上它
+  terrain,
+  simExt: terrainSimExt,
 
   geo: {
     halfW: 4, // 推板 / 弹珠板通道的半宽（机器宽度不跟着硬币缩）
