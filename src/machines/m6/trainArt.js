@@ -37,7 +37,7 @@ export function locoArt() {
   const by = 0.78; // 锅炉中心高
   // 车架 + 两侧的走板 + 前面红色的缓冲梁
   b.add('iron', box(-1.05, 1.0, 0.16, 0.42, -0.4, 0.4));
-  b.add('woodDark', woodUV(box(-0.3, 1.0, 0.42, 0.47, -0.58, -0.4), 1.4), woodUV(box(-0.3, 1.0, 0.42, 0.47, 0.4, 0.58), 1.4));
+  b.add('iron', woodUV(box(-0.3, 1.0, 0.42, 0.47, -0.58, -0.4), 1.4), woodUV(box(-0.3, 1.0, 0.42, 0.47, 0.4, 0.58), 1.4));
   b.add('red', box(1.0, 1.08, 0.14, 0.42, -0.56, 0.56));
   // 排障器（cowcatcher）：一排斜木条从缓冲梁下沿伸到前面的尖上
   for (let i = -3; i <= 3; i++) {
@@ -47,17 +47,17 @@ export function locoArt() {
   b.add('iron', rod(V(1.06, 0.08, -0.52), V(1.36, 0.06, 0), 0.025, 5), rod(V(1.06, 0.08, 0.52), V(1.36, 0.06, 0), 0.025, 5));
   // 汽缸（动轮前面两侧）+ 活塞杆
   for (const s of [-1, 1]) {
-    b.add('black', cyl(0.12, 0.12, -0.2, 0.2, 14).rotateZ(Math.PI / 2).translate(0.5, 0.42, s * 0.5));
+    b.add('iron', cyl(0.12, 0.12, -0.2, 0.2, 14).rotateZ(Math.PI / 2).translate(0.5, 0.42, s * 0.5));
     b.add('brass', ring(0.12, 0.015, V(0.3, 0.42, s * 0.5), XAX, 14, 4), ring(0.12, 0.015, V(0.7, 0.42, s * 0.5), XAX, 14, 4));
   }
   // 锅炉（漆）+ 三道黄铜箍
   b.add('paint', cyl(0.34, 0.34, -0.3, 0.78, 22).rotateZ(-Math.PI / 2).translate(0, by, 0));
   for (const x of [-0.18, 0.18, 0.52]) b.add('brass', ring(0.345, 0.018, V(x, by, 0), XAX, 24, 4));
   // 烟箱（黑）+ 前门（微凸）+ 门上的把手和铰链
-  b.add('black', cyl(0.36, 0.36, 0.78, 1.06, 22).rotateZ(-Math.PI / 2).translate(0, by, 0));
+  b.add('iron', cyl(0.36, 0.36, 0.78, 1.06, 22).rotateZ(-Math.PI / 2).translate(0, by, 0));
   {
     const door = new THREE.SphereGeometry(0.33, 22, 8, 0, Math.PI * 2, 0, 0.5).rotateZ(-Math.PI / 2).scale(0.35, 1, 1).translate(1.0, by, 0);
-    b.add('black', door);
+    b.add('iron', door);
     b.add('brass', ball(0.035, 1.13, by, 0, 8, 6), box(1.07, 1.09, by - 0.02, by + 0.02, -0.2, 0.2));
     b.add('brass', ring(0.32, 0.015, V(1.065, by, 0), XAX, 24, 4));
   }
@@ -72,7 +72,7 @@ export function locoArt() {
       [0.23, 0.56],
       [0.2, 0.56],
     ];
-    b.add('black', lathe(prof, 16).translate(0.86, by + 0.3, 0));
+    b.add('iron', lathe(prof, 16).translate(0.86, by + 0.3, 0));
     b.add('brass', ring(0.245, 0.02, V(0.86, by + 0.84, 0), V(0, 1, 0), 18, 4));
     // 烟囱里面（黑，往下看不穿）
     b.add('glass', new THREE.CircleGeometry(0.2, 14).rotateX(-Math.PI / 2).translate(0.86, by + 0.8, 0));
@@ -83,7 +83,7 @@ export function locoArt() {
   b.add('brass', lathe([[0.0, 0.13], [0.04, 0.12], [0.07, 0.05], [0.08, 0]], 12).translate(0.56, by + 0.36, 0), box(0.55, 0.57, by + 0.3, by + 0.37, -0.01, 0.01));
   b.add('brass', cyl(0.025, 0.025, by + 0.3, by + 0.5, 8).translate(-0.27, 0, 0), cyl(0.04, 0.03, by + 0.5, by + 0.6, 8).translate(-0.27, 0, 0));
   // 车灯：烟箱顶上一个方灯箱（黑 + 黄铜顶），前面一块发光的灯面
-  b.add('black', box(0.88, 1.08, by + 0.32, by + 0.56, -0.12, 0.12));
+  b.add('iron', box(0.88, 1.08, by + 0.32, by + 0.56, -0.12, 0.12));
   b.add('brass', box(0.86, 1.1, by + 0.56, by + 0.6, -0.14, 0.14), cyl(0.02, 0.05, by + 0.6, by + 0.68, 8).translate(0.98, 0, 0));
   b.add('lamp', new THREE.CircleGeometry(0.09, 16).rotateY(Math.PI / 2).translate(1.085, by + 0.44, 0));
   // 驾驶室：下半截实的木板墙（漆成红褐），四根角柱、前墙（两个圆窗），弧形顶；里面一个暗色的盒子（从窗口看进去是暗的）
@@ -92,9 +92,9 @@ export function locoArt() {
   const cz = 0.52;
   b.add('wood', woodUV(box(cx0, cx1, 0.45, 0.98, cz - 0.05, cz), 1.6), woodUV(box(cx0, cx1, 0.45, 0.98, -cz, -cz + 0.05), 1.6));
   b.add('wood', woodUV(box(cx0, cx0 + 0.05, 0.45, 0.98, -cz, cz), 1.6));
-  for (const x of [cx0 + 0.04, cx1 - 0.04]) for (const z of [-cz + 0.04, cz - 0.04]) b.add('woodDark', box(x - 0.04, x + 0.04, 0.98, 1.46, z - 0.04, z + 0.04));
+  for (const x of [cx0 + 0.04, cx1 - 0.04]) for (const z of [-cz + 0.04, cz - 0.04]) b.add('iron', box(x - 0.04, x + 0.04, 0.98, 1.46, z - 0.04, z + 0.04));
   // 侧窗中间的窗棂
-  for (const z of [-cz + 0.03, cz - 0.03]) b.add('woodDark', box(-0.7, -0.66, 0.98, 1.46, z - 0.02, z + 0.02), box(cx0, cx1, 0.96, 1.0, z - 0.035, z + 0.035));
+  for (const z of [-cz + 0.03, cz - 0.03]) b.add('iron', box(-0.7, -0.66, 0.98, 1.46, z - 0.02, z + 0.02), box(cx0, cx1, 0.96, 1.0, z - 0.035, z + 0.035));
   // 前墙（锅炉后面）：上半截两个圆窗
   {
     const sh = new THREE.Shape();
@@ -122,7 +122,7 @@ export function locoArt() {
       const a = ((i - 3) / 3) * 0.44;
       const g = box(cx0 - 0.12, cx1 + 0.12, -0.025, 0.025, -0.1, 0.1);
       g.rotateX(a).translate(0, 0.16 + Math.cos(a) * R, Math.sin(a) * R);
-      b.add('woodDark', woodUV(g, 1.4));
+      b.add('iron', woodUV(g, 1.4));
     }
     b.add('iron', box(cx0 - 0.1, cx1 + 0.1, 1.44, 1.47, -0.6, -0.56), box(cx0 - 0.1, cx1 + 0.1, 1.44, 1.47, 0.56, 0.6));
   }
@@ -168,11 +168,11 @@ export function hopperArt(H, gold = false) {
   for (const y of [y0 + 0.12, y1 - 0.1]) {
     for (const sz of [-1, 1]) b.add(band, box(-hl, hl, y - 0.03, y + 0.03, sz * hw, sz * (hw + 0.014)));
     for (const sx of [-1, 1]) b.add(band, box(sx * hl, sx * (hl + 0.014), y - 0.03, y + 0.03, -hw, hw));
-    for (const sz of [-1, 1]) b.add('brass', ...rivets(V(-hl + 0.15, y, sz * (hw + 0.016)), V(hl - 0.15, y, sz * (hw + 0.016)), 0.26, 0.017));
+    for (const sz of [-1, 1]) b.add(band, ...rivets(V(-hl + 0.15, y, sz * (hw + 0.016)), V(hl - 0.15, y, sz * (hw + 0.016)), 0.26, 0.017));
   }
   // 车架（碰撞体：x ±(hl − 0.12)、y 0.06 ~ 地板下面、z ±(hw − 0.18)）+ 轴箱 + 车钩
   b.add('iron', box(-hl + 0.12, hl - 0.12, 0.12, y0 - H.floorT, -hw + 0.18, hw - 0.18));
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.add('brass', box(sx * H.len * 0.31 - 0.07, sx * H.len * 0.31 + 0.07, 0.14, 0.3, sz * 0.4 - 0.03, sz * 0.4 + 0.03));
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.add('iron', box(sx * H.len * 0.31 - 0.07, sx * H.len * 0.31 + 0.07, 0.14, 0.3, sz * 0.4 - 0.03, sz * 0.4 + 0.03));
   b.add('iron', box(hl, hl + 0.15, 0.18, 0.26, -0.05, 0.05), box(-hl - 0.08, -hl, 0.18, 0.26, -0.06, 0.06));
   b.add('iron', ring(0.05, 0.015, V(hl + 0.17, 0.22, 0), V(0, 1, 0), 10, 4));
   const wheels = [];
@@ -184,10 +184,10 @@ export function hopperArt(H, gold = false) {
 export function tankArt(T) {
   const b = new Bag();
   b.add('iron', box(-T.len / 2 + 0.05, T.len / 2 - 0.05, 0.18, 0.42, -0.5, 0.5));
-  b.add('woodDark', woodUV(box(-T.len / 2 + 0.05, T.len / 2 - 0.05, 0.42, 0.46, -0.6, 0.6), 1.6));
+  b.add('iron', woodUV(box(-T.len / 2 + 0.05, T.len / 2 - 0.05, 0.42, 0.46, -0.6, 0.6), 1.6));
   b.add('iron', box(-T.len / 2 + 0.3, T.len / 2 - 0.3, 0.46, T.cy - 0.2, -0.28, 0.28));
   // 罐座两道鞍
-  for (const x of [-T.len * 0.25, T.len * 0.25]) b.add('woodDark', box(x - 0.09, x + 0.09, 0.46, T.cy - 0.3, -0.42, 0.42));
+  for (const x of [-T.len * 0.25, T.len * 0.25]) b.add('iron', box(x - 0.09, x + 0.09, 0.46, T.cy - 0.3, -0.42, 0.42));
   b.add('paint', new THREE.CapsuleGeometry(T.r, T.len - 2 * T.r - 0.04, 8, 24).rotateZ(Math.PI / 2).translate(0, T.cy, 0));
   for (const x of [-T.len * 0.22, 0, T.len * 0.22]) {
     b.add('brass', ring(T.r + 0.01, 0.022, V(x, T.cy, 0), XAX, 28, 4));

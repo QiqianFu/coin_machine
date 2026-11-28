@@ -170,12 +170,7 @@ export function createM6View(ctx) {
     lamp: lit(0xffc870),
     glassDark: std({ color: 0x1a1410, roughness: 0.15, metalness: 0.6, emissive: 0x3a2008, emissiveIntensity: 0.6 }),
     shutter: std({ map: woodTexture('light'), color: 0x5a8a6a, roughness: 0.75 }),
-    deadwood: std({ color: 0x8a7866, roughness: 0.95, metalness: 0 }),
-    ore: std({ color: 0x6a3a2a, roughness: 0.9, metalness: 0.1, flatShading: true }),
-    stoneRock: std({ color: 0x8a7a70, roughness: 0.95, flatShading: true }),
-    ember: lit(0xff7a20),
     canvas: std({ color: 0xe8dcc0, roughness: 0.9, side: THREE.DoubleSide }),
-    shadowMat: new THREE.MeshBasicMaterial({ color: 0x140c06, side: THREE.DoubleSide }),
     gold: std({ color: 0xffc848, roughness: 0.25, metalness: 1.0, emissive: 0x6a4000, emissiveIntensity: 0.4 }),
     glowRed: lit(0xff5a2a),
   };
@@ -298,14 +293,17 @@ export function createM6View(ctx) {
       (x > -19.2 && x < -15.8 && z > -2.6 && z < -0.4) ||
       (x > 7.6 && x < 11.8 && z > -6.4 && z < -3.6) ||
       (x > 6 && x < 12.4 && z > -11.6 && z < -6.6) ||
-      (Math.abs(x) < 9.5 && z > -14.2 && z < -8.2 && Math.abs(x) > E.XO);
+      (Math.abs(x) < 9.5 && z > -14.2 && z < -8.2 && Math.abs(x) > E.XO) ||
+      // 营地（右下）、淘金槽 / 枯树（左下）
+      (x > 8 && x < 17.5 && z > 1.4 && z < 8.5) ||
+      (x > -15.2 && x < -7.4 && z > 4.8 && z < 8.2);
     const put = (x, z, s, sink = 0.35, extra = {}) => {
       if (skip(x, z)) return;
       rocks.push({ x, z, size: s, sink, ...extra });
     };
     // 左右平顶山的崖脚（碎石坡上）和崖顶边
     for (const side of [-1, 1]) {
-      for (let ax = E.XO + 2.2; ax < 28; ax += 0.9 + r() * 0.8) {
+      for (let ax = E.XO + 2.2; ax < 23; ax += 1.0 + r() * 0.9) {
         const x = side * ax;
         const zc = E.mesa(side, x);
         put(x, zc + E.MESA_W * (0.75 + r() * 0.35), 0.45 + r() * 0.75);
@@ -314,15 +312,21 @@ export function createM6View(ctx) {
       }
     }
     // 左边台地 → 低台的崖脚、低台前沿；右边台地前沿的坡上
-    for (let ax = E.XO + 1.0; ax < 28; ax += 1.0 + r() * 0.9) {
+    for (let ax = E.XO + 1.0; ax < 23; ax += 1.1 + r() * 0.9) {
       const x = -ax;
       put(x, E.bench(x) + E.TER_W * (0.8 + r() * 0.3), 0.4 + r() * 0.6);
       if (r() < 0.6) put(x + (r() - 0.5), E.front(-1, x) + 0.4 + r() * 1.2, 0.35 + r() * 0.55);
     }
-    for (let x = E.XO + 1.2; x < 28; x += 1.1 + r() * 0.9) {
+    for (let x = E.XO + 1.2; x < 23; x += 1.2 + r() * 0.9) {
       put(x, E.front(1, x) + 1.0 + r() * 2.6, 0.35 + r() * 0.7);
       if (r() < 0.4) put(x, E.front(1, x) - 0.2, 0.4 + r() * 0.5, 0.45);
     }
+    // 低台 / 台地前面那道坡的坡脚：大一点的落石，把一整片光坡打碎
+    for (let x = -E.XO - 1.2; x > -22; x -= 1.1 + r() * 1.0) {
+      put(x, E.front(-1, x) + 4.5 * (0.55 + r() * 0.45), 0.5 + r() * 0.8);
+      if (r() < 0.5) put(x + (r() - 0.5) * 0.8, E.front(-1, x) + 4.5 * (0.2 + r() * 0.3), 0.35 + r() * 0.4);
+    }
+    for (let x = E.XO + 1.4; x < 22; x += 1.1 + r() * 1.0) put(x, E.front(1, x) + 5.0 * (0.75 + r() * 0.35), 0.45 + r() * 0.75);
     // 峡谷两边的崖顶（栈桥、靶子轨道、银行那一段除外）
     for (const side of [-1, 1]) {
       for (let z = -15.6; z < -3.8; z += 0.8 + r() * 0.7) {
@@ -381,7 +385,8 @@ export function createM6View(ctx) {
     wagonWheel(parts, H, 16.6, 3.0, 0.9);
     // 左下：淘金槽、栅栏、枯树、提灯
     sluice(parts, H, -10.6, 6.2, { ry: 0.12, len: 3.4 });
-    fence(parts, H, [[-6.9, 8.4], [-8.4, 4.6], [-12.4, 3.6], [-17.0, 4.4]], { step: 1.3, seed: 5 });
+    // 栅栏沿着低台的前沿（不顺着陡坡往下走）
+    fence(parts, H, [[-6.8, 1.2], [-9.6, 1.9], [-13.2, 1.6], [-16.8, 2.1], [-19.6, 1.8]], { step: 1.3, seed: 5 });
     deadTree(parts, H, -14.4, 6.8, { h: 3.4, seed: 3 });
     deadTree(parts, H, 18.6, -2.2, { h: 3.0, seed: 8 });
     deadTree(parts, H, -21.6, -7.5, { h: 2.8, seed: 12 });
@@ -412,16 +417,10 @@ export function createM6View(ctx) {
     add('brass', mats.brass, { cast: true });
     add('stone', mats.stone, { cast: true, receive: true });
     add('tunnel', mats.tunnel);
-    add('gold', mats.gold, { cast: true });
-    add('deadwood', mats.deadwood, { cast: true, receive: true });
+    add('gold', mats.gold);
     add('glassDark', mats.glassDark);
-    add('red', mats.red, { cast: true });
-    add('shutter', mats.shutter, { cast: true, receive: true });
-    add('ore', mats.ore, { cast: true });
-    add('stoneRock', mats.stoneRock, { cast: true, receive: true });
-    add('ember', mats.ember);
+    add('shutter', mats.shutter, { receive: true });
     add('canvas', mats.canvas, { cast: true, receive: true });
-    add('shadow', mats.shadowMat);
     add('lamp', mats.lamp);
     add('wire', mats.wire);
   }
@@ -486,7 +485,7 @@ export function createM6View(ctx) {
       for (const z of [-0.6, 0.38]) cIron.push(new THREE.CylinderGeometry(0.1, 0.1, 0.06, 14).rotateZ(Math.PI / 2).translate(sx * 0.56, y0 + 0.08, z));
     }
     const carIron = new THREE.Mesh(merge(cIron), mats.iron);
-    carIron.castShadow = true;
+    carIron.castShadow = false;
     yawG.add(carIron);
     // 炮管（沿局部 +z）
     const len = cannon.barrel;
@@ -649,7 +648,7 @@ export function createM6View(ctx) {
     const hopA = hopperArt(HOPPER, false);
     const goldA = hopperArt(GOLD_HOPPER, true);
     const tankA = tankArt(TANK);
-    const matOf = { paint: locoPaint, iron: mats.iron, black: mats.black, brass: mats.brass, wood: cabWood, woodDark: mats.woodDark, red: redPaint, glass: glassDark, lamp: lampMat, gold: goldTrim };
+    const matOf = { paint: locoPaint, iron: mats.iron, brass: mats.brass, wood: cabWood, woodDark: mats.woodDark, red: redPaint, glass: glassDark, lamp: lampMat, gold: goldTrim };
     // 上沿一圈（普通矿斗是铁，金矿斗是金）：进过币之后这一圈发光
     const rimGeo = (H) =>
       merge([
@@ -662,11 +661,14 @@ export function createM6View(ctx) {
     const goldRim = rimGeo(GOLD_HOPPER);
     const goldPile = merge([box(-GOLD_HOPPER.len / 2 + 0.1, GOLD_HOPPER.len / 2 - 0.1, GOLD_HOPPER.floorY, GOLD_HOPPER.floorY + 0.08, -GOLD_HOPPER.wid / 2 + 0.1, GOLD_HOPPER.wid / 2 - 0.1)]);
     const waterSign = shopSign('WATER', { w: 256, h: 80, ink: '#f4ead0', bg: '#1e3a2c' });
-    const tankSignGeo = new THREE.PlaneGeometry(0.62, 0.2);
+    // 罐身两侧的 WATER 牌（两块合成一个网格）
+    const tankSignGeo = merge([new THREE.PlaneGeometry(0.62, 0.2).translate(0.48, TANK.cy - 0.05, TANK.r + 0.03), new THREE.PlaneGeometry(0.62, 0.2).rotateY(Math.PI).translate(0.48, TANK.cy - 0.05, -TANK.r - 0.03)]);
+    const tankSignMat = new THREE.MeshBasicMaterial({ map: waterSign, toneMapped: false });
     const addGeos = (grp, geos, body) => {
       for (const [k, geo] of Object.entries(geos)) {
         const m = new THREE.Mesh(geo, k === 'body' ? body : matOf[k]);
-        m.castShadow = k !== 'glass' && k !== 'lamp';
+        // 只让车身投影（小零件的影子看不出来，还每个都多一次阴影绘制）
+        m.castShadow = k === 'body' || k === 'paint' || k === 'wood';
         m.receiveShadow = k === 'body' || k === 'paint' || k === 'wood';
         grp.add(m);
       }
@@ -702,13 +704,7 @@ export function createM6View(ctx) {
         art = tankA;
         addGeos(grp, art.geos, null);
         for (const m of grp.children) if (m.material === locoPaint) m.material = tankPaint;
-        const signMat = new THREE.MeshBasicMaterial({ map: waterSign, toneMapped: false });
-        for (const sz of [-1, 1]) {
-          const sg = new THREE.Mesh(tankSignGeo, signMat);
-          sg.position.set(0.48, TANK.cy - 0.05, sz * (TANK.r + 0.03));
-          if (sz < 0) sg.rotation.y = Math.PI;
-          grp.add(sg);
-        }
+        grp.add(new THREE.Mesh(tankSignGeo, tankSignMat));
       } else {
         art = loco;
         addGeos(grp, art.geos, null);
@@ -717,7 +713,7 @@ export function createM6View(ctx) {
         for (const s of [-1, 1]) {
           const len = art.crank.xs[1] - art.crank.xs[0];
           const m = new THREE.Mesh(merge([box(-0.04, len + 0.04, -0.025, 0.025, -0.015, 0.015), ball(0.035, 0, 0, 0, 8, 6), ball(0.035, len, 0, 0, 8, 6)]), mats.steel);
-          m.castShadow = true;
+          m.castShadow = false;
           grp.add(m);
           rodMeshes.push({ m, s });
         }
@@ -732,7 +728,7 @@ export function createM6View(ctx) {
       trainCars.push(tc);
     }
     // 全车的辐条车轮：一个 InstancedMesh（半径用缩放；统一一种带配重的几何）
-    const wg = spokedWheel(1, { w: 0.24, spokes: 10, counter: true });
+    const wg = spokedWheel(1, { w: 0.24, spokes: 8, counter: true, seg: 16 });
     wheelMesh = new THREE.InstancedMesh(wg, std({ vertexColors: true, roughness: 0.5, metalness: 0.6 }), wheelInst.length);
     wheelMesh.castShadow = true;
     wheelMesh.frustumCulled = false;

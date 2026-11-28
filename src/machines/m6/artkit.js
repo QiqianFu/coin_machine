@@ -73,7 +73,7 @@ export function tint(geo, r, g, b) {
 
 // 辐条车轮（轴沿 z，圆心在原点）：轮箍（暗）+ 轮缘 + 辐条 + 轮毂 + 配重块（车头的动轮）。
 // 顶点色：轮箍 / 轮缘 0.32（铁），辐条 / 轮毂 1.0（乘实例颜色 = 漆色）
-export function spokedWheel(r, { w = 0.07, spokes = 10, counter = false, seg = 24 } = {}) {
+export function spokedWheel(r, { w = 0.07, spokes = 10, counter = false, seg = 18 } = {}) {
   const parts = [];
   const tire = new THREE.CylinderGeometry(r, r, w, seg, 1, true).rotateX(Math.PI / 2);
   parts.push(tint(tire, 0.32, 0.32, 0.32));

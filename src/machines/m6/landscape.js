@@ -104,6 +104,8 @@ export function buildLandscape({ scene, sim, cfg, root }) {
   const portalX = train.portalX;
   const deckLedge = br.deckY - 0.35; // 栈桥两头窄台的高度（= 崖脚压低后的高度）
   const machineW = g.bedFrontHalfW + g.sideT + 0.35 + 0.35; // 机身外沿再让一点
+  const pr = cfg.finale && cfg.finale.pour ? cfg.finale.pour.route : null;
+  const adit = pr ? pr[pr.length - 1] : { z: 1e9 };
 
   // 美术轮：崖边不再是一刀切的直线台阶。每道崖的前沿 z 沿 x 用噪声扭成不规则的弯（沟、嘴），
   // 崖面的剖面 = 上面一段陡崖（风化的砂岩壁）+ 下面一段凹的碎石坡（talus），再加竖向的冲沟起伏。
@@ -156,7 +158,7 @@ export function buildLandscape({ scene, sim, cfg, root }) {
     const ax = Math.abs(x);
     const side = x < 0 ? -1 : 1;
     // 推币机的地方
-    if (z > wallZ - 0.02 && ax < machineW) return GROUND - 0.05;
+    if (z > wallZ - 0.02 && z < g.bedFrontZ + 2.4 && ax < machineW) return GROUND - 0.05;
     const inCanyonZ = z <= wallZ + 1e-6 && z >= headZ - 1e-6;
     if (inCanyonZ && ax < XO - 1e-6) return L.heightAt(x, z) - 0.5;
     if (inCanyonZ) {
@@ -170,7 +172,9 @@ export function buildLandscape({ scene, sim, cfg, root }) {
       const u = Math.min(1, d / cliffW);
       let h;
       if (top >= rim) {
-        const shape = 0.12 * smooth(0, 0.3, u) + 0.88 * smooth(0.18, 0.92, u) ** 1.25;
+        let shape = 0.12 * smooth(0, 0.3, u) + 0.88 * smooth(0.18, 0.92, u) ** 1.25;
+        // 右边崖壁上金库开闸的矿槽口（m6/props.js 的 buildChuteAdit，z ≈ −8.2）：那一段崖面直接立起来，洞口嵌在崖壁里、不悬空
+        if (side > 0) shape = lerp(shape, smooth(0.5, 0.72, d), smooth(1.9, 0.9, Math.abs(z - adit.z)));
         h = rim + (top - rim) * shape + (u < 1 ? ((fbm(z * 0.35 + side * 11, d * 0.4) - 0.5) * 1.2 + (fbm(z * 1.2, d) - 0.5) * 0.3) * Math.sin(Math.PI * u) : 0);
       } else {
         h = rim + (top - rim) * smooth(0, 1, Math.min(1, d / 3.2));
@@ -208,6 +212,8 @@ export function buildLandscape({ scene, sim, cfg, root }) {
   // z 节点：0.5 一格，对齐沟口（wallZ）和沟头（headZ）
   const zs = [];
   for (let z = wallZ - Math.ceil((wallZ + 42) / 0.5) * 0.5; z <= 16; z += 0.5) zs.push(+z.toFixed(4));
+  // 美术轮：往前再铺几排（越远越稀），手机竖屏能看到很远的前面，不要在 z = 16 露出地形和远处沙地的接缝
+  for (const z of [17.5, 19.5, 22.5, 27, 33, 40]) zs.push(z);
   if (!zs.some((z) => Math.abs(z - headZ) < 1e-4)) zs.push(headZ);
   zs.sort((a, b) => a - b);
   const nx = xs.length;

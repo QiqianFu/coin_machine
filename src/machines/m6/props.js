@@ -375,9 +375,11 @@ export function buildBank({ parts, bulbs, vault }) {
   }
   // 屋顶（往后低的单坡顶，出挑）+ 屋脊的铁皮
   {
-    const roof = box(x0 - 0.25, x1 + 0.25, -0.06, 0.06, zb - 0.45, zf + 0.15);
-    roof.rotateX(0.12);
-    roof.translate(0, y1 + 0.12, 0);
+    // 前高后低（后沿压在后墙上，从后面看不到缝）：先在原点转，再挪到墙顶
+    const zc = (zb - 0.45 + zf + 0.15) / 2;
+    const roof = box(x0 - 0.25, x1 + 0.25, -0.06, 0.06, zb - 0.45 - zc, zf + 0.15 - zc);
+    roof.rotateX(-0.1);
+    roof.translate(0, y1 + 0.1, zc);
     parts.add('woodDark', roof);
   }
   // 假门脸：中间高起来的山花（台阶形）+ 檐口 + 托架 + 两根壁柱
@@ -520,7 +522,6 @@ export function buildLaunchRack({ parts, bulbs, rockets, land }) {
   const kx = x0 + 0.25;
   parts.add('wood', lathe([[0.13, 0], [0.155, 0.1], [0.16, 0.18], [0.155, 0.27], [0.13, 0.36]], 12).translate(kx, top, z1 - 0.28));
   parts.add('iron', ring(0.15, 0.01, V(kx, top + 0.06, z1 - 0.28), V(0, 1, 0), 14, 3), ring(0.15, 0.01, V(kx, top + 0.3, z1 - 0.28), V(0, 1, 0), 14, 3));
-  parts.add('red', box(kx - 0.08, kx + 0.08, top + 0.12, top + 0.24, z1 - 0.13, z1 - 0.12));
   chain(bulbs, [V(x0, top - 0.04, z1 + 0.04), V(x1, top - 0.04, z1 + 0.04)], 0.28, 6);
   return { x0, x1, y, z };
 }

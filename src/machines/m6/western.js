@@ -80,7 +80,7 @@ export function mineCart(parts, H, x, z, { ry = 0, track = 4 } = {}) {
     const g = new THREE.DodecahedronGeometry(0.09 + r() * 0.08, 0).translate((r() - 0.5) * 0.7, 0.68 + r() * 0.16, (r() - 0.5) * 0.45);
     (i % 5 === 0 ? gold : ore).push(g);
   }
-  parts.add('ore', ...ore.map((g) => place(g, x, y, z, ry)));
+  parts.add('stone', ...ore.map((g) => place(g, x, y, z, ry)));
   parts.add('gold', ...gold.map((g) => place(g, x, y, z, ry)));
 }
 
@@ -152,7 +152,7 @@ export function deadTree(parts, H, x, z, { h = 3.2, seed = 1 } = {}) {
     }
   };
   grow(V(x, y, z), V((r() - 0.5) * 0.25, 1, (r() - 0.5) * 0.25).normalize(), h * 0.45, h * 0.06, 3);
-  parts.add('deadwood', ...out);
+  parts.add('woodDark', ...out);
 }
 
 // 木栅栏：沿折线每 step 一根桩，两道横杆（有的歪了、断了一根）
@@ -205,13 +205,13 @@ export function campfire(parts, H, x, z) {
   const y = H(x, z);
   for (let i = 0; i < 9; i++) {
     const a = (i / 9) * Math.PI * 2;
-    parts.add('stoneRock', new THREE.DodecahedronGeometry(0.13, 0).scale(1, 0.7, 1).translate(x + Math.cos(a) * 0.42, y + 0.05, z + Math.sin(a) * 0.42));
+    parts.add('stone', new THREE.DodecahedronGeometry(0.13, 0).scale(1, 0.7, 1).translate(x + Math.cos(a) * 0.42, y + 0.05, z + Math.sin(a) * 0.42));
   }
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * Math.PI + 0.3;
     parts.add('woodDark', rod(V(x - Math.cos(a) * 0.35, y + 0.04, z - Math.sin(a) * 0.35), V(x + Math.cos(a) * 0.12, y + 0.3, z + Math.sin(a) * 0.12), 0.045, 5));
   }
-  parts.add('ember', new THREE.CircleGeometry(0.28, 12).rotateX(-Math.PI / 2).translate(x, y + 0.03, z));
+  parts.add('lamp', new THREE.CircleGeometry(0.28, 12).rotateX(-Math.PI / 2).translate(x, y + 0.03, z));
   // 火边两根 Y 形支架 + 横杆上挂一只锅
   for (const s of [-1, 1]) parts.add('woodDark', rod(V(x + s * 0.55, y - 0.1, z), V(x + s * 0.55, y + 0.85, z), 0.03, 4));
   parts.add('iron', rod(V(x - 0.6, y + 0.82, z), V(x + 0.6, y + 0.82, z), 0.02, 4));
@@ -264,7 +264,7 @@ export function tent(parts, H, x, z, { ry = 0, w = 2.0, d = 2.4, h = 1.6 } = {})
   const door = new THREE.BufferGeometry();
   door.setAttribute('position', new THREE.Float32BufferAttribute([-hw * 0.7, 0.02, hd - 0.3, hw * 0.7, 0.02, hd - 0.3, 0, h * 0.75, hd - 0.3], 3));
   door.computeVertexNormals();
-  parts.add('shadow', place(door, x, y, z, ry));
+  parts.add('glassDark', place(door, x, y, z, ry));
   for (const zz of [-hd, hd]) parts.add('woodDark', place(rod(V(0, -0.1, zz), V(0, h + 0.15, zz), 0.035, 5), x, y, z, ry));
   parts.add('woodDark', place(rod(V(0, h + 0.02, -hd - 0.1), V(0, h + 0.02, hd + 0.1), 0.03, 4), x, y, z, ry));
 }
