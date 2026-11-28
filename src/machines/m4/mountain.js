@@ -27,7 +27,8 @@ function ridgeNoise(x, z) {
   return (
     0.5 * Math.sin(x * 1.31 + z * 0.73 + 1.7) * Math.cos(z * 1.12 - x * 0.41) +
     0.28 * Math.sin(x * 2.63 - z * 2.11 + 0.4) +
-    0.16 * Math.sin(x * 4.9 + z * 3.7 + 2.2) * Math.sin(z * 4.3 - x * 1.9)
+    0.16 * Math.sin(x * 4.9 + z * 3.7 + 2.2) * Math.sin(z * 4.3 - x * 1.9) +
+    0.12 * Math.abs(Math.sin(x * 7.3 - z * 5.9 + 0.7)) * Math.sin(z * 8.1 + x * 2.3)
   );
 }
 

@@ -260,28 +260,30 @@ const LEVEL_PAGES = {
       controls: [
         {
           icon: 'coin',
-          title: '会动的进币轨',
-          text: '进币轨自己左右来回滑，挑好时机再投。',
+          title: '山顶的出币口',
+          text: '投的硬币从岩山山顶的洞里出来：洞口那段木滑槽自己左右摆，硬币顺着山沟滑下来，从悬崖边掉到第一层。挑好时机再投。',
           target: {
             world: (g) => {
-              const e = g.sim.ext.rail.exitPos();
-              return [P(e.x - 0.6, e.y + 0.6, e.z), P(e.x + 0.6, e.y - 0.6, e.z), P(e.x, cfg.rail.from.y, cfg.rail.from.z)];
+              const m = cfg.mountain;
+              const sp = m.spout;
+              const e = g.sim.ext.mountain.spoutTip();
+              return [P(sp.pivot.x - 2.4, sp.pivot.y + 0.8, sp.pivot.z - 0.6), P(sp.pivot.x + 2.4, sp.pivot.y + 0.8, sp.pivot.z - 0.6), P(e.x, e.y - 0.5, e.z), P(-m.wLip, m.lip.y, m.lip.z), P(m.wLip, m.lip.y, m.lip.z)];
             },
-            pad: 16,
+            pad: 12,
           },
         },
       ],
       machine: [
         {
           icon: 'basket',
-          title: '小篮子',
-          text: '出币口外挂着一个小篮子。硬币掉进去 → 一颗钢珠甩进右边的<b>轮盘</b>。',
+          title: '藏宝箱口',
+          text: '码头前沿外面挂着一个藏宝箱口（小篮子）。硬币掉进去 → 一颗钢珠顺着竹管滚进沉船上的<b>罗盘轮盘</b>。',
           target: { world: hoopBasket(cfg.basket), pad: 16 },
         },
         {
           icon: 'wheel',
-          title: '轮盘',
-          text: '格子上的数字就是奖励：<b>红格 = 硬币</b>，<b>黑格 = 积分</b>。数字小的格子还送同色小球。',
+          title: '罗盘轮盘',
+          text: '格子上的数字就是奖励：<b>红格 = 硬币</b>，<b>黑格 = 积分</b>。数字小的格子还送同色小球（从两只朗姆酒桶里滚出来）。',
           target: { world: () => discXZ(f.x, f.y, f.z, R), pad: 6 },
         },
         {

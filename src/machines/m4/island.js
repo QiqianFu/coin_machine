@@ -1,0 +1,521 @@
+// 第四关「藏宝岛」的地形和风景（只有画面）：海、岛（沙滩 + 草地 + 山）、山上凿出来的沟、悬崖和石唇、
+// 棕榈树、礁石、海鸥。山的高度直接用物理那边的 heightAt()（mountain.js），沟和石唇看到的就是硬币碰到的。
+//
+// 地面是一整张高度场网格（顶点色：湿沙 / 沙 / 草 / 岩石 / 沟底），推币机占的地方挖掉（核心画的机身就立在那个洞里）；
+// 海岸线上一圈会动的浪花是在地面材质的着色器里加的（onBeforeCompile，按世界高度画一条白边）。
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { heightAt, grooveHeight, massifHeight, terrainGrid } from './mountain.js';
+import { frondTexture, rockTexture, waveNormalTexture, grainTexture } from './islandTextures.js';
+
+const TAU = Math.PI * 2;
+
+function seeded(seed) {
+  let s = seed >>> 0;
+  return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+}
+
+const smoothstep = (a, b, x) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+// 平滑的 max（两个面接起来没有折痕）
+function smax(a, b, k) {
+  const h = Math.max(k - Math.abs(a - b), 0) / k;
+  return Math.max(a, b) + (h * h * k) / 4;
+}
+
+// 圆角矩形的有向距离（里面是负的）
+function sdRoundBox(x, z, b) {
+  const qx = Math.abs(x - b.cx) - (b.hx - b.r);
+  const qz = Math.abs(z - b.cz) - (b.hz - b.r);
+  return Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0) - b.r;
+}
+
+const warp = (x, z) => Math.sin(x * 0.37 + 1.1) * Math.cos(z * 0.29 - 0.4) + 0.45 * Math.sin(x * 0.81 - z * 0.63 + 2.3) + 0.25 * Math.sin(z * 1.37 + x * 0.21);
+
+// 岛的轮廓（有向距离，海岸线 = 0）
+export function islandDist(isl, x, z) {
+  const a = sdRoundBox(x, z, isl.main);
+  const b = Math.hypot(x - isl.islet.cx, z - isl.islet.cz) - isl.islet.r;
+  return Math.min(a, b) + isl.warp * warp(x, z);
+}
+
+// 地面高度：岛（平台 + 沙滩斜到海底）和山取平滑的 max；离岛远的地方山不算（山体的底在海平面以上）
+export function groundAt(cfg, x, z) {
+  const isl = cfg.island;
+  const m = cfg.mountain;
+  const d = islandDist(isl, x, z);
+  let y = isl.top + 0.1 * Math.sin(x * 0.9 + z * 0.4) * Math.cos(z * 0.7);
+  if (d > -isl.beach) {
+    const t = smoothstep(-isl.beach, 0.9, d);
+    y = y + (isl.seaY - 0.9 - y) * t;
+    if (d > 0.9) y = Math.max(isl.seaY - 2.4, isl.seaY - 0.9 - (d - 0.9) * 0.35);
+  }
+  const inland = 1 - smoothstep(-isl.beach - 1.5, -isl.beach + 0.3, d);
+  const hm = heightAt(m, x, z);
+  return smax(y, hm - (1 - inland) * 12, 0.9);
+}
+
+// 推币机（核心画的机身）占的俯视轮廓：这块地挖掉。悬崖面（z = cliffZ）往后是山
+function machineOutline(sim) {
+  const g = sim.cfg.geo;
+  const L = sim.layout;
+  const BACK = g.halfW + g.sideT + 0.3;
+  const OUT = L.outerHalfW;
+  const FRONT = L.trayZ + 0.3;
+  const cz = sim.cfg.mountain.cliffZ;
+  return [
+    [-BACK, cz],
+    [BACK, cz],
+    [BACK, g.flareZ0],
+    [OUT, g.bedFrontZ],
+    [OUT, FRONT],
+    [-OUT, FRONT],
+    [-OUT, g.bedFrontZ],
+    [-BACK, g.flareZ0],
+  ];
+}
+
+function inPoly(poly, x, z) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, zi] = poly[i];
+    const [xj, zj] = poly[j];
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+// ---------- 地面 ----------
+
+function buildGround(cfg, sim, uniforms) {
+  const isl = cfg.island;
+  const m = cfg.mountain;
+  const poly = machineOutline(sim);
+  const dom = isl.grid;
+  const keep = (x, z) => !inPoly(poly, x, z);
+  const grid = terrainGrid(m, dom, keep, (x, z) => groundAt(cfg, x, z));
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(grid.vertices, 3));
+  geo.setIndex(grid.indices);
+  geo.computeVertexNormals();
+  // 顶点色
+  const pos = geo.attributes.position;
+  const nor = geo.attributes.normal;
+  const col = new Float32Array(pos.count * 3);
+  const c = new THREE.Color();
+  const sand = new THREE.Color(0.9, 0.78, 0.55);
+  const wet = new THREE.Color(0.62, 0.5, 0.33);
+  const seabed = new THREE.Color(0.32, 0.62, 0.6);
+  const grass = new THREE.Color(0.32, 0.6, 0.22);
+  const grass2 = new THREE.Color(0.2, 0.46, 0.18);
+  const rock = new THREE.Color(0.5, 0.46, 0.42);
+  const rockDark = new THREE.Color(0.3, 0.26, 0.24);
+  const moss = new THREE.Color(0.3, 0.47, 0.2);
+  const groove = new THREE.Color(0.66, 0.34, 0.2);
+  const sea = isl.seaY;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const ny = nor.getY(i);
+    const d = islandDist(isl, x, z);
+    const n1 = 0.5 + 0.5 * Math.sin(x * 1.7 + z * 0.9) * Math.cos(z * 1.3 - x * 0.5);
+    if (y < sea - 0.35) c.copy(seabed).lerp(wet, smoothstep(sea - 1.4, sea - 0.35, y));
+    else if (y < sea + 0.18) c.copy(wet);
+    else if (y < isl.top + 0.35) {
+      c.copy(sand);
+      // 内陆一块块的草
+      const g = smoothstep(-isl.beach - 0.6, -isl.beach - 2.2, d) * smoothstep(0.35, 0.6, n1);
+      c.lerp(n1 > 0.75 ? grass2 : grass, g);
+    } else {
+      // 山：陡的地方是岩石，缓的地方长苔藓；沟底是压实的红褐色土石
+      const steep = smoothstep(0.9, 0.7, ny);
+      c.copy(moss).lerp(rock, Math.max(steep, smoothstep(5.5, 8, y)));
+      c.lerp(rockDark, 0.35 * (1 - n1) * steep);
+      const inGroove = grooveHeight(m, x, z) <= massifHeight(m, x, z) && Math.abs(y - heightAt(m, x, z)) < 0.05;
+      if (inGroove) {
+        const u = m.lip.z - z;
+        const w = m.wLip + (m.wTop - m.wLip) * Math.min(1, Math.max(0, u / (m.lip.z - m.headZ)));
+        const k = 1 - smoothstep(w - 0.2, w + 0.5, Math.abs(x));
+        c.lerp(groove, k * 0.85);
+      }
+      // 一层层的岩层（按高度的明暗条纹）
+      c.multiplyScalar(0.88 + 0.12 * Math.sin(y * 3.3 + Math.sin(x * 0.7) * 1.5));
+      // 山脚和沙地接得软一点
+      c.lerp(sand, smoothstep(isl.top + 0.8, isl.top + 0.35, y) * 0.7);
+    }
+    c.convertSRGBToLinear(); // 上面的颜色是按 sRGB 写的，顶点色要线性的
+    col[i * 3] = c.r;
+    col[i * 3 + 1] = c.g;
+    col[i * 3 + 2] = c.b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  // 一张浅色的颗粒贴图按世界 x / z 平铺（沙粒、岩石的斑点），乘在顶点色上
+  const uv = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) {
+    uv[i * 2] = pos.getX(i) * 0.3;
+    uv[i * 2 + 1] = pos.getZ(i) * 0.3 + pos.getY(i) * 0.15;
+  }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  const grain = grainTexture();
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, map: grain, roughness: 0.9, metalness: 0.0 });
+  // 海岸线上的浪花：按世界高度在海平面附近画一条会动的白边
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uTime = uniforms.uTime;
+    sh.uniforms.uSea = { value: sea };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWP;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWP;\nuniform float uTime;\nuniform float uSea;')
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        {
+          float sw = sin(uTime * 1.3 + vWP.x * 0.35 + vWP.z * 0.27) * 0.07;
+          float b = vWP.y - (uSea + sw);
+          float foam = smoothstep(-0.16, -0.02, b) * (1.0 - smoothstep(0.02, 0.2, b));
+          float lace = 0.55 + 0.45 * sin(vWP.x * 3.1 + vWP.z * 2.3 - uTime * 2.2);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 1.0, 0.97), foam * lace);
+        }`,
+      );
+  };
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.receiveShadow = true;
+  mesh.castShadow = true;
+  return mesh;
+}
+
+// ---------- 悬崖面 + 石唇 ----------
+// 悬崖面：z = cliffZ 那一排，从地面高度垂到推板顶面（|x| < 推板半宽）/ 侧墙顶（再往外），石唇那一段垂到石唇底面。
+// 石唇：顶面就是物理那张网格（两个世界都有的那一截），前脸和两侧落到底面，底面朝下
+function buildCliff(cfg, sim, mountain, rockMat) {
+  const m = cfg.mountain;
+  const g = cfg.geo;
+  const cz = m.cliffZ - 0.004;
+  const BACK = g.halfW + g.sideT + 0.3;
+  const lw = m.phys.lipHalfW;
+  const under = mountain.lipUnderY;
+  const pos = [];
+  const uv = [];
+  const quad = (a, b, c, d) => {
+    // a b 上沿，c d 下沿（同一个面朝外的顺序：a → c → b，b → c → d）
+    for (const p of [a, c, b, b, c, d]) {
+      pos.push(p[0], p[1], p[2]);
+      uv.push(p[0] * 0.5 + p[2] * 0.5, p[1] * 0.5);
+    }
+  };
+  const step = 0.2;
+  for (let x = -BACK; x < BACK - 1e-6; x += step) {
+    const x1 = Math.min(BACK, x + step);
+    const bot = (xx) => (Math.abs(xx) <= lw + 1e-6 ? under : Math.abs(xx) <= g.halfW + 1e-6 ? g.shelfTopY : g.sideH - 0.05);
+    const xm = (x + x1) / 2;
+    const b0 = bot(xm);
+    // 悬崖面从地面高度往下（朝 +z）
+    quad([x, heightAt(m, x, cz), cz], [x1, heightAt(m, x1, cz), cz], [x, b0, cz], [x1, b0, cz]);
+    // 石唇下面那一截：从石唇底面垂到推板顶面
+    if (Math.abs(xm) < lw) quad([x, under, cz], [x1, under, cz], [x, g.shelfTopY, cz], [x1, g.shelfTopY, cz]);
+  }
+  // 石唇的前脸、两侧、底面
+  const lz = m.lip.z;
+  for (let x = -lw; x < lw - 1e-6; x += step) {
+    const x1 = Math.min(lw, x + step);
+    quad([x, heightAt(m, x, lz) - 0.002, lz], [x1, heightAt(m, x1, lz) - 0.002, lz], [x, under, lz], [x1, under, lz]);
+    // 底面（朝下）：a b 是后沿，c d 是前沿
+    for (const p of [[x, under, cz], [x1, under, cz], [x, under, lz], [x1, under, cz], [x1, under, lz], [x, under, lz]]) {
+      pos.push(p[0], p[1], p[2]);
+      uv.push(p[0] * 0.5, p[2] * 0.5);
+    }
+  }
+  for (const s of [-1, 1]) {
+    const x = s * lw;
+    const steps = 4;
+    for (let k = 0; k < steps; k++) {
+      const z0 = cz + ((lz - cz) * k) / steps;
+      const z1 = cz + ((lz - cz) * (k + 1)) / steps;
+      const A = [x, heightAt(m, x, z0), z0];
+      const B = [x, heightAt(m, x, z1), z1];
+      const C = [x, under, z0];
+      const D = [x, under, z1];
+      if (s > 0) quad(B, A, D, C);
+      else quad(A, B, C, D);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.computeVertexNormals();
+  const parts = [geo];
+  // 石唇的顶面：物理那一截网格（沟底的颜色）
+  const st = mountain.lipStrip;
+  const top = new THREE.BufferGeometry();
+  top.setAttribute('position', new THREE.Float32BufferAttribute(st.vertices, 3));
+  top.setIndex(st.indices);
+  const tg = top.toNonIndexed();
+  tg.computeVertexNormals();
+  const tuv = [];
+  const tp = tg.attributes.position;
+  for (let i = 0; i < tp.count; i++) tuv.push(tp.getX(i) * 0.5, tp.getZ(i) * 0.5);
+  tg.setAttribute('uv', new THREE.Float32BufferAttribute(tuv, 2));
+  const cliff = new THREE.Mesh(mergeGeometries(parts), rockMat);
+  cliff.castShadow = true;
+  cliff.receiveShadow = true;
+  const lipMat = new THREE.MeshStandardMaterial({ color: 0x9a6440, map: rockMat.map, roughness: 0.85 });
+  const lipTop = new THREE.Mesh(tg, lipMat);
+  lipTop.receiveShadow = true;
+  return [cliff, lipTop];
+}
+
+// ---------- 海 ----------
+
+function buildSea(cfg, uniforms) {
+  const isl = cfg.island;
+  const S = 320;
+  const geo = new THREE.PlaneGeometry(S, S, 96, 96);
+  geo.rotateX(-Math.PI / 2);
+  const pos = geo.attributes.position;
+  const col = new Float32Array(pos.count * 3);
+  const near = new THREE.Color(0.16, 0.7, 0.72);
+  const mid = new THREE.Color(0.04, 0.42, 0.62);
+  const far = new THREE.Color(0.02, 0.16, 0.36);
+  const c = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i) + isl.main.cx;
+    const z = pos.getZ(i) + isl.main.cz - 4;
+    const d = islandDist(isl, x, z);
+    c.copy(near).lerp(mid, smoothstep(0, 9, d)).lerp(far, smoothstep(9, 40, d));
+    c.convertSRGBToLinear();
+    col[i * 3] = c.r;
+    col[i * 3 + 1] = c.g;
+    col[i * 3 + 2] = c.b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const nm = waveNormalTexture();
+  nm.repeat.set(S / 9, S / 9);
+  const mat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.32,
+    metalness: 0.05,
+    normalMap: nm,
+    normalScale: new THREE.Vector2(0.3, 0.3),
+    transparent: true,
+    opacity: 0.84,
+    depthWrite: false,
+  });
+  // 浅水的地方透一点（下面的沙滩看得见），波纹的法线贴图两层反向滚动
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uTime = uniforms.uTime;
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uTime;')
+      .replace(
+        '#include <normal_fragment_maps>',
+        `vec3 mapN = texture2D( normalMap, vNormalMapUv + vec2(uTime * 0.012, uTime * 0.007) ).xyz * 2.0 - 1.0;
+        vec3 mapN2 = texture2D( normalMap, vNormalMapUv * 1.7 - vec2(uTime * 0.009, -uTime * 0.013) ).xyz * 2.0 - 1.0;
+        mapN = normalize(mapN + mapN2);
+        mapN.xy *= normalScale;
+        normal = normalize( tbn * mapN );`,
+      );
+  };
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(isl.main.cx, isl.seaY, isl.main.cz - 4);
+  m.renderOrder = 1;
+  m.receiveShadow = true;
+  return m;
+}
+
+// ---------- 棕榈树 ----------
+// 树干：一串往上越来越细、慢慢弯的圆台（一个网格）；叶子：每棵 7~8 片弯下来的羽状叶，带一个 sway 属性（叶根 0、叶尖 1），
+// 着色器里按它摆动（一个网格、一个 draw call）
+function buildPalms(cfg, uniforms) {
+  const list = cfg.island.palms;
+  const H = (x, z) => groundAt(cfg, x, z);
+  const trunks = [];
+  const rings = [];
+  const fpos = [];
+  const fuv = [];
+  const fsway = [];
+  const findex = [];
+  const rnd = seeded(77);
+  const tops = [];
+  for (const [x, z, h, lean, dir] of list) {
+    const y0 = H(x, z) - 0.2;
+    const dx = Math.cos(dir);
+    const dz = Math.sin(dir);
+    const pts = [];
+    const n = 9;
+    for (let i = 0; i <= n; i++) {
+      const t = i / n;
+      const off = lean * h * t * t;
+      pts.push(new THREE.Vector3(x + dx * off, y0 + h * t, z + dz * off));
+    }
+    for (let i = 0; i < n; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      const r0 = 0.24 - 0.1 * (i / n);
+      const r1 = 0.24 - 0.1 * ((i + 1) / n);
+      const d = new THREE.Vector3().subVectors(b, a);
+      const cyl = new THREE.CylinderGeometry(r1, r0 * 1.06, d.length() * 1.02, 9, 1);
+      cyl.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize()));
+      cyl.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
+      trunks.push(cyl);
+      // 树干上一圈圈的节
+      const tor = new THREE.TorusGeometry(r0 * 1.02, 0.03, 5, 12);
+      tor.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), d.clone().normalize()));
+      tor.translate(a.x, a.y, a.z);
+      rings.push(tor);
+    }
+    const top = pts[n];
+    tops.push(top);
+    // 椰子
+    for (let k = 0; k < 3; k++) {
+      const a = (k / 3) * TAU + 0.4;
+      const s = new THREE.SphereGeometry(0.16, 8, 6);
+      s.translate(top.x + Math.cos(a) * 0.18, top.y - 0.15, top.z + Math.sin(a) * 0.18);
+      rings.push(s);
+    }
+    // 叶子：一条弯下来的带子（沿叶长 10 段、横向 2 段）
+    const nf = 7 + Math.floor(rnd() * 2);
+    for (let f = 0; f < nf; f++) {
+      const az = (f / nf) * TAU + rnd() * 0.5;
+      const len = 2.1 + rnd() * 0.7;
+      const wid = 0.75;
+      const up = 0.55 + rnd() * 0.3;
+      const ux = Math.cos(az);
+      const uz = Math.sin(az);
+      const base = fpos.length / 3;
+      const seg = 10;
+      for (let i = 0; i <= seg; i++) {
+        const t = i / seg;
+        const r = len * t;
+        const yy = top.y + up * Math.sin(t * Math.PI * 0.6) * 1.3 - 1.6 * t * t;
+        const w = wid * Math.sin(Math.min(1, t * 1.15) * Math.PI) * 0.5 + 0.05;
+        for (const s of [-1, 1]) {
+          fpos.push(top.x + ux * r - uz * w * s, yy - 0.08 * Math.abs(s) * t, top.z + uz * r + ux * w * s);
+          fuv.push(s < 0 ? 0 : 1, t);
+          fsway.push(t);
+        }
+        if (i < seg) {
+          const a = base + i * 2;
+          findex.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+        }
+      }
+    }
+  }
+  const bark = new THREE.MeshStandardMaterial({ color: 0x8a6a44, roughness: 0.95 });
+  const ringMat = new THREE.MeshStandardMaterial({ color: 0x5a4024, roughness: 0.9 });
+  const trunk = new THREE.Mesh(mergeGeometries(trunks.map((g) => g.toNonIndexed())), bark);
+  trunk.castShadow = true;
+  const ringMesh = new THREE.Mesh(mergeGeometries(rings.map((g) => g.toNonIndexed())), ringMat);
+  ringMesh.castShadow = true;
+  const fg = new THREE.BufferGeometry();
+  fg.setAttribute('position', new THREE.Float32BufferAttribute(fpos, 3));
+  fg.setAttribute('uv', new THREE.Float32BufferAttribute(fuv, 2));
+  fg.setAttribute('sway', new THREE.Float32BufferAttribute(fsway, 1));
+  fg.setIndex(findex);
+  fg.computeVertexNormals();
+  const fm = new THREE.MeshStandardMaterial({ map: frondTexture(), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.75 });
+  fm.onBeforeCompile = (sh) => {
+    sh.uniforms.uTime = uniforms.uTime;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float sway;\nuniform float uTime;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        float ph = position.x * 0.31 + position.z * 0.23;
+        transformed.y += sin(uTime * 1.7 + ph) * 0.16 * sway * sway;
+        transformed.x += sin(uTime * 1.1 + ph * 1.7) * 0.1 * sway * sway;`,
+      );
+  };
+  const fronds = new THREE.Mesh(fg, fm);
+  fronds.castShadow = true;
+  // 阴影的深度材质也要跟着摆，不然影子不动：这里只是轻微摆动，影子不动看不出来，省掉
+  return { meshes: [trunk, ringMesh, fronds], tops };
+}
+
+// ---------- 礁石：海里和沙滩上的几块圆石（一个网格） ----------
+function buildRocks(cfg, rockMat) {
+  const rnd = seeded(4321);
+  const isl = cfg.island;
+  const list = [];
+  for (const [x, z, s] of isl.rocks) {
+    const g = new THREE.DodecahedronGeometry(s, 1);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const k = 0.78 + rnd() * 0.4;
+      p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * 0.7, p.getZ(i) * k);
+    }
+    g.computeVertexNormals();
+    g.rotateY(rnd() * TAU);
+    g.translate(x, groundAt(cfg, x, z) + s * 0.15, z);
+    list.push(g.toNonIndexed());
+  }
+  const m = new THREE.Mesh(mergeGeometries(list), rockMat);
+  m.castShadow = true;
+  m.receiveShadow = true;
+  return m;
+}
+
+// ---------- 海鸥：几只 V 字形的小鸟绕着圈飞，翅膀扇动 ----------
+function buildGulls() {
+  const g = new THREE.BufferGeometry();
+  // 一只鸟：身子 + 两只翅膀（两段折线）
+  const v = [0, 0, -0.18, 0, 0.04, 0.2, 0.06, 0, 0, -0.06, 0, 0, 0.62, 0.12, -0.08, 0.3, 0.08, 0.05, -0.62, 0.12, -0.08, -0.3, 0.08, 0.05];
+  g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+  g.setIndex([0, 2, 1, 0, 1, 3, 2, 4, 5, 2, 5, 1, 3, 1, 7, 3, 7, 6]);
+  g.computeVertexNormals();
+  const mat = new THREE.MeshStandardMaterial({ color: 0xf6f6f2, roughness: 0.8, side: THREE.DoubleSide });
+  const birds = [];
+  const grp = new THREE.Group();
+  const specs = [
+    [-3, 13, -2, 5.5, 0.32, 0],
+    [-1, 14.5, 4, 6.5, -0.26, 2],
+    [6, 12, -9, 4.2, 0.4, 4],
+    [-9, 11.5, -6, 3.6, -0.35, 1],
+  ];
+  for (const [cx, cy, cz, r, w, ph] of specs) {
+    const b = new THREE.Mesh(g, mat);
+    b.scale.setScalar(1.3);
+    b.castShadow = true;
+    grp.add(b);
+    birds.push({ b, cx, cy, cz, r, w, ph });
+  }
+  return {
+    group: grp,
+    update(t) {
+      for (const o of birds) {
+        const a = o.ph + t * o.w;
+        o.b.position.set(o.cx + Math.cos(a) * o.r, o.cy + Math.sin(t * 0.7 + o.ph) * 0.4, o.cz + Math.sin(a) * o.r);
+        o.b.rotation.set(0, -a + (o.w > 0 ? 0 : Math.PI), Math.sin(t * 0.9 + o.ph) * 0.25 * Math.sign(o.w));
+        o.b.scale.set(1.3, 1.3 * (1 + 0.6 * Math.sin(t * 7 + o.ph * 3)), 1.3);
+      }
+    },
+  };
+}
+
+export function buildIsland({ scene, sim, cfg }) {
+  const uniforms = { uTime: { value: 0 } };
+  const rockMap = rockTexture(23, [112, 98, 84]);
+  rockMap.repeat.set(1, 1);
+  const rockMat = new THREE.MeshStandardMaterial({ map: rockMap, color: 0xb8aa98, roughness: 0.92 });
+  const ground = buildGround(cfg, sim, uniforms);
+  const sea = buildSea(cfg, uniforms);
+  const [cliff, lipTop] = buildCliff(cfg, sim, sim.ext.mountain, rockMat);
+  const palms = buildPalms(cfg, uniforms);
+  const rocks = buildRocks(cfg, rockMat);
+  const gulls = buildGulls();
+  scene.add(ground, sea, cliff, lipTop, ...palms.meshes, rocks, gulls.group);
+  return {
+    ground,
+    sea,
+    rockMat,
+    palmTops: palms.tops,
+    height: (x, z) => groundAt(cfg, x, z),
+    update(dt, t) {
+      uniforms.uTime.value = t;
+      gulls.update(t);
+    },
+  };
+}
