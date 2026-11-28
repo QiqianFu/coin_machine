@@ -254,7 +254,7 @@ export function buildAtlas(info) {
   region('crown', (w, h) => drawCrown(ctx, w, h, info));
   region('railBack', (w, h) => drawRailBack(ctx, w, h));
   // 两翼底座的铭牌只当招牌（玩法说明在新手教程里，src/tutorial.js）
-  region('baseL', (w, h) => drawPlate(ctx, w, h, '#35e6ff', '#ff3fb4', ['◀', '▶'], '接住硬币雨', 'CATCH THE COIN RAIN'));
+  region('baseL', (w, h) => drawPlate(ctx, w, h, '#35e6ff', '#ff3fb4', ['coins'], '接住硬币雨', 'CATCH THE COIN RAIN'));
   region('baseR', (w, h) => drawPlate(ctx, w, h, '#ffc23a', '#ff3348', ['●'], '银球大奖', 'SILVER BALL JACKPOT'));
   region('crestL', (w, h) => drawCrest(ctx, w, h, '接 币 板', 'COIN RAIN', ['#0b2a7a', '#1466d8', '#35e6ff'], '#35e6ff'));
   region('crestR', (w, h) => drawCrest(ctx, w, h, '大 奖 盘', 'JACKPOT DISC', ['#7a0b2a', '#e02a4a', '#ffb020'], '#ffc23a'));
@@ -555,22 +555,13 @@ function drawPlate(ctx, w, h, c1, c2, icons, big, small) {
   neonFrame(ctx, 28, 28, w - 56, h - 56, 18, c2, 3);
   // 左边的图标
   const ix = 130;
-  if (icons.length === 2) {
-    // 两个键帽
-    icons.forEach((t, i) => {
-      const x = ix - 58 + i * 116;
-      ctx.fillStyle = '#f2f6ff';
-      ctx.beginPath();
-      ctx.roundRect(x - 48, h / 2 - 48, 96, 96, 16);
-      ctx.fill();
-      ctx.fillStyle = '#c6cfe6';
-      ctx.fillRect(x - 48, h / 2 + 30, 96, 10);
-      ctx.fillStyle = '#16122e';
-      ctx.font = `900 58px ${FONT_EN}`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(t, x, h / 2 - 4);
-    });
+  if (icons[0] === 'coins') {
+    // 一小撮金币（原来画的是 ←→ 键帽；按键说明已经挪进新手教程，机器上不再写）
+    [
+      [-46, 22, 34],
+      [40, 26, 30],
+      [-4, -18, 40],
+    ].forEach(([dx, dy, r]) => coinIcon(ctx, ix + dx, h / 2 + dy, r));
   } else {
     // 一个银球
     const rg = ctx.createRadialGradient(ix - 18, h / 2 - 20, 6, ix, h / 2, 56);
