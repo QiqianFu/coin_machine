@@ -5,19 +5,25 @@
 // 三盏全亮（rules.finale.celebrating）：飘台转快、跳一下、边上的灯带变彩虹、往外喷火花。
 // 台子下面有一道往下的光柱（全息底座），台面边上一圈「金库大奖 JACKPOT」的跑马字。
 import * as THREE from 'three';
+import { skinBodyMaterial } from './skin.js';
 
 const ORDER = ['red', 'blue', 'gold'];
 
-function ringTextTexture(text) {
+function ringTextTexture(text, skin = null) {
   const c = document.createElement('canvas');
   c.width = 1024;
   c.height = 64;
   const g = c.getContext('2d');
-  g.fillStyle = '#12061e';
+  if (skin) {
+    const grd = g.createLinearGradient(0, 0, 0, 64);
+    grd.addColorStop(0, skin.panel[0]);
+    grd.addColorStop(1, skin.panel[1]);
+    g.fillStyle = grd;
+  } else g.fillStyle = '#12061e';
   g.fillRect(0, 0, 1024, 64);
   g.font = '800 38px "PingFang SC","Microsoft YaHei",sans-serif';
   g.textBaseline = 'middle';
-  g.fillStyle = '#ffd04a';
+  g.fillStyle = skin ? skin.ink : '#ffd04a';
   const w = g.measureText(text).width + 40;
   for (let x = 10; x < 1024; x += w) g.fillText(text, x, 34);
   const tex = new THREE.CanvasTexture(c);
@@ -26,7 +32,8 @@ function ringTextTexture(text) {
   return tex;
 }
 
-export function buildFloatDeck({ scene, cfg, colors, view }) {
+// skin（可选，finaleSkin 的返回值）：台身 / 跑马字 / 边圈的配色跟着关卡主题换
+export function buildFloatDeck({ scene, cfg, colors, view, skin = null }) {
   const root = new THREE.Group();
   root.position.set(cfg.x, cfg.y, cfg.z);
   root.scale.setScalar(cfg.scale ?? 1);
@@ -37,16 +44,17 @@ export function buildFloatDeck({ scene, cfg, colors, view }) {
 
   // 台身：金属圆台 + 侧面跑马字 + 上下两圈灯带
   const R = 1.25;
-  const plate = new THREE.Mesh(new THREE.CylinderGeometry(R, R * 0.86, 0.28, 48), new THREE.MeshStandardMaterial({ color: 0x3a1c56, roughness: 0.35, metalness: 0.7 }));
+  const plate = new THREE.Mesh(new THREE.CylinderGeometry(R, R * 0.86, 0.28, 48), skinBodyMaterial(skin, { color: 0x3a1c56, roughness: 0.35, metalness: 0.7 }));
   plate.castShadow = true;
   spin.add(plate);
-  const bandTex = ringTextTexture('金库大奖 ★ VAULT JACKPOT ★');
+  const bandTex = ringTextTexture('金库大奖 ★ VAULT JACKPOT ★', skin);
   const band = new THREE.Mesh(
     new THREE.CylinderGeometry(R + 0.012, R * 0.86 + 0.012, 0.2, 64, 1, true),
     new THREE.MeshBasicMaterial({ map: bandTex, toneMapped: false }),
   );
   spin.add(band);
-  const rimMat = new THREE.MeshBasicMaterial({ color: 0xffc23a, toneMapped: false });
+  const rimMat = new THREE.MeshBasicMaterial({ color: skin ? skin.neon : 0xffc23a, toneMapped: false });
+  const rimBase = skin ? new THREE.Color(skin.neon) : new THREE.Color().setRGB(1, 0.76, 0.23);
   const rimTop = new THREE.Mesh(new THREE.TorusGeometry(R, 0.045, 8, 64), rimMat);
   rimTop.rotation.x = Math.PI / 2;
   rimTop.position.y = 0.14;
@@ -138,7 +146,7 @@ export function buildFloatDeck({ scene, cfg, colors, view }) {
         light.intensity = 10;
         if (Math.random() < dt * 8) view.burst(cfg.x, cfg.y + 0.4, cfg.z, 6, rainbow.getHex(), 4);
       } else {
-        rimMat.color.setRGB(1, 0.76, 0.23).multiplyScalar(0.7 + 0.3 * Math.sin(time * 2.5));
+        rimMat.color.copy(rimBase).multiplyScalar(0.7 + 0.3 * Math.sin(time * 2.5));
         light.intensity = 3 + 2 * (lamps ? ORDER.filter((c) => lamps[c]).length : 0);
       }
       beamMat.opacity = 0.12 + 0.05 * Math.sin(time * 3) + (celebrating ? 0.15 : 0);

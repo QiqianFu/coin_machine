@@ -3,16 +3,23 @@
 // 场景：
 //   · 熔岩沟（物理地表本身）：黑色玄武岩，中间一道发光的熔岩河，上面叠一层往下流动的熔岩光（加色混合的贴片）
 //   · 圆石：玄武岩圆顶（碰撞球露出来的部分），缝里透红光
-//   · 山体（只有画面）：左右不对称的火山锥，左肩又宽又高（嵌着显示器），右肩矮一点（玻璃金库架在上面）；
+//   · 山体（只有画面）：左右不对称的火山锥，左肩又宽又高（嵌着显示器），右肩托着玻璃金库；
 //     山脚往前包住推币机的两侧，第一层 / 第二层像是从山脚凿出来的平台
-//   · 火山口：一池发光的熔岩，前面的缺口就是熔岩沟的源头；熔岩泉（出币口）沿着缺口左右走，硬币从泉里喷出来
-//   · 断崖：崖面上一根铁轨，熔岩桶挂在轨道的滑车上左右走；崖边和山脚出口各一串追逐灯
-//   · 背景：暗红的夜空、远处两座小火山的剪影；火山口上方的红光
+//   · 火山口：一池发光的熔岩；坩埚（出币口）挂在火山口前沿一根铁轨上左右走，硬币从坩埚里的熔岩中冒出来
+//   · 断崖：一排玄武岩柱（柱状节理），中间一道熔岩瀑布从崖边泻下去接上下坡的熔岩河；崖面下半截凿了一道轨道槽，
+//     熔岩桶的滑车在槽里的铁轨上走，两头的轨道锚进崖两端的大岩块；崖脚往外收成一圈碎石坡
+//   · 金库坐在右肩的玄武岩基座上，屁股后面一根石砌烟道把漏掉的币送到柜顶的进料口；开闸后币从基座侧面的熔岩槽
+//     滑到坡顶。飘台立在左肩一组玄武岩柱顶上
+//   · 背景：暗红的夜空；火山口上方的红光
 // 推币机下半截（台面、漏币槽、前挡板）沿用核心画的，机身外壳换成玄武岩的颜色。
 import * as THREE from 'three';
-import { surfaceGeometry, heightGeometry, rockGeometry, hoopGeometry, fieldTexture, canvasTexture, valueNoise, merge, bulbs, smooth } from './terrainView.js';
+import { surfaceGeometry, heightGeometry, rockGeometry, hoopGeometry, cliffGeometry, fieldTexture, canvasTexture, valueNoise, merge, bulbs, smooth } from './terrainView.js';
 
 const TAU = Math.PI * 2;
+const hash = (a) => {
+  a = Math.sin(a * 12.9898 + 4.1) * 43758.5453;
+  return a - Math.floor(a);
+};
 
 export function volcanoView(ctx) {
   const { scene, sim, cfg, view } = ctx;
@@ -20,14 +27,12 @@ export function volcanoView(ctx) {
   const tc = T.cfg;
   const hw = tc.halfW;
   const g = cfg.geo;
+  const fin = cfg.finale || {};
   const vn = valueNoise(17);
   const group = new THREE.Group();
   scene.add(group);
 
   // ---------- 材质 ----------
-  const lavaHot = new THREE.Color(0xffb23a);
-  const lavaDeep = new THREE.Color(0xff4a10);
-
   // 熔岩沟的贴图：按世界 (x, z) 逐像素画。中线附近是熔岩河（亮），往外是结了壳的玄武岩（暗，带红色裂缝）
   const GX0 = -hw;
   const GX1 = hw;
@@ -72,7 +77,8 @@ export function volcanoView(ctx) {
     roughness: 0.82,
     metalness: 0.05,
   });
-  // 流动的熔岩光：一张沿 z 重复的条纹贴图，叠在熔岩河上往下滚
+  // 流动的熔岩光：一张沿 v 重复的条纹贴图。uv 的 v 沿「往下」递减（坡上 v = -0.35 z，崖上的瀑布 v = 0.35 y），
+  // 每帧 offset.y 增大 → 条纹往 v 小的方向走 = 往下流
   const flowTex = fieldTexture(
     128,
     256,
@@ -90,6 +96,7 @@ export function volcanoView(ctx) {
     depthWrite: false,
     toneMapped: false,
     opacity: 0.9,
+    vertexColors: true,
   });
 
   const rockMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.15, emissive: 0x401000, emissiveIntensity: 0.5 });
@@ -97,11 +104,24 @@ export function volcanoView(ctx) {
   const iron = new THREE.MeshStandardMaterial({ color: 0x3a3534, roughness: 0.45, metalness: 0.85 });
   const brass = new THREE.MeshStandardMaterial({ color: 0xd09a3a, roughness: 0.3, metalness: 1 });
   const glowMat = (c) => new THREE.MeshBasicMaterial({ color: c, toneMapped: false });
+  // 玄武岩（基座、烟道、坩埚、石框共用一张贴图）
+  const basaltTex = fieldTexture(
+    256,
+    256,
+    (u, v) => {
+      const n = vn(u * 9 + 50, v * 9, 4);
+      const k = 30 + 40 * n;
+      const crack = Math.max(0, 1 - Math.abs(vn(u * 5 + 3, v * 5, 3) - 0.5) * 22);
+      return [k + crack * 150, k * 0.85 + crack * 40, k * 0.8, 255];
+    },
+    { repeat: true },
+  );
+  const basalt = new THREE.MeshStandardMaterial({ map: basaltTex, color: 0x9a8a84, roughness: 0.85, metalness: 0.1 });
+  const lavaBright = glowMat(0xff8a2a);
 
-  // ---------- 熔岩沟（物理地表）----------
+  // ---------- 熔岩沟（物理地表；断崖那一面另画）----------
   {
-    const geo = surfaceGeometry(T);
-    // uv 换成贴图的范围
+    const geo = surfaceGeometry(T, { skipCliff: true });
     const p = geo.attributes.position;
     const uv = geo.attributes.uv;
     for (let i = 0; i < p.count; i++) {
@@ -132,17 +152,118 @@ export function volcanoView(ctx) {
     const fg = new THREE.BufferGeometry();
     fg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     fg.setAttribute('uv', new THREE.Float32BufferAttribute(fuv, 2));
-    // 两边淡出：用顶点色乘
     const col = [];
     for (let i = 0; i < pos.length; i += 3) {
       const k = gullyLava(pos[i], pos[i + 2]);
       col.push(k, k, k);
     }
     fg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    flowMat.vertexColors = true;
     const flow = new THREE.Mesh(fg, flowMat);
     flow.renderOrder = 2;
     group.add(flow);
+  }
+
+  // ---------- 断崖：玄武岩柱 + 熔岩瀑布 + 轨道槽 ----------
+  const hp = T.hoop;
+  const hoopBot = hp.y - (hp.skirt ?? 0) - hp.tube; // 熔岩桶的桶底
+  const railY = hoopBot - 0.4; // 轨道槽的中心高度（桶底下面，掉下来的硬币碰不到）
+  const railHalf = hp.amp + hp.halfX + 0.6; // 轨道的半长（两头锚进崖两端的岩块）
+  const fallX = T.meander(T.zE); // 熔岩河在崖边的位置 = 瀑布
+  {
+    const colW = 0.46;
+    const colOf = (x) => Math.floor((x + hw) / colW);
+    const recess = (x, y, t) => {
+      const ax = Math.abs(x);
+      const edge = smooth(hw, hw - 0.4, ax); // 左右两端回到崖面
+      const top = smooth(0, 0.07, t); // 崖顶回到崖边那一行
+      const bot = smooth(1, 0.84, t); // 崖脚往外收成碎石坡
+      const kf = (x + hw) / colW;
+      const k = Math.floor(kf);
+      const f = kf - k;
+      const ridge = Math.pow(Math.abs(2 * f - 1), 1.3); // 每根柱子正面是一道棱，往两边的柱缝收进去
+      let r = 0.04 + 0.12 * hash(k) + 0.15 * ridge;
+      // 熔岩桶那一截（桶的后沿埋在崖面里 0.1）：柱子收浅，桶不会悬空
+      const band = smooth(hoopBot - 0.3, hoopBot - 0.05, y);
+      r = r * (1 - band) + (0.02 + 0.05 * ridge) * band;
+      // 轨道槽
+      const slot = 1 - smooth(0.13, 0.17, Math.abs(y - railY));
+      if (ax < railHalf + 0.2) r = Math.max(r, 0.17 * slot);
+      // 熔岩瀑布的槽
+      const gr = 1 - smooth(0.3, 0.5, Math.abs(x - fallX));
+      r = Math.max(r, 0.26 * gr * smooth(0, 0.12, t));
+      return r * top * bot * edge;
+    };
+    const geo = cliffGeometry(T, {
+      recess,
+      ny: 30,
+      sub: 3,
+      color: (x, y, z, ny, nz) => {
+        const k = colOf(x);
+        const base = 0.2 + 0.1 * hash(k * 3.7);
+        // 柱子一节一节的横缝（每根柱子的节距、相位不一样）
+        const pitch = 0.42 + 0.25 * hash(k * 1.3);
+        const ph = ((y + hash(k * 5.1) * 3) / pitch) % 1;
+        const joint = ph < 0.06 ? 0.45 : 1;
+        const deep = T.zE - z; // 收进去越深越暗
+        const shade = 1 - Math.min(0.5, deep * 1.6);
+        const v = base * joint * shade;
+        // 瀑布槽里、崖脚被熔岩照红
+        const fall = 1 - smooth(0.25, 0.5, Math.abs(x - fallX));
+        const yl = T.H(x, T.zE, 'lower');
+        const heat = Math.max(fall * 0.9, smooth(yl + 0.8, yl, y) * 0.45);
+        return [v + heat * 0.85, v * 0.88 + heat * 0.3, v * 0.82 + heat * 0.05];
+      },
+    });
+    const m = new THREE.Mesh(geo, rockMat);
+    m.receiveShadow = true;
+    m.castShadow = true;
+    group.add(m);
+    view._cliffRecess = recess;
+
+    // 熔岩瀑布：贴在槽里往下流（和坡上的熔岩光同一张贴图、同一个材质）
+    const pos = [];
+    const uvs = [];
+    const col = [];
+    const nyR = 26;
+    const nxR = 6;
+    const idx = [];
+    for (let j = 0; j <= nyR; j++) {
+      const t = j / nyR;
+      for (let i = 0; i <= nxR; i++) {
+        const x = fallX - 0.34 + (0.68 * i) / nxR;
+        const yu = T.H(x, T.zE, 'upper');
+        const yl = T.H(x, T.zE, 'lower');
+        const y = yu + (yl - yu) * t + 0.02;
+        const z = T.zE - Math.max(0, recess(x, y, t) - 0.07) + 0.015;
+        pos.push(x, y, z);
+        uvs.push((x - fallX) / 0.68 + 0.5, y * 0.35);
+        const k = 1 - smooth(0.18, 0.34, Math.abs(x - fallX));
+        col.push(k, k, k);
+      }
+    }
+    for (let j = 0; j < nyR; j++) {
+      for (let i = 0; i < nxR; i++) {
+        const a = j * (nxR + 1) + i;
+        const b = a + nxR + 1;
+        idx.push(a, b, a + 1, a + 1, b, b + 1);
+      }
+    }
+    const fg = new THREE.BufferGeometry();
+    fg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    fg.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    fg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    fg.setIndex(idx);
+    // 底下垫一层不透明的亮熔岩（瀑布本身），上面叠流动的光
+    const under = new THREE.Mesh(fg, new THREE.MeshBasicMaterial({ color: 0xff5a10, toneMapped: false, vertexColors: true }));
+    group.add(under);
+    const fall = new THREE.Mesh(fg, flowMat);
+    fall.renderOrder = 2;
+    fall.position.z = 0.004;
+    group.add(fall);
+    // 瀑布落到崖脚溅起的光
+    const splash = new THREE.PointLight(0xff6a20, 16, 5, 1.6);
+    splash.position.set(fallX, T.H(fallX, T.zE, 'lower') + 0.4, T.zE + 0.6);
+    group.add(splash);
   }
 
   // ---------- 圆石 ----------
@@ -164,22 +285,34 @@ export function volcanoView(ctx) {
     }
   }
 
-  // ---------- 谷壁顶上的大石头（只有画面，球心在谷壁外侧，打破熔岩沟两边笔直的边）----------
+  // ---------- 大石头（只有画面）：谷壁顶上一溜，断崖两端各一堆（轨道锚在里面），崖脚两边的碎石 ----------
   {
     const list = [];
-    const rr = (a) => {
-      a = Math.sin(a * 12.9898) * 43758.5453;
-      return a - Math.floor(a);
-    };
     for (const s of [-1, 1]) {
       let z = T.zTop + 0.2;
       let k = 0;
       while (z < T.zF - 0.2) {
-        const r = 0.45 + 0.4 * rr(k * 3.1 + s);
-        const x = s * (hw + r * 0.75 + 0.05);
-        list.push({ x, y: T.H(s * hw, z) - r * 0.15, z, r });
-        z += 0.55 + 0.9 * rr(k * 7.7 + s * 2);
+        const r = 0.45 + 0.4 * hash(k * 3.1 + s);
+        // 断崖那一段让给崖端的岩块
+        if (Math.abs(z - T.zE) > 0.6) list.push({ x: s * (hw + r * 0.75 + 0.05), y: T.H(s * hw, z) - r * 0.15, z, r });
+        z += 0.55 + 0.9 * hash(k * 7.7 + s * 2);
         k++;
+      }
+      // 崖端的岩块：从崖底一直摞到崖顶，内侧不超过 x = ±(hw - 0.4)（筐和轨道都在里面）
+      const yl = T.H(s * hw, T.zE, 'lower');
+      const yu = T.H(s * hw, T.zE, 'upper');
+      const stack = [
+        { dx: 0.55, dy: 0.25, dz: 0.25, r: 0.75 },
+        { dx: 0.75, dy: 0.55 * (yu - yl), dz: 0.0, r: 0.7 },
+        { dx: 0.65, dy: yu - yl - 0.1, dz: -0.15, r: 0.6 },
+        { dx: 1.25, dy: 0.5, dz: 0.55, r: 0.55 },
+      ];
+      for (const b of stack) list.push({ x: s * (hw + b.dx), y: yl + b.dy, z: T.zE + b.dz, r: b.r });
+      // 崖脚的碎石（只在两边，中间是硬币落下来的地方）
+      for (let i = 0; i < 4; i++) {
+        const x = s * (hw - 0.55 - i * 0.22);
+        const z = T.zE + 0.12 + 0.12 * hash(i * 9 + s);
+        list.push({ x, y: T.H(x, z, 'lower') - 0.05, z, r: 0.14 + 0.06 * hash(i * 4 + s) });
       }
     }
     const geo = rockGeometry(list, {
@@ -229,15 +362,18 @@ export function volcanoView(ctx) {
     const bot = g.kicker.topY - 0.05 - g.basket.y;
     return { w: 8 * k, y0: scr.y + bot * k, y1: scr.y + top * k };
   })();
+  // 熔岩沟里的一点算上坡还是下坡：断崖那一行（z = zE）算下坡，网格在 zE 前后各有一行（zRows），崖顶 / 崖底都对得上
+  const partAt = (z) => (z < T.zE - 1e-4 ? 'upper' : 'lower');
   const V = (x, z) => {
     const ax = Math.abs(x);
     let y;
     if (z >= T.zTop && z <= T.zF && ax <= hw + 1e-6) {
       // 熔岩沟：物理地表画在上面，这里压低藏起来（只在边上那一列和地表重合）
-      y = ax >= hw - 1e-6 ? T.H(x, z) : T.H(x, z) - 0.45;
+      // 断崖后面 0.6 以内按下坡算：藏起来的这层台阶退到崖面凹进去最深的地方后面，不挡住崖面
+      y = ax >= hw - 1e-6 ? T.H(x, z, partAt(z)) : T.H(x, z, z > T.zE - 0.6 ? 'lower' : 'upper') - 0.45;
     } else if (z >= T.zTop - 0.02 && z <= T.zF && ax > hw) {
       // 肩部：从谷壁顶接出去，不低于谷壁顶往外缓缓落下
-      const he = T.H(Math.sign(x) * hw, z);
+      const he = T.H(Math.sign(x) * hw, z, partAt(z));
       const d = ax - hw;
       y = Math.max(Math.min(cone(x, z), he + 2.4 * d), he - 0.8 * d * d);
     } else if (z < T.zTop && z > T.zTop - 0.9 && ax <= hw + 0.6) {
@@ -247,15 +383,14 @@ export function volcanoView(ctx) {
     } else {
       y = cone(x, z);
     }
-    if (z > T.zF) {
-      // 推币机前面：机身那一块不画；两边的山脚往前包过来，越往前越低
-      if (ax < g.halfW + g.sideT + 0.42 && z > T.zF + 0.02) return null;
+    if (z > T.zF + 1e-4) {
+      // 推币机前面：机身（两侧墙到 ±(halfW + sideT)）那一块不画；两边的山脚往前包过来，越往前越低
+      if (ax < g.halfW + g.sideT + 0.02) return null;
       y = Math.min(y, cone(x, T.zF) - 2.6 * (z - T.zF));
       if (ax < 7.3) y = Math.min(y, g.sideH + 0.4 + (ax - 5.6) * 1.2);
     }
-    // 显示器前面挖平（不挡屏幕）
+    // 显示器前面挖出一块平台（不挡屏幕）：离屏幕越远越低
     if (scrBox) {
-      // 屏幕前面挖出一块平台（不挡屏幕）：离屏幕越远越低
       const ex = Math.max(0, Math.abs(x - scr.x) - scrBox.w / 2 - 0.4);
       if (z > scr.z - 0.9 && z < scr.z + 4) y = Math.min(y, scrBox.y0 - 0.25 - Math.max(0, z - scr.z) * 0.5 + ex * 2.2);
     }
@@ -269,6 +404,8 @@ export function volcanoView(ctx) {
     const geo = heightGeometry(V, box, {
       nx,
       nz,
+      // 断崖前后、山脚出口这几处高度突变，必须正好有一行网格
+      zRows: [T.zE - 0.6, T.zE - 0.002, T.zE, T.zF, T.zF + 0.002],
       color: (x, y, z, ny) => {
         const n = vn(x * 0.9, z * 0.9, 4);
         const k = 0.07 + 0.09 * n + 0.04 * ny;
@@ -300,8 +437,37 @@ export function volcanoView(ctx) {
     m.castShadow = true;
     group.add(m);
   }
+  // 山脚出口两边：山体在 z = zF 处断开（前面是推币机的侧墙），断口用一面岩壁封上，从侧墙顶一直到山体表面；
+  // 侧墙外面那一条（halfW + sideT 以外）一直封到地面。否则从斜上方能透过断口看到山体背面 / 后面的海
+  {
+    const parts = [];
+    for (const s of [-1, 1]) {
+      const pos = [];
+      const xs = [];
+      for (let x = hw; x <= g.halfW + g.sideT + 0.6; x += 0.1) xs.push(x);
+      for (let i = 0; i < xs.length - 1; i++) {
+        const quad = [xs[i], xs[i + 1]].map((ax) => {
+          const top = V(s * ax, T.zF) ?? 0;
+          const bot = ax < g.halfW + g.sideT ? g.sideH - 0.05 : -3.6;
+          return [s * ax, top, bot];
+        });
+        const z = T.zF + 0.001;
+        const [a, b] = quad;
+        // 法线朝 +z
+        if (s > 0) pos.push(a[0], a[1], z, a[0], a[2], z, b[0], b[1], z, b[0], b[1], z, a[0], a[2], z, b[0], b[2], z);
+        else pos.push(b[0], b[1], z, b[0], b[2], z, a[0], a[1], z, a[0], a[1], z, b[0], b[2], z, a[0], a[2], z);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      geo.computeVertexNormals();
+      parts.push(geo);
+    }
+    const cap = new THREE.Mesh(merge(parts), basalt);
+    cap.receiveShadow = true;
+    group.add(cap);
+  }
 
-  // ---------- 火山口的熔岩池 + 熔岩泉（出币口）----------
+  // ---------- 火山口的熔岩池 ----------
   const lavaPoolTex = fieldTexture(
     256,
     256,
@@ -325,55 +491,111 @@ export function volcanoView(ctx) {
     group.add(light);
     view._volcanoLight = light;
   }
-  // 熔岩泉：一团会冒泡的熔岩，跟着出币口走
-  const fountain = new THREE.Group();
+
+  // ---------- 出币口：火山口前沿一根铁轨上挂着的熔岩坩埚 ----------
+  // 坩埚口朝前上方倾斜（前沿压低，硬币从熔岩里冒出来、越过前沿落到坡顶）；里面看得见坩埚的内壁和一池熔岩，不是空的
+  const vt = T.vent;
+  const crucible = new THREE.Group();
+  const cruRail = { y: vt.y + 0.95, z: vt.z - 0.72, half: vt.amp + 1.0 };
   {
-    const blobMat = new THREE.MeshBasicMaterial({ map: lavaPoolTex, toneMapped: false, color: 0xffd090 });
-    const blob = new THREE.Mesh(new THREE.SphereGeometry(0.62, 20, 14), blobMat);
-    blob.scale.set(1.15, 0.75, 1);
-    fountain.add(blob);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.09, 8, 28), glowMat(0xff8a20));
-    ring.rotation.x = Math.PI / 2;
-    ring.position.y = -0.3;
-    fountain.add(ring);
-    const halo = new THREE.Sprite(
-      new THREE.SpriteMaterial({
-        map: canvasTexture(64, 64, (c, w, h) => {
-          const gr = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
-          gr.addColorStop(0, 'rgba(255,200,90,1)');
-          gr.addColorStop(0.35, 'rgba(255,110,20,0.55)');
-          gr.addColorStop(1, 'rgba(255,60,0,0)');
-          c.fillStyle = gr;
-          c.fillRect(0, 0, w, h);
-        }),
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        transparent: true,
-      }),
-    );
-    halo.scale.set(3.2, 2.4, 1);
-    halo.position.y = 0.2;
-    fountain.add(halo);
-    fountain.userData = { blob, ring, halo };
-    group.add(fountain);
+    const tilt = 0.4; // 往前倾（弧度）
+    const body = new THREE.Group();
+    body.position.set(0, vt.y - 0.1, vt.z - 0.12);
+    body.rotation.x = tilt;
+    crucible.add(body);
+    // 外壁 → 口沿 → 内壁（一条轮廓线旋转出来，双面）
+    const prof = [
+      [0.0, -0.62],
+      [0.3, -0.62],
+      [0.42, -0.52],
+      [0.5, -0.3],
+      [0.53, -0.05],
+      [0.54, 0.02],
+      [0.49, 0.04],
+      [0.45, 0.0],
+      [0.43, -0.2],
+      [0.36, -0.4],
+      [0.0, -0.45],
+    ].map(([r, y]) => new THREE.Vector2(r, y));
+    const shell = new THREE.Mesh(new THREE.LatheGeometry(prof, 28), new THREE.MeshStandardMaterial({ map: basaltTex, color: 0x6a5a54, roughness: 0.55, metalness: 0.5, side: THREE.DoubleSide, emissive: 0x3a0c00, emissiveIntensity: 0.6 }));
+    shell.castShadow = true;
+    body.add(shell);
+    // 口沿一圈烧红的铁箍
+    const lip = new THREE.Mesh(new THREE.TorusGeometry(0.515, 0.04, 8, 32), lavaBright);
+    lip.rotation.x = Math.PI / 2;
+    lip.position.y = 0.025;
+    body.add(lip);
+    // 坩埚里的熔岩（比口沿低 0.1，看得见一圈内壁）
+    const melt = new THREE.Mesh(new THREE.CircleGeometry(0.44, 28), new THREE.MeshBasicMaterial({ map: lavaPoolTex, toneMapped: false, color: 0xffe0a0 }));
+    melt.rotation.x = -Math.PI / 2;
+    melt.position.y = -0.1;
+    body.add(melt);
+    // 两边的耳朵 + 吊架：挂到后面的铁轨上
+    const yokeParts = [];
+    for (const s of [-1, 1]) {
+      const ear = new THREE.BoxGeometry(0.12, 0.16, 0.16);
+      ear.translate(s * 0.56, -0.12, 0);
+      yokeParts.push(ear);
+    }
+    body.add(new THREE.Mesh(merge(yokeParts), iron));
+    // 吊架（世界里的方向，不跟着坩埚倾斜）：两根斜杆从坩埚两耳到轨道上的滑车
+    const ear = (s) => new THREE.Vector3(s * 0.56, -0.12, 0).applyEuler(body.rotation).add(body.position);
+    for (const s of [-1, 1]) {
+      const a = ear(s);
+      const b = new THREE.Vector3(s * 0.32, cruRail.y - 0.06, cruRail.z);
+      const len = a.distanceTo(b);
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.07, len, 0.07), iron);
+      bar.position.copy(a).add(b).multiplyScalar(0.5);
+      bar.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+      crucible.add(bar);
+    }
+    const trolley = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.14, 0.16), iron);
+    trolley.position.set(0, cruRail.y - 0.04, cruRail.z);
+    crucible.add(trolley);
+    for (const s of [-1, 1]) {
+      const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.05, 14), brass);
+      wh.rotation.x = Math.PI / 2;
+      wh.position.set(s * 0.28, cruRail.y + 0.08, cruRail.z + 0.1);
+      crucible.add(wh);
+    }
+    const glow = new THREE.PointLight(0xff7a20, 6, 3, 1.6);
+    glow.position.set(0, vt.y + 0.5, vt.z + 0.2);
+    crucible.add(glow);
+    group.add(crucible);
+    crucible.userData = { lip, melt };
+    // 铁轨：横跨火山口前沿，两头立着玄武岩柱
+    const parts = [];
+    const bar = new THREE.BoxGeometry(2 * cruRail.half, 0.09, 0.1);
+    bar.translate(vt.x0, cruRail.y, cruRail.z);
+    parts.push(bar);
+    group.add(new THREE.Mesh(merge(parts), iron));
+    const posts = [];
+    for (const s of [-1, 1]) {
+      const x = vt.x0 + s * cruRail.half;
+      const y0 = Math.min(V(x, cruRail.z) ?? cruRail.y - 2, cruRail.y - 1) - 0.6;
+      const h = cruRail.y + 0.25 - y0;
+      const p = new THREE.CylinderGeometry(0.2, 0.26, h, 6);
+      p.translate(x, y0 + h / 2, cruRail.z);
+      posts.push(p);
+    }
+    const pm = new THREE.Mesh(merge(posts), basalt);
+    pm.castShadow = true;
+    group.add(pm);
   }
 
-  // ---------- 断崖上的铁轨 + 熔岩桶 ----------
-  const hp = T.hoop;
+  // ---------- 熔岩桶：滑车在崖面轨道槽里的铁轨上走 ----------
   const bucket = new THREE.Group();
   const bucketHot = glowMat(0xff7a1a);
   {
-    // 铁轨：崖面上一根横梁，几个铆在崖上的托架
-    const railY = hp.y + hp.tube + 0.32;
-    const railZ = T.zE + 0.07;
-    const railLen = 2 * (hp.amp + hp.halfX + 0.5);
+    const railZ = T.zE - 0.09;
     const parts = [];
-    const bar = new THREE.BoxGeometry(railLen, 0.09, 0.1);
+    const bar = new THREE.BoxGeometry(2 * railHalf, 0.08, 0.08);
     bar.translate(hp.x0, railY, railZ);
     parts.push(bar);
-    for (let k = -3; k <= 3; k++) {
-      const b = new THREE.BoxGeometry(0.12, 0.32, 0.12);
-      b.translate(hp.x0 + (k * railLen) / 7, railY - 0.08, T.zE + 0.02);
+    // 托架：铆在槽底
+    for (let k = -4; k <= 4; k++) {
+      const b = new THREE.BoxGeometry(0.1, 0.2, 0.1);
+      b.translate(hp.x0 + (k * railHalf) / 4.5, railY - 0.06, T.zE - 0.13);
       parts.push(b);
     }
     const rail = new THREE.Mesh(merge(parts), iron);
@@ -381,25 +603,32 @@ export function volcanoView(ctx) {
     group.add(rail);
     // 轨道两头的限位块（发光）
     for (const s of [-1, 1]) {
-      const stop = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.26, 0.16), glowMat(0xffb040));
-      stop.position.set(hp.x0 + (s * railLen) / 2, railY, railZ + 0.02);
+      const stop = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.2, 0.12), glowMat(0xffb040));
+      stop.position.set(hp.x0 + s * (railHalf - 0.25), railY, railZ + 0.02);
       group.add(stop);
     }
 
-    // 熔岩桶：圈口（和碰撞的圈管同一条中心线）+ 桶壁 + 外面的铁箍；桶里一层发光的熔岩（在桶口下面 0.3，硬币从上面穿过去）
+    // 熔岩桶：圈口（和碰撞的圈管同一条中心线）+ 桶壁
     const [rim, skirt] = hoopGeometry(hp, { skirt: hp.skirt });
     const rimMesh = new THREE.Mesh(rim, bucketHot);
     const wall = new THREE.Mesh(skirt, new THREE.MeshStandardMaterial({ color: 0x2b2624, roughness: 0.5, metalness: 0.8, side: THREE.DoubleSide, emissive: 0x501000, emissiveIntensity: 0.5 }));
     wall.castShadow = true;
     bucket.add(rimMesh, wall);
-    // 滑车：桶后沿伸上去两根吊臂挂在轨道上，顶上两个轮子
+    // 滑车：轨道上一个小车，两根托臂从桶的后沿底下伸下来接到车上
+    const local = (y, z) => [y - hp.y, z - hp.z];
+    const [ty, tz] = local(railY, railZ);
+    const car = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.16, 0.12), iron);
+    car.position.set(0, ty + 0.11, tz);
+    bucket.add(car);
     for (const s of [-1, 1]) {
-      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.08, railY - hp.y, 0.08), iron);
-      arm.position.set(s * (hp.halfX - 0.15), (railY - hp.y) / 2, -hp.halfZ + 0.02 + 0.06);
-      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.06, 14), brass);
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.05, 12), brass);
       wheel.rotation.x = Math.PI / 2;
-      wheel.position.set(s * (hp.halfX - 0.15), railY - hp.y + 0.1, -hp.halfZ + 0.1);
-      bucket.add(arm, wheel);
+      wheel.position.set(s * 0.3, ty + 0.06, tz + 0.07);
+      bucket.add(wheel);
+      const armH = -hp.skirt - (ty + 0.11);
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.07, armH, 0.07), iron);
+      arm.position.set(s * (hp.halfX - 0.14), ty + 0.11 + armH / 2, -hp.halfZ + 0.05);
+      bucket.add(arm);
     }
     // 桶身前面的小灯（进筐时闪）
     const lamps = [];
@@ -450,7 +679,7 @@ export function volcanoView(ctx) {
     group.add(sign);
   }
 
-  // ---------- 显示器的黑曜石碑 ----------
+  // ---------- 显示器的石碑：玄武岩碑身 + 一圈凿出来的石框，框缝里透熔岩光 ----------
   if (scr) {
     const s = scr.scale ?? 0.5;
     const w = 8 * s + 0.5;
@@ -459,29 +688,188 @@ export function volcanoView(ctx) {
     const h = (top - bot) * s + 0.5;
     const cy = ((top + bot) / 2) * s;
     const slab = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.6), new THREE.MeshStandardMaterial({ color: 0x0c0a0e, roughness: 0.18, metalness: 0.4 }));
-    body.position.set(0, cy, -0.32);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(w + 0.2, h + 0.3, 0.7), basalt);
+    body.position.set(0, cy + 0.05, -0.37);
     body.castShadow = true;
     slab.add(body);
-    // 发光的边框
-    const edge = glowMat(0xff6a1a);
+    // 石框：四条粗石条（上面一条带个三角楣），比屏幕凸出一点
+    const frame = [];
+    const fw = 0.28;
     for (const [ex, ey, ew, eh] of [
-      [0, cy + h / 2 - 0.05, w, 0.1],
-      [0, cy - h / 2 + 0.05, w, 0.1],
-      [-w / 2 + 0.05, cy, 0.1, h],
-      [w / 2 - 0.05, cy, 0.1, h],
+      [0, cy + h / 2 - fw / 2 + 0.05, w + 0.2, fw],
+      [0, cy - h / 2 + fw / 2 - 0.05, w + 0.2, fw],
+      [-w / 2 + fw / 2 - 0.05, cy, fw, h],
+      [w / 2 - fw / 2 + 0.05, cy, fw, h],
     ]) {
-      const e = new THREE.Mesh(new THREE.BoxGeometry(ew, eh, 0.06), edge);
-      e.position.set(ex, ey, 0.0);
-      slab.add(e);
+      const e = new THREE.BoxGeometry(ew, eh, 0.18);
+      e.translate(ex, ey, 0.04);
+      frame.push(e);
     }
+    const ped = new THREE.CylinderGeometry(0.01, (w + 0.4) / 2, 0.6, 3, 1);
+    ped.rotateZ(0);
+    ped.scale(1, 1, 0.4);
+    ped.rotateY(Math.PI / 6 + Math.PI / 2);
+    ped.translate(0, cy + h / 2 + 0.33, -0.05);
+    frame.push(ped);
+    slab.add(new THREE.Mesh(merge(frame), basalt));
+    // 框缝里一道细熔岩光
+    const seam = [];
+    for (const [ex, ey, ew, eh] of [
+      [0, cy + h / 2 - fw - 0.0, w - 2 * fw + 0.1, 0.035],
+      [0, cy - h / 2 + fw + 0.0, w - 2 * fw + 0.1, 0.035],
+      [-w / 2 + fw, cy, 0.035, h - 2 * fw + 0.1],
+      [w / 2 - fw, cy, 0.035, h - 2 * fw + 0.1],
+    ]) {
+      const e = new THREE.BoxGeometry(ew, eh, 0.05);
+      e.translate(ex, ey, 0.02);
+      seam.push(e);
+    }
+    slab.add(new THREE.Mesh(merge(seam), lavaBright));
     slab.position.copy(view.screen.group.position);
     slab.rotation.copy(view.screen.group.rotation);
     group.add(slab);
-    view.screen.group.position.z += 0.0;
   }
 
-  // ---------- 背景：暗红夜空 + 远处的火山剪影 ----------
+  // ---------- 金库的玄武岩基座、进料烟道、出币的熔岩槽（金库本身由核心画，见 common/vaultView.js）----------
+  const vgeo = sim.vault && sim.vault.geo;
+  if (vgeo) {
+    const t = vgeo.wallT;
+    const baseW = vgeo.w + 2 * t + 0.16;
+    const baseD = vgeo.d + 2 * t + 0.16;
+    const by0 = vgeo.gateY - 0.45; // 金库底座的下沿
+    const PW = baseW + 0.4;
+    const PD = baseD + 0.4;
+    let ground = Infinity;
+    for (let i = 0; i <= 6; i++) for (let j = 0; j <= 4; j++) ground = Math.min(ground, V(vgeo.x - PW / 2 + (PW * i) / 6, vgeo.z - PD / 2 + (PD * j) / 4) ?? ground);
+    const y0 = ground - 0.6;
+    const plinth = new THREE.BoxGeometry(PW, by0 - y0, PD);
+    plinth.translate(vgeo.x, (by0 + y0) / 2, vgeo.z);
+    const pm = new THREE.Mesh(plinth, basalt);
+    pm.castShadow = true;
+    pm.receiveShadow = true;
+    group.add(pm);
+    // 基座顶上一圈熔岩缝
+    const seam = new THREE.BoxGeometry(PW + 0.02, 0.05, PD + 0.02);
+    seam.translate(vgeo.x, by0 - 0.12, vgeo.z);
+    group.add(new THREE.Mesh(seam, lavaBright));
+    // 基座脚下的乱石
+    const rl = [];
+    for (let k = 0; k < 9; k++) {
+      const a = (k / 9) * TAU + hash(k) * 0.4;
+      const x = vgeo.x + Math.cos(a) * (PW / 2 + 0.1);
+      const z = vgeo.z + Math.sin(a) * (PD / 2 + 0.1);
+      rl.push({ x, y: (V(x, z) ?? ground) + 0.05, z, r: 0.35 + 0.25 * hash(k * 3) });
+    }
+    const rg = rockGeometry(rl, { seed: 13, jag: 0.25, color: (x, y, z) => { const k = 0.1 + 0.07 * vn(x * 3, z * 3, 2); return [k * 1.1, k * 0.9, k * 0.85]; } });
+    const rm = new THREE.Mesh(rg, rockMat);
+    rm.castShadow = true;
+    group.add(rm);
+
+    // 进料烟道：漏掉的币（看不见地）从山里顺着金库背后这根石砌烟道上去，拐到柜顶，从烟道口掉进进料口。
+    // 烟道沿提升管的路径（lift.riser）画，所以硬币出现的地方正好在烟道口
+    if (fin.lift && fin.lift.hidden) {
+      const R = sim.vault.riserPts.filter((p) => p.y > by0 - 0.5);
+      const curve = new THREE.CatmullRomCurve3(R.map((p) => new THREE.Vector3(p.x, p.y, p.z)), false, 'centripetal');
+      const fm = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, 0.34, 6, false), new THREE.MeshStandardMaterial({ map: basaltTex, color: 0x9a8a84, roughness: 0.85, metalness: 0.1, side: THREE.DoubleSide }));
+      fm.castShadow = true;
+      group.add(fm);
+      // 口里一圈红光（看进去是有东西的）+ 烧红的口沿
+      const end = curve.getPointAt(1);
+      const tg = curve.getTangentAt(1);
+      const glowIn = new THREE.Mesh(new THREE.CircleGeometry(0.3, 6), new THREE.MeshBasicMaterial({ color: 0xff6a1a, toneMapped: false, side: THREE.DoubleSide }));
+      glowIn.position.copy(end).addScaledVector(tg, -0.35);
+      glowIn.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), tg);
+      group.add(glowIn);
+      const lipR = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.05, 6, 6), lavaBright);
+      lipR.position.copy(end);
+      lipR.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), tg);
+      group.add(lipR);
+      // 几道铁箍
+      const bands = [];
+      for (let u = 0.08; u < 0.8; u += 0.11) {
+        const b = new THREE.TorusGeometry(0.37, 0.05, 6, 6);
+        b.lookAt(curve.getTangentAt(u));
+        const p = curve.getPointAt(u);
+        b.translate(p.x, p.y, p.z);
+        bands.push(b);
+      }
+      group.add(new THREE.Mesh(merge(bands), iron));
+    }
+
+    // 出币的熔岩槽：从基座侧面的口子出来，沿出币路径落到坡顶（硬币在槽里看得见，管子不画：pour.tube = false）
+    if (fin.pour && fin.pour.tube === false && !fin.pour.hidden) {
+      const P = sim.vault.pourPts.filter((p) => Math.abs(p.x - vgeo.x) > PW / 2 - 0.1 || Math.abs(p.z - vgeo.z) > PD / 2 - 0.1);
+      const floor = [];
+      const walls = [];
+      const glows = [];
+      const up = new THREE.Vector3(0, 1, 0);
+      for (let i = 0; i < P.length - 1; i++) {
+        const a = new THREE.Vector3(P[i].x, P[i].y, P[i].z);
+        const b = new THREE.Vector3(P[i + 1].x, P[i + 1].y, P[i + 1].z);
+        const d = b.clone().sub(a);
+        const len = d.length() + 0.06;
+        const mid = a.clone().add(b).multiplyScalar(0.5);
+        const fwd = d.clone().normalize();
+        const side = new THREE.Vector3().crossVectors(fwd, up).normalize();
+        const n = new THREE.Vector3().crossVectors(side, fwd).normalize();
+        const basis = new THREE.Matrix4().makeBasis(side, n, fwd);
+        const put = (geo, ox, oy) => {
+          geo.applyMatrix4(basis);
+          geo.translate(mid.x + side.x * ox + n.x * oy, mid.y + side.y * ox + n.y * oy, mid.z + side.z * ox + n.z * oy);
+          return geo;
+        };
+        floor.push(put(new THREE.BoxGeometry(0.78, 0.14, len), 0, -0.49));
+        for (const s of [-1, 1]) walls.push(put(new THREE.BoxGeometry(0.12, 0.62, len), s * 0.33, -0.17));
+        glows.push(put(new THREE.BoxGeometry(0.4, 0.02, len), 0, -0.41));
+      }
+      const tm = new THREE.Mesh(merge([...floor, ...walls]), basalt);
+      tm.castShadow = true;
+      group.add(tm);
+      group.add(new THREE.Mesh(merge(glows), lavaBright));
+      // 基座上出币的口子：一块发红光的方洞
+      const q = P[0];
+      const hole = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.7), new THREE.MeshBasicMaterial({ color: 0x3a0800, toneMapped: false }));
+      hole.rotation.y = -Math.PI / 2;
+      hole.position.set(vgeo.x - PW / 2 - 0.005, q.y - 0.12, q.z);
+      group.add(hole);
+      // 槽底下的一根石墩（悬空的东西要有支撑）
+      const mid = P[Math.floor(P.length / 2)];
+      const gy = V(mid.x, mid.z) ?? mid.y - 2;
+      if (mid.y - 0.6 > gy) {
+        const pier = new THREE.CylinderGeometry(0.22, 0.3, mid.y - 0.5 - gy + 0.4, 6);
+        pier.translate(mid.x, (mid.y - 0.5 + gy - 0.4) / 2, mid.z);
+        group.add(new THREE.Mesh(pier, basalt));
+      }
+    }
+  }
+
+  // ---------- 飘台的玄武岩柱台（飘台本身由核心画，悬在柱顶的熔岩池上方）----------
+  if (fin.deck) {
+    const d = fin.deck;
+    const topY = d.y - 0.45;
+    const cols = [];
+    const gy = V(d.x, d.z) ?? topY - 3;
+    for (let k = 0; k < 7; k++) {
+      const a = (k / 6) * TAU;
+      const r = k === 6 ? 0 : 0.62;
+      const x = d.x + Math.cos(a) * r;
+      const z = d.z + Math.sin(a) * r;
+      const h = topY - gy + 0.6 - (k === 6 ? 0 : 0.12 + 0.25 * hash(k * 2.3));
+      const c = new THREE.CylinderGeometry(0.36, 0.38, h, 6);
+      c.translate(x, gy - 0.6 + h / 2, z);
+      cols.push(c);
+    }
+    const cm = new THREE.Mesh(merge(cols), basalt);
+    cm.castShadow = true;
+    cm.receiveShadow = true;
+    group.add(cm);
+    const pool = new THREE.Mesh(new THREE.CircleGeometry(0.42, 6), new THREE.MeshBasicMaterial({ map: lavaPoolTex, toneMapped: false }));
+    pool.rotation.x = -Math.PI / 2;
+    pool.position.set(d.x, topY + 0.005, d.z);
+    group.add(pool);
+  }
+
+  // ---------- 背景：暗红夜空 ----------
   {
     const sky = new THREE.Mesh(
       new THREE.SphereGeometry(160, 32, 16),
@@ -508,15 +896,9 @@ export function volcanoView(ctx) {
   // ---------- 推币机下半截换皮：机身外壳换成玄武岩 ----------
   {
     const M = view.mats;
-    const basalt = fieldTexture(256, 256, (u, v) => {
-      const n = vn(u * 9 + 50, v * 9, 4);
-      const k = 30 + 40 * n;
-      const crack = Math.max(0, 1 - Math.abs(vn(u * 5 + 3, v * 5, 3) - 0.5) * 22);
-      return [k + crack * 150, k * 0.85 + crack * 40, k * 0.8, 255];
-    }, { repeat: true });
     for (const k of ['wall', 'shell', 'dark']) {
       M[k].color.set(k === 'dark' ? 0x5a4c48 : 0x8a7a74);
-      M[k].map = basalt;
+      M[k].map = basaltTex;
       M[k].roughness = 0.85;
       M[k].metalness = 0.1;
       M[k].needsUpdate = true;
@@ -568,7 +950,7 @@ export function volcanoView(ctx) {
     onEvent(e) {
       if (e.type === 'drop') {
         const p = sim.ext.ventPos();
-        view.burst(p.x, p.y + 0.2, p.z, e.who === 'player' ? 6 : 4, 0xff8a30, 2.6);
+        view.burst(p.x, p.y + 0.1, p.z, e.who === 'player' ? 6 : 4, 0xff8a30, 2.6);
       } else if (e.type === 'basket') {
         flash = 1;
         view.burst(e.x, e.y + 0.3, e.z, 26, 0xff9a3c, 5);
@@ -577,19 +959,17 @@ export function volcanoView(ctx) {
     update(dt, rules) {
       const t = view.time;
       const sb = rules ? rules.superBlend : 0;
-      // 熔岩流动、脉动
-      flowTex.offset.y = (flowTex.offset.y - dt * 0.55) % 1;
+      // 熔岩往下流（offset 增大 = 条纹往「下」走，见 flowTex 的注释）、脉动
+      flowTex.offset.y = (flowTex.offset.y + dt * 0.55) % 1;
       lavaPoolTex.offset.set(Math.sin(t * 0.13) * 0.2, (t * 0.03) % 1);
       gullyMat.emissiveIntensity = 1.0 + 0.18 * Math.sin(t * 1.7) + 0.5 * sb;
       mountainMat.emissiveIntensity = 0.8 + 0.3 * Math.sin(t * 0.9 + 1) + 0.6 * sb;
       if (view._volcanoLight) view._volcanoLight.intensity = 55 + 12 * Math.sin(t * 3.1) + 8 * Math.sin(t * 7.3);
-      // 熔岩泉跟着出币口
+      // 坩埚跟着出币口
       const vp = sim.ext.ventPos();
-      fountain.position.set(vp.x, vp.y - 0.35, vp.z);
-      const u = fountain.userData;
-      const bob = 1 + 0.12 * Math.sin(t * 9) + 0.08 * Math.sin(t * 13.7);
-      u.blob.scale.set(1.15 * bob, 0.75 / bob, 1 * bob);
-      u.halo.material.opacity = 0.75 + 0.25 * Math.sin(t * 6);
+      crucible.position.x = vp.x;
+      const cu = crucible.userData;
+      cu.melt.position.y = -0.1 + 0.012 * Math.sin(t * 7);
       // 熔岩桶跟着物理的筐走
       bucket.position.x = sim.ext.hoop.x;
       flash = Math.max(0, flash - dt * 1.8);
