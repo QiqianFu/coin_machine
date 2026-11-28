@@ -1,7 +1,7 @@
 // 第五关（硬币暴雨机）的画面扩展：入口里的 view = (ctx) => createM5View(ctx)。只读 sim / sim.ext / rules 的状态。
 //
 // 整台机器是三联的（机身的固定部分在 cabinet.js，贴图在 art.js，造几何体的小工具在 kit.js）：
-//   中间   推币机本体。这里画：推板前端带 3 个洞的斜坡（跟着推板走）、固定在左边的进币轨（inlet.js：照第三关款式的进币盒 + 共用的 CoinRailView + 斜撑）
+//   中间   推币机本体。这里画：推板前端带 3 个洞的斜坡（跟着推板走）、后面的雪山（mountain.js：山体、冰沟、冰崖、雪炮、显示器）
 //   左翼   接币板：背板、钉子、导流斜板、前玻璃、篮子、硬币雨、板顶的计数牌
 //   右翼   大奖盘：碗、带洞的转盘、盘沿下跟着转的奖牌环、玻璃罩、漏斗、储球斗和往下的进球管、球
 //   灯     机身上一串串的灯泡（一个 InstancedMesh，靠改每颗的颜色做追逐）、霓虹管、两盏不投影的点光源
@@ -14,9 +14,10 @@
 import * as THREE from 'three';
 import { CatchBoard } from './board.js';
 import { buildCabinet, WING } from './cabinet.js';
-import { buildInlet } from './inlet.js';
+import { buildMountain } from './mountain.js';
+import { iceFallTexture } from './snowArt.js';
 import { Parts, glassMaterial, merge, box, cyl, lathe, rod, ring, ball, tube, quad, TAU, DEG } from './kit.js';
-import { buildAtlas, atlasUV, slopeTexture, discTexture, bandTexture, bowlTexture, ballTexture, signCanvas, prizeColor } from './art.js';
+import { slopeTexture, discTexture, bandTexture, bowlTexture, ballTexture, signCanvas, prizeColor } from './art.js';
 import { prizeLabel } from '../../prize.js';
 
 const MAX_BOARD_COINS = 220;
@@ -76,15 +77,6 @@ export function createM5View(ctx) {
 
   // ================= 材质 =================
   const pegs = CatchBoard.pegLayout(bc);
-  const atlas = buildAtlas({
-    board: bc,
-    pegs,
-    prizes,
-    discY: T0.y - bc.origin.y,
-    title: cfg.subtitle,
-    name: cfg.name,
-    level: cfg.id,
-  });
   const neonL = lit(0x35e6ff); // 左翼的霓虹管：跟着硬币雨的连击闪
   const neonR = lit(0xff3fb4); // 右翼的霓虹管：盘上有球的时候变金色
   const neonGold = lit(0xffc23a);
@@ -97,9 +89,11 @@ export function createM5View(ctx) {
     ledL: neonL,
     ledR: neonR,
     neonGold,
-    // 印刷的图案：招牌 / 铭牌是自己发光的灯箱；接币板的背板要看得出钉子和硬币投在上面的影子，自发光压低
-    paintGlow: std({ map: atlas, emissive: 0xffffff, emissiveMap: atlas, emissiveIntensity: 0.72, roughness: 0.55, metalness: 0.1 }),
-    paintMatte: std({ map: atlas, emissive: 0xffffff, emissiveMap: atlas, emissiveIntensity: 0.3, roughness: 0.6, metalness: 0.15 }),
+    // 冰瀑（接币板的背板）：要看得出钉子和硬币投在上面的影子，自发光压低
+    iceFall: (() => {
+      const t = iceFallTexture();
+      return std({ map: t, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.16, roughness: 0.25, metalness: 0.1 });
+    })(),
     glass: glassMaterial(0xd6ecff, 0.015, 0.22, 3.0),
     tube: glassMaterial(0xa9e4ff, 0.06, 0.6, 2.2),
     funnel: glassMaterial(0x86b4ff, 0.1, 0.6, 2.0),
@@ -112,6 +106,9 @@ export function createM5View(ctx) {
   const bulbs = [];
   const cab = buildCabinet({ cfg, sim, disc, parts, bulbs });
   const { ML, MR, MRi } = cab;
+  // 雪山：山体、冰沟、冰崖、雪炮、嵌在冰壁里的显示器、灯和雪花（m5/mountain.js）
+  const mountain = buildMountain({ scene, view, sim, cfg, M, parts, bulbs, root });
+  const MM = mountain.mats;
 
   // ================= 斜坡（跟着推板走） =================
   // 洞里面是一圈竖直往下的套筒 + 一块离台面 0.05 的底：以前洞里用的是一个涂黑的盒子，它的底面和台面、
@@ -205,12 +202,6 @@ export function createM5View(ctx) {
     apronGroup.add(holeRings);
   }
 
-  // ================= 进币轨 =================
-  // 照第三关的进币口做（m5/inlet.js）：坐在左侧墙顶上、背靠左立柱的蓝色斜顶进币盒 + 共用的 CoinRailView + 斜撑 + 盒上的灯。
-  // 玩家调角度时轨道绕万向节转，盒子按整个角度范围算尺寸（见 inlet.js 文件头）
-  // 进币轨的角度玩家能调（↑ ↓ / W S 俯仰，Q E 朝向）：按键说明在新手教程里（src/tutorial.js），画面上不再常驻
-  const inlet = buildInlet({ scene, view, sim, cfg, M, parts, root });
-
   // ================= 左翼：接币板 =================
   const boardGroup = new THREE.Group();
   boardGroup.position.set(bc.origin.x, bc.origin.y, bc.origin.z);
@@ -225,8 +216,8 @@ export function createM5View(ctx) {
   let catchRing;
   {
     parts.frame(ML);
-    // 背板（贴图集里的那一块）
-    parts.add('paintMatte', quad(-W, W, WING.bottom, bc.height, WING.panelZ, atlasUV('boardBack')));
+    // 背板：冰瀑
+    parts.add('iceFall', quad(-W, W, WING.bottom, bc.height, WING.panelZ));
     // 导流斜板：镀铬的斜条，墙那头埋进边柱里
     for (const d of board.deflectors) {
       const len = Math.hypot(d.x1 - d.x0, d.y1 - d.y0);
@@ -248,7 +239,8 @@ export function createM5View(ctx) {
       new THREE.CylinderGeometry(bc.pegR * 1.9, bc.pegR * 2.3, 0.05, 14).rotateX(Math.PI / 2).translate(0, 0, WING.panelZ + 0.03),
       new THREE.SphereGeometry(bc.pegR * 1.25, 10, 8).translate(0, 0, 0.28),
     ]);
-    const pegMesh = new THREE.InstancedMesh(pegGeo, M.gold, pegs.length);
+    // 钉子是一颗颗冻在冰瀑上的冰晶钉
+    const pegMesh = new THREE.InstancedMesh(pegGeo, MM.ice, pegs.length);
     pegs.forEach((p, i) => pegMesh.setMatrixAt(i, tmpM.makeTranslation(p.x, p.y, 0)));
     pegMesh.castShadow = true;
     pegMesh.frustumCulled = false;
@@ -322,8 +314,20 @@ export function createM5View(ctx) {
     // 板顶的计数牌：贴在背板上，硬币从它前面落下来
     const sw = W * 2 - 0.5;
     const signMesh = new THREE.Mesh(new THREE.PlaneGeometry(sw, sw / sign.aspect), new THREE.MeshBasicMaterial({ map: sign.texture, toneMapped: false, transparent: true, depthWrite: false }));
-    signMesh.position.set(0, bc.height - 0.12 - (bc.height - 0.12 - (bc.spawnY - 0.95)) / 2, WING.panelZ + 0.012);
-    signMesh.renderOrder = 1;
+    // 计数牌挂在雪檐正面（板顶那一截是雪崩口的冰缝，硬币从那里出来，不能挡住）
+    signMesh.scale.setScalar(0.62);
+    signMesh.position.set(0, bc.height + 1.1, WING.front + 1.6);
+    signMesh.renderOrder = 6;
+    // 计数牌后面一块深蓝的冰板（雪是白的，不垫一块看不清字）
+    {
+      const pw = sw * 0.62 + 0.3;
+      const ph = (sw / sign.aspect) * 0.62 + 0.25;
+      const plate = new THREE.Mesh(box(-pw / 2, pw / 2, -ph / 2, ph / 2, -0.12, -0.02), new THREE.MeshStandardMaterial({ color: 0x0b1f40, roughness: 0.3, metalness: 0.3, emissive: 0x04102a }));
+      plate.position.copy(signMesh.position);
+      const edge = new THREE.Mesh(merge([box(-pw / 2, pw / 2, ph / 2 - 0.05, ph / 2, -0.03, 0.0), box(-pw / 2, pw / 2, -ph / 2, -ph / 2 + 0.05, -0.03, 0.0)]), mats.ledL);
+      edge.position.copy(signMesh.position);
+      boardGroup.add(plate, edge);
+    }
     boardGroup.add(signMesh);
 
     // 接到球时从篮子上荡开的一圈光
@@ -363,9 +367,6 @@ export function createM5View(ctx) {
   const slots = [];
   let feedEnd = DL.feed.len;
   {
-    // 灯牌（贴图集里的那一块）
-    parts.frame(MR);
-    parts.add('paintGlow', quad(-W, W, WING.bottom, bc.height, WING.panelZ, atlasUV('discPanel')));
     parts.frame(tmpM.makeTranslation(C.x, 0, C.z).clone());
     const h0 = T0.y + T0.height(T0.bowlR0);
     // 座圈：包住碗沿的一圈黑色金属，上面一圈霓虹
@@ -537,6 +538,50 @@ export function createM5View(ctx) {
     root.add(silver);
   }
 
+  // 终极大奖的三件套换皮（核心在画面扩展建好之后才建 view.finale，所以第一帧再做）：
+  //   金库冻在一块冰里：外面罩一块半透明的冰（比玻璃柜大一圈），顶上一层雪、一排冰柱；紫色底座换成冰蓝
+  //   飘台、老虎机不动（飘台浮在左边主峰上空，老虎机从天上降到台面上方）
+  function skinFinale(fv) {
+    const v = sim.vault;
+    if (!v || !fv.vault || !fv.vault.group) return;
+    const G = v.geo;
+    const grp = fv.vault.group;
+    grp.traverse((o) => {
+      if (o.isMesh && o.material && o.material.color && o.material.color.getHex() === 0x2a1238) {
+        o.material = o.material.clone();
+        o.material.color.set(0x2b6ea8);
+        o.material.emissive = new THREE.Color(0x0a2440);
+      }
+    });
+    const W2 = G.w / 2 + 0.55;
+    const D2 = G.d / 2 + 0.5;
+    const y0 = G.gateY - 0.55;
+    const y1 = G.top + 0.45;
+    const iceBlock = new THREE.Mesh(
+      new THREE.BoxGeometry(W2 * 2, y1 - y0, D2 * 2),
+      new THREE.MeshPhysicalMaterial({ color: 0xbfeeff, transparent: true, opacity: 0.2, roughness: 0.06, metalness: 0, emissive: 0x2a8cd0, emissiveIntensity: 0.25, depthWrite: false, side: THREE.DoubleSide }),
+    );
+    iceBlock.position.set(G.x, (y0 + y1) / 2, G.z);
+    iceBlock.renderOrder = 7;
+    grp.add(iceBlock);
+    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(iceBlock.geometry), new THREE.LineBasicMaterial({ color: 0xbff4ff, transparent: true, opacity: 0.8 }));
+    edges.position.copy(iceBlock.position);
+    grp.add(edges);
+    // 顶上的雪（起伏的一层）+ 前沿一排冰柱
+    const snowTop = new THREE.Mesh(new THREE.BoxGeometry(W2 * 2 + 0.2, 0.28, D2 * 2 + 0.2, 8, 1, 4), MM.snow);
+    const sp = snowTop.geometry.attributes.position;
+    for (let i = 0; i < sp.count; i++) if (sp.getY(i) > 0) sp.setY(i, sp.getY(i) + 0.12 * Math.sin(sp.getX(i) * 3.1 + sp.getZ(i) * 2));
+    snowTop.geometry.computeVertexNormals();
+    snowTop.position.set(G.x, y1 + 0.1, G.z);
+    grp.add(snowTop);
+    const icicles = [];
+    for (let x = -W2 + 0.15; x < W2; x += 0.26) {
+      const len = 0.2 + 0.35 * Math.abs(Math.sin(x * 9.1));
+      icicles.push(new THREE.ConeGeometry(0.05, len, 6).rotateX(Math.PI).translate(G.x + x, y1 - len / 2, G.z + D2 + 0.02));
+    }
+    grp.add(new THREE.Mesh(merge(icicles), MM.crystal));
+  }
+
   // 路径（一路往下）降到高度 y 时的弧长
   function pathAtY(p, y) {
     let lo = 0;
@@ -566,8 +611,15 @@ export function createM5View(ctx) {
     add('ledL', mats.ledL);
     add('ledR', mats.ledR);
     add('neonGold', mats.neonGold);
-    add('paintGlow', mats.paintGlow);
-    add('paintMatte', mats.paintMatte, { receive: true });
+    add('iceFall', mats.iceFall, { receive: true });
+    add('rock', MM.rock, { cast: true, receive: true });
+    add('ice', MM.ice, { cast: true, receive: true });
+    add('snow', MM.snow, { cast: true, receive: true });
+    add('pine', new THREE.MeshStandardMaterial({ color: 0x1f6a4a, roughness: 0.8 }), { cast: true });
+    add('stripe', MM.stripe, { cast: true });
+    add('neonC', MM.neonC);
+    add('neonM', MM.neonM);
+    add('crystal', MM.crystal, { order: 3 });
     add('funnel', mats.funnel, { order: 4 });
     add('tube', mats.tube, { order: 4 });
     add('glass', mats.glass, { order: 5 });
@@ -594,6 +646,7 @@ export function createM5View(ctx) {
 
   // ================= 每帧 =================
   let time = 0;
+  let vaultSkinned = false;
   let signFlash = 0; // 一阵雨结算时计数牌 / 篮子亮一下
   let ballCatchT = 0; // 接到球之后的那一两秒：计数牌写「接到银球」
   let ringT = -1; // 荡开的光圈的进度（< 0 = 没有）
@@ -628,7 +681,7 @@ export function createM5View(ctx) {
   }
 
   return {
-    framePoints: cab.framePoints,
+    framePoints: [...cab.framePoints, ...mountain.framePoints],
     // 熄灯时（核心 view.setSpotlight）超级阶段聚光的东西：右翼的大奖盘
     spotFocus: [discSpin],
 
@@ -678,8 +731,12 @@ export function createM5View(ctx) {
       }
       holeRings.instanceColor.needsUpdate = true;
 
-      // ---- 进币轨 ----
-      inlet.update(dt, time, rules);
+      // ---- 雪山（雪炮、雪花、极光）----
+      mountain.update(dt, rules);
+      if (!vaultSkinned && view.finale) {
+        vaultSkinned = true;
+        skinFinale(view.finale);
+      }
 
       // ---- 篮子 ----
       basketGroup.position.x = board.basketX;
