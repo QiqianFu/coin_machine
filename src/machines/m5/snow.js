@@ -38,7 +38,7 @@
 //   奖励的小球（红 / 蓝 / 金）也从雪炮里打出来（接管核心的 sim.spawnBall(color, 'shelf')）。
 
 const DEG = Math.PI / 180;
-const SINK = 0.03;
+const SINK = 0.06;
 
 const smooth = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -49,38 +49,90 @@ const smooth = (a, b, x) => {
 export function buildSlope(cfg) {
   const g = cfg.geo;
   const c = cfg.snow;
+  const bp = c.bumps || null;
   const wallZ = g.backWallZ;
-  // 沿沟的取样：沟口附近密一点
+  const STEP = c.step ?? 0.2; // 网格间距（x、s 一样）：雪包要画得圆，硬币 0.8，格子要比它小得多
+  const XW = 5.2; // 冰沟的半宽（沟沿到这里为止，外面是山体）
+  // 沿沟的取样：等距
+  const ns = Math.round(c.len / STEP) + 1;
+  const ds = c.len / (ns - 1);
   const sN = [];
-  for (let s = 0; s < c.len - 1e-6; s += s < 1.2 ? 0.2 : 0.4) sN.push(+s.toFixed(4));
-  sN.push(c.len);
+  for (let j = 0; j < ns; j++) sN.push(+(j * ds).toFixed(5));
   // 剖面：坡度从 lipAngle 平滑过渡到 mainAngle，逐段积分出高度
   const angleAt = (s) => (c.lipAngle + (c.mainAngle - c.lipAngle) * smooth(c.bend[0], c.bend[1], s)) * DEG;
   const S = [c.lipY];
-  for (let i = 1; i < sN.length; i++) {
-    const a = angleAt((sN[i] + sN[i - 1]) / 2);
-    S.push(S[i - 1] + (sN[i] - sN[i - 1]) * Math.tan(a));
-  }
-  // 横向：沟底平，两边的坡越来越陡
-  const xN = [0, c.floorHalfW];
-  for (const x of c.bankX) xN.push(x);
+  for (let j = 1; j < ns; j++) S.push(S[j - 1] + ds * Math.tan(angleAt((sN[j] + sN[j - 1]) / 2)));
+  // 横向：沟底平，两边的坡越来越陡（bankX 是折线的节点，中间线性插值）
+  const xN = [0, c.floorHalfW, ...c.bankX];
   const B = xN.map((x) => (x <= c.floorHalfW ? 0 : c.bankRise * ((x - c.floorHalfW) / (c.bankX[c.bankX.length - 1] - c.floorHalfW)) ** 1.6));
+  const bankY = (x) => {
+    const ax = Math.abs(x);
+    if (ax <= c.floorHalfW) return 0;
+    for (let i = 1; i < xN.length; i++) {
+      if (ax <= xN[i]) return B[i - 1] + ((B[i] - B[i - 1]) * (ax - xN[i - 1])) / (xN[i] - xN[i - 1]);
+    }
+    return B[B.length - 1];
+  };
+  const floorY = (s) => {
+    if (s <= 0) return S[0];
+    if (s >= c.len) return S[ns - 1];
+    const j = Math.min(ns - 2, Math.floor(s / ds));
+    return S[j] + ((S[j + 1] - S[j]) * (s - sN[j])) / ds;
+  };
+  const nx = Math.round((2 * XW) / STEP) + 1;
+  const dx = (2 * XW) / (nx - 1);
   const xs = [];
-  const bs = [];
-  for (let i = xN.length - 1; i > 0; i--) {
-    xs.push(-xN[i]);
-    bs.push(B[i]);
+  for (let i = 0; i < nx; i++) xs.push(+(-XW + i * dx).toFixed(5));
+
+  // ---- 起伏（bumps 段，见 level5.js）：雪包、冰棱、浅槽、细碎的波纹，叠在上面的平滑坡上 ----
+  const bump = (x, s) => {
+    if (!bp) return 0;
+    const m = (1 - smooth(bp.fadeX[0], bp.fadeX[1], Math.abs(x))) * smooth(bp.fadeS[0], bp.fadeS[1], s) * (1 - smooth(bp.fadeS[2], bp.fadeS[3], s));
+    if (m <= 0) return 0;
+    let h = 0;
+    // 雪包：横向略宽的椭圆高斯包（滑雪道上的 mogul 是横着长的）
+    for (const [mx, ms, r, mh] of bp.moguls || []) {
+      const u = (x - mx) / r;
+      const v = (s - ms) / (r * 0.8);
+      const q = u * u + v * v;
+      if (q < 9) h += mh * Math.exp(-q / 2);
+    }
+    // 冰棱：一段斜着的窄脊（到线段的距离的高斯），两头收尖
+    for (const [x0, s0, x1, s1, w, rh] of bp.ridges || []) {
+      const ex = x1 - x0;
+      const es = s1 - s0;
+      const t = Math.min(1, Math.max(0, ((x - x0) * ex + (s - s0) * es) / (ex * ex + es * es)));
+      const d2 = (x - x0 - t * ex) ** 2 + (s - s0 - t * es) ** 2;
+      if (d2 < 9 * w * w) h += rh * Math.exp(-d2 / (2 * w * w)) * Math.sin(Math.PI * Math.min(1, Math.max(0.08, t)));
+    }
+    // 浅槽：顺着沟往下的一道浅沟（负的），两头渐变
+    for (const [tx, s0, s1, w, d] of bp.troughs || []) {
+      const u = (x - tx) / w;
+      if (u * u > 9) continue;
+      const k = smooth(s0, s0 + 0.6, s) * (1 - smooth(s1 - 0.6, s1, s));
+      h -= d * Math.exp(-(u * u) / 2) * k;
+    }
+    // 细碎的波纹（风吹出来的雪纹），斜着的两组正弦
+    if (bp.ripple) {
+      const r = bp.ripple;
+      h += r.h * (Math.sin(x * r.k + s * r.k * 0.6) * 0.6 + Math.sin(x * r.k * 0.45 - s * r.k * 1.3 + 1.7) * 0.4);
+    }
+    return h * m;
+  };
+
+  // 高度：剖面 + 横坡 + 起伏；再逐列（固定 x）从沟口往上扫一遍，保证沿沟往下每一格都至少有 minAngle 的坡：
+  // 雪包上坡那一侧（背对沟口）原来会凹下去的地方被「雪」填平，坡上没有任何能把币兜住的坑（处处都有更低的邻居）
+  const Y = new Float64Array(nx * ns);
+  const tMin = Math.tan(((bp && bp.minAngle) || 0) * DEG);
+  for (let i = 0; i < nx; i++) {
+    for (let j = 0; j < ns; j++) {
+      let y = S[j] + bankY(xs[i]) + bump(xs[i], sN[j]);
+      if (j > 0 && bp) y = Math.max(y, Y[(j - 1) * nx + i] + ds * tMin);
+      Y[j * nx + i] = y;
+    }
   }
-  for (let i = 0; i < xN.length; i++) {
-    if (xN[i] === 0) continue;
-    xs.push(xN[i]);
-    bs.push(B[i]);
-  }
-  // 沟底中间那一格是平的，不需要 x = 0 的取样（xs 里没有 0）
-  const nx = xs.length;
-  const ns = sN.length;
   const vertices = [];
-  for (let j = 0; j < ns; j++) for (let i = 0; i < nx; i++) vertices.push(xs[i], S[j] + bs[i], wallZ - sN[j]);
+  for (let j = 0; j < ns; j++) for (let i = 0; i < nx; i++) vertices.push(xs[i], Y[j * nx + i], wallZ - sN[j]);
   const indices = [];
   // 法线朝上：(i, j) 格子的四个角 a(i,j) b(i+1,j) c(i+1,j+1) d(i,j+1)；j 增大 = 往 −z
   for (let j = 0; j + 1 < ns; j++) {
@@ -94,33 +146,32 @@ export function buildSlope(cfg) {
   }
 
   const sAt = (z) => wallZ - z;
-  // 沟底中线的高度（插值）
-  const floorY = (s) => {
-    if (s <= 0) return S[0];
-    for (let j = 1; j < ns; j++) {
-      if (s <= sN[j]) return S[j - 1] + ((S[j] - S[j - 1]) * (s - sN[j - 1])) / (sN[j] - sN[j - 1]);
-    }
-    return S[ns - 1];
+  // 某点的表面高度：按网格的三角形精确插值（和碰撞的三角网格一致）
+  const heightAt = (x, z) => {
+    const s = Math.min(c.len, Math.max(0, sAt(z)));
+    const fx = (Math.min(XW, Math.max(-XW, x)) + XW) / dx;
+    const fs = s / ds;
+    const i = Math.min(nx - 2, Math.floor(fx));
+    const j = Math.min(ns - 2, Math.floor(fs));
+    const u = fx - i;
+    const w = fs - j;
+    const ha = Y[j * nx + i];
+    const hb = Y[j * nx + i + 1];
+    const hd = Y[(j + 1) * nx + i];
+    const hc = Y[(j + 1) * nx + i + 1];
+    return u >= w ? ha + u * (hb - ha) + w * (hc - hb) : ha + w * (hd - ha) + u * (hc - hd);
   };
-  const bankY = (x) => {
-    const ax = Math.abs(x);
-    if (ax <= c.floorHalfW) return 0;
-    for (let i = 1; i < xN.length; i++) {
-      if (ax <= xN[i]) return B[i - 1] + ((B[i] - B[i - 1]) * (ax - xN[i - 1])) / (xN[i] - xN[i - 1]);
-    }
-    return B[B.length - 1];
-  };
-  // 某点的表面高度和朝上的法线
-  const heightAt = (x, z) => floorY(sAt(z)) + bankY(x);
   const normalAt = (x, z) => {
     const e = 0.05;
-    const dx = (heightAt(x + e, z) - heightAt(x - e, z)) / (2 * e);
-    const dz = (heightAt(x, z + e) - heightAt(x, z - e)) / (2 * e);
-    const l = Math.hypot(dx, 1, dz);
-    return { x: -dx / l, y: 1 / l, z: -dz / l };
+    const ddx = (heightAt(x + e, z) - heightAt(x - e, z)) / (2 * e);
+    const ddz = (heightAt(x, z + e) - heightAt(x, z - e)) / (2 * e);
+    const l = Math.hypot(ddx, 1, ddz);
+    return { x: -ddx / l, y: 1 / l, z: -ddz / l };
   };
+  // 起伏本身（画面上色用：雪包顶白、槽底蓝）
+  const reliefAt = (x, z) => heightAt(x, z) - floorY(sAt(z)) - bankY(x);
 
-  return { angleAt, wallZ, len: c.len, lipY: c.lipY, sN, S, xs, bs, nx, ns, mesh: { vertices, indices }, floorY, bankY, heightAt, normalAt, topY: S[ns - 1] };
+  return { angleAt, wallZ, len: c.len, lipY: c.lipY, halfW: XW, step: STEP, sN, S, xs, nx, ns, Y, mesh: { vertices, indices }, floorY, bankY, heightAt, normalAt, reliefAt, topY: S[ns - 1] };
 }
 
 // 把一个法线方向 n 转成「圆柱轴 (0,1,0) → n」的四元数
@@ -169,22 +220,32 @@ export class SnowSlope {
       fixed,
     );
 
-    // ---- 冰面：一整张三角网格 + 每格垫一块实心凸包 ----
+    // ---- 冰面：一整张三角网格 + 下面垫实心凸包 ----
+    // 凸包每块管 BLK × BLK 格：顶面是这些网格点往下 SINK 的上包络。雪包之间的凹处，上包络会比真实表面高出
+    // 「这一块里表面的弯曲量」，雪包的曲率下 2 × 2 格（0.4）最多约 0.02，SINK 取 0.06 就一定在表面下面
     const ice = (desc) =>
       desc.setFriction(c.friction).setFrictionCombineRule(R.CoefficientCombineRule.Min).setRestitution(0.05).setRestitutionCombineRule(R.CoefficientCombineRule.Min);
     sim.world.createCollider(ice(R.ColliderDesc.trimesh(new Float32Array(L.mesh.vertices), new Uint32Array(L.mesh.indices), R.TriMeshFlags.FIX_INTERNAL_EDGES)), fixed);
     const V = L.mesh.vertices;
-    const P = (k) => [V[k * 3], V[k * 3 + 1], V[k * 3 + 2]];
-    for (let j = 0; j + 1 < L.ns; j++) {
-      for (let i = 0; i + 1 < L.nx; i++) {
-        const ks = [j * L.nx + i, j * L.nx + i + 1, (j + 1) * L.nx + i, (j + 1) * L.nx + i + 1];
+    const BLK = 2;
+    this.hulls = 0;
+    for (let j = 0; j + 1 < L.ns; j += BLK) {
+      for (let i = 0; i + 1 < L.nx; i += BLK) {
         const pts = [];
-        for (const k of ks) {
-          const [x, y, z] = P(k);
-          pts.push(x, y - SINK, z, x, y - SINK - 1.4, z);
+        for (let jj = j; jj <= Math.min(L.ns - 1, j + BLK); jj++) {
+          for (let ii = i; ii <= Math.min(L.nx - 1, i + BLK); ii++) {
+            const k = jj * L.nx + ii;
+            const x = V[k * 3];
+            const y = V[k * 3 + 1];
+            const z = V[k * 3 + 2];
+            pts.push(x, y - SINK, z, x, y - SINK - 1.4, z);
+          }
         }
         const d = R.ColliderDesc.convexHull(new Float32Array(pts));
-        if (d) sim.world.createCollider(ice(d), fixed);
+        if (d) {
+          sim.world.createCollider(ice(d), fixed);
+          this.hulls++;
+        }
       }
     }
     // 山顶的挡墙：沟的最上端立一堵，往回溅的币不会翻到山后面去
@@ -218,7 +279,9 @@ export class SnowSlope {
       if (globalThis.M5DEBUG) coin._dbg = { p: { ...p }, v: { ...coin.body.linvel() }, w: { ...coin.body.angvel() }, rest: coin.rest, type: coin.body.bodyType() };
       const on = this.onSlope(p);
       const s = L.wallZ - p.z;
-      if (on && s > 0) {
+      // 只拖贴着雪面的币（中心离表面不到一个半径多一点）：雪炮打出去还在空中的、被雪包弹起来的不拖，
+      // 否则抬高炮口也飞不远（以前就是这样，俯仰几乎不改变落点）
+      if (on && s > 0 && p.y - L.heightAt(p.x, p.z) < 0.5) {
         // 顺坡方向的阻力（粉雪 / 冰面上犁出来的阻力）：只拖慢「顺着沟往下」的那个分量，横向的速度留着
         // （雪炮往左右打出去的币才能斜着滑到沟的两边）。下坡方向 t = (0, −sin a, cos a)，a 是这一段沟的坡度
         const k = s > c.snowFrom ? c.drag : c.iceDrag;
@@ -271,6 +334,14 @@ export class SnowCannon {
     this.pitchRange = opt.pitchRange;
     this.yawRange = opt.yawRange;
     this.turnSpeed = opt.turnSpeed ?? 20;
+    // 自动左右摆（像第四关山顶的木滑槽）：yaw = center + amp·k·sin(2π·t / period)。
+    // 按住 Q / E：接管方向（那一刻把中心设成炮口当前的朝向、摆动停下），炮口跟着按键转；
+    // 松开后以新的朝向为中心重新摆起来（摆幅在 fadeIn 秒里从 0 长回来，不会跳）。
+    // 中心离转角范围的边不到 amp 时摆幅跟着收小（炮口不会顶在头上停一下）
+    const sw = opt.swing || {};
+    this.swing = { amp: sw.amp ?? 0, period: sw.period ?? 5, fadeIn: sw.fadeIn ?? 1.2, t: 0, k: 1 };
+    this.center = opt.yaw;
+    this.holding = false;
     this.riders = []; // 山体暗管里的硬币 / 小球 { s, kind, color, src }
     this.serial = 0;
     this.steering = 0;
@@ -304,8 +375,15 @@ export class SnowCannon {
     return this.exitPos();
   }
 
+  // 直接定角度（脚本 / 控制台用）：yaw 同时是摆动的中心。要固定朝向不摆，先把 swing.amp 设成 0
   setAim(pitch, yaw) {
     if (!Number.isFinite(pitch) || !Number.isFinite(yaw)) return false;
+    this.center = clamp(yaw, this.yawRange[0], this.yawRange[1]);
+    this.swing.t = 0;
+    return this._set(pitch, this.center);
+  }
+
+  _set(pitch, yaw) {
     const p = clamp(pitch, this.pitchRange[0], this.pitchRange[1]);
     const y = clamp(yaw, this.yawRange[0], this.yawRange[1]);
     if (p === this.pitch && y === this.yaw) return false;
@@ -315,18 +393,36 @@ export class SnowCannon {
     return true;
   }
 
-  // dp > 0 = 压低（打得近），dy > 0 = 往右（+x）
+  // 每步调一次（beforeStep）。dp > 0 = 压低（打得近），dy > 0 = 往右（+x）；dy ≠ 0 = 按着 Q / E
   steer(dp, dy, dt) {
-    if (!dp && !dy) return;
     const w = this.turnSpeed * dt;
-    if (this.setAim(this.pitch + dp * w, this.yaw + dy * w)) this.steering = 1;
+    const sw = this.swing;
+    if (dy) {
+      if (!this.holding) {
+        this.holding = true;
+        this.center = this.yaw; // 从炮口此刻的朝向接着转，不跳
+      }
+      this.center = clamp(this.center + dy * w, this.yawRange[0], this.yawRange[1]);
+      sw.k = 0;
+      sw.t = 0;
+      this.steering = 1;
+    } else {
+      this.holding = false;
+      sw.t += dt;
+      sw.k = Math.min(1, sw.k + dt / sw.fadeIn);
+    }
+    if (dp) this.steering = 1;
+    const room = Math.min(this.center - this.yawRange[0], this.yawRange[1] - this.center);
+    const amp = Math.min(sw.amp, Math.max(0, room)) * sw.k;
+    const yaw = this.center + amp * Math.sin((2 * Math.PI * sw.t) / sw.period);
+    this._set(this.pitch + dp * w, yaw);
   }
 
   // 往暗管里放一枚。暗管入口还被上一枚占着就返回 null
-  drop(kind = 'coin', color = null) {
+  drop(kind = 'coin', color = null, src = undefined) {
     const last = this.riders[this.riders.length - 1];
     if (last && last.s < this.cfg.gap) return null;
-    const r = { id: ++this.serial, s: 0, kind: 'rider', what: kind, color, src: undefined, coin: null, radius: this.sim.cfg.coin.radius, planar: false };
+    const r = { id: ++this.serial, s: 0, kind: 'rider', what: kind, color, src, coin: null, radius: this.sim.cfg.coin.radius, planar: false };
     // 调用方（规则层、scripts/sim-test.mjs）会把返回值当硬币读：垫一个 body，打出去之前位置报炮口，之后转给真硬币
     r.body = {
       translation: () => (r.coin ? r.coin.body.translation() : this.exitPos()),

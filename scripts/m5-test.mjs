@@ -50,10 +50,12 @@ function testHoles(seconds = Number(arg ?? 300)) {
   // 雪炮的角度（ext.rail 是雪炮的别名）：PITCH / YAW 固定在某个角度；SWEEP=1 时整局按住键来回扫（俯仰和朝向各自在范围里往返，模拟玩家边投边调）
   const rail = sim.ext.rail;
   if (process.env.PITCH || process.env.YAW) rail.setAim(Number(process.env.PITCH ?? rail.pitch), Number(process.env.YAW ?? rail.yaw));
+  // 写了 YAW 就固定朝向（不自动左右摆）；SWING=1 时照样摆（以 YAW 为中心），SWING=0 时不写 YAW 也不摆
+  if ((process.env.YAW && process.env.SWING !== '1') || process.env.SWING === '0') rail.swing.amp = 0;
   const sweep = process.env.SWEEP === '1';
   const keys = { up: false, down: true, turnL: false, turnR: true };
   if (sweep) sim.ext.setInput(keys);
-  console.log(`雪炮角度：${sweep ? '来回扫' : `俯角 ${rail.pitch}°，左右 ${rail.yaw}°`}，炮口 (${rail.to.x.toFixed(2)}, ${rail.to.y.toFixed(2)}, ${rail.to.z.toFixed(2)})`);
+  console.log(`雪炮角度：${sweep ? '来回扫' : `俯角 ${rail.pitch}°，左右 ${rail.yaw}°${rail.swing.amp ? `（自动左右摆 ±${rail.swing.amp}°，周期 ${rail.swing.period}s）` : ''}`}，炮口 (${rail.to.x.toFixed(2)}, ${rail.to.y.toFixed(2)}, ${rail.to.z.toFixed(2)})`);
   const ap = sim.ext.apron;
   const L = ap.L;
   let dropped = 0;
@@ -68,6 +70,9 @@ function testHoles(seconds = Number(arg ?? 300)) {
   const still = new Map();
   let inCavity = 0; // 采样时在空腔里（坡面以下、挡板后面）却没被收走的
   let through = 0; // 被斜坡 / 挡板穿过（在挡板后面贴着台面）的
+  let escaped = 0; // 冰沟上：跑出沟沿（|x| > 沟的半宽）、掉到雪面以下的（采样次数）
+  const escapedIds = new Set();
+  let flewHigh = 0; // 冰沟上：离雪面 2 以上（被雪包弹飞）的
   let samples = 0;
   // 进币轨：每枚硬币滚出轨口 0.7 秒后落在哪里（x 分 8 档）、落稳之后是不是还立着
   const riders = [];
@@ -107,6 +112,8 @@ function testHoles(seconds = Number(arg ?? 300)) {
         }
         if (c0.body.translation().z < level.geo.backWallZ) continue;
         it.t = sim.time;
+        const v0 = c0.body.linvel();
+        it.v0 = `(${v0.x.toFixed(1)}, ${v0.y.toFixed(1)}, ${v0.z.toFixed(1)})`;
       }
       if (sim.time - it.t < 0.7) continue;
       const c = it.r.coin;
@@ -127,7 +134,10 @@ function testHoles(seconds = Number(arg ?? 300)) {
       landed++;
       landX[Math.max(0, Math.min(7, Math.floor(p.x + 4)))]++;
       if (Math.abs(1 - 2 * (q.x * q.x + q.z * q.z)) < 0.5) landedUpright++;
-      if (p.y < level.geo.shelfTopY - 0.1) offShelf++;
+      if (p.y < level.geo.shelfTopY - 0.1) {
+        offShelf++;
+        if (process.env.DEBUG) console.log(`    没落在推板上：(${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)}) 推板 z=${sim.pusherZ.toFixed(2)} 出沟口速度 ${it.v0}`);
+      }
     }
     for (const e of sim.events) {
       if (e.type === 'basket') basket++;
@@ -163,11 +173,21 @@ function testHoles(seconds = Number(arg ?? 300)) {
         const lz = p.z - z0;
         if (lz > 0.05 && lz < L.depth - L.plateT - 0.05 && p.y > 0 && p.y < L.topY && L.above(p.y, lz) < -0.15) inCavity++;
         if (lz > 0.05 && lz < L.depth - L.plateT && p.y < L.lowY - 0.1 && p.y > -0.3) through++;
+        if (p.z < level.geo.backWallZ - 0.05) {
+          const SL = sim.ext.slope.L;
+          const under = p.y < SL.heightAt(p.x, p.z) - 0.15;
+          if (Math.abs(p.x) > SL.halfW - 0.1 || under || p.z < SL.wallZ - SL.len - 0.6) {
+            escaped++;
+            if (!escapedIds.has(c.id) && escapedIds.size < 5) console.log(`    冰沟上异常 t=${sim.time.toFixed(1)} (${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)}) 雪面 ${SL.heightAt(p.x, p.z).toFixed(2)}`);
+            escapedIds.add(c.id);
+          }
+          if (p.y - SL.heightAt(p.x, p.z) > 2) flewHigh++;
+        }
       }
     }
   }
   const sl = sim.ext.slope;
-  console.log(`冰沟：坡上卡住轻推 ${sl.nudges} 次，坡上最快 ${sl.maxSpeed.toFixed(1)}；结束时还在坡上 ${sim.coins.filter((c) => c.state === 'live' && sl.onSlope(c.body.translation())).length} 枚、雪炮暗管里 ${sim.ext.cannon.riders.length} 枚`);
+  console.log(`冰沟：坡上卡住轻推 ${sl.nudges} 次，坡上最快 ${sl.maxSpeed.toFixed(1)}，跑出沟沿 / 掉到雪面下 ${escapedIds.size} 枚（${escaped} 次采样），离雪面 2 以上 ${flewHigh} 次采样；结束时还在坡上 ${sim.coins.filter((c) => c.state === 'live' && sl.onSlope(c.body.translation())).length} 枚、雪炮暗管里 ${sim.ext.cannon.riders.length} 枚`);
   console.log(`雪炮：出沟口 0.7s 后的落点 x 分布（-4 ~ 4 每 1 一档）[${landX.join(', ')}]，这时还立着的 ${landedUpright} / ${landed}（出轨 3s 后还立着的 ${lateUpright}），没落在推板上的 ${offShelf}，暗管入口被占没投出去 ${refused} 次`);
   let standing = 0;
   for (const c of sim.coins) {

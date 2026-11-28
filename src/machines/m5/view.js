@@ -542,6 +542,16 @@ export function createM5View(ctx) {
   //   金库冻在一块冰里：外面罩一块半透明的冰（比玻璃柜大一圈），顶上一层雪、一排冰柱；紫色底座换成冰蓝
   //   飘台、老虎机不动（飘台浮在左边主峰上空，老虎机从天上降到台面上方）
   function skinFinale(fv) {
+    // 飘台：紫色的台身换成冰蓝（它坐在左边主峰的冰台上，冰台在 mountain.js）
+    if (fv.deck && fv.deck.group) {
+      fv.deck.group.traverse((o) => {
+        if (o.isMesh && o.material && o.material.color && o.material.color.getHex() === 0x3a1c56) {
+          o.material = o.material.clone();
+          o.material.color.set(0x2b6ea8);
+          o.material.metalness = 0.4;
+        }
+      });
+    }
     const v = sim.vault;
     if (!v || !fv.vault || !fv.vault.group) return;
     const G = v.geo;
@@ -681,6 +691,7 @@ export function createM5View(ctx) {
   }
 
   return {
+    mountain, // 调试用：__game.view.ext.mountain.H(x, z) 是山体的高度
     framePoints: [...cab.framePoints, ...mountain.framePoints],
     // 熄灯时（核心 view.setSpotlight）超级阶段聚光的东西：右翼的大奖盘
     spotFocus: [discSpin],

@@ -54,6 +54,8 @@ export function createM5(sim) {
     slope,
     cannon,
     ballQueue,
+    vaultQueue: 0, // 金库倒出来、在山体里排队等着进雪炮暗管的枚数
+    _vaultSeen: 0,
     pending: [], // 接到了、储球斗还没放出来的球 { id, t }
     events: [],
     input: null,
@@ -89,9 +91,29 @@ export function createM5(sim) {
       // 玩家调雪炮（ui.js 的 input）：↑ / W 炮口抬高（打得远），↓ / S 压低（打得近），Q 往左转，E 往右转。
       // 范围和转速见 level5.js 的 snow.cannon 段
       const inp = ext.input;
-      if (inp) cannon.steer((inp.down ? 1 : 0) - (inp.up ? 1 : 0), (inp.turnR ? 1 : 0) - (inp.turnL ? 1 : 0), dt);
+      // 不按 Q / E 时雪炮自己左右摆（swing），按住时接管方向，见 snow.js 的 SnowCannon.steer
+      cannon.steer(inp ? (inp.down ? 1 : 0) - (inp.up ? 1 : 0) : 0, inp ? (inp.turnR ? 1 : 0) - (inp.turnL ? 1 : 0) : 0, dt);
+      ext._catchVault();
       while (ballQueue.length && cannon.drop('ball', ballQueue[0])) ballQueue.shift();
+      while (ext.vaultQueue > 0 && cannon.drop('coin', null, 'vault')) ext.vaultQueue--;
       cannon.step(dt);
+    },
+
+    // 金库倒币：出币管（看不见，在山体里）的终点在冰壁后面的山体里，核心的金库在那里生成真硬币；
+    // 这里下一步把它们删掉、排进雪炮的暗管，从炮口打出来（金库自己的计数照旧，算「到台面」；打出去的币 src 还是 'vault'）
+    _catchVault() {
+      const v = sim.vault;
+      if (!v || v.stats.spawned === ext._vaultSeen) return;
+      ext._vaultSeen = v.stats.spawned;
+      const d = v.dropPos;
+      for (let i = sim.coins.length - 1; i >= 0; i--) {
+        const c = sim.coins[i];
+        if (c.src !== 'vault') continue;
+        const p = c.body.translation();
+        if (Math.hypot(p.x - d.x, p.y - d.y, p.z - d.z) > 1.5) continue;
+        sim.removeCoin(c);
+        ext.vaultQueue++;
+      }
     },
 
     afterStep(dt) {
@@ -140,6 +162,8 @@ export function createM5(sim) {
 
     afterLoad() {
       apron.afterLoad();
+      ext.vaultQueue = 0;
+      ext._vaultSeen = sim.vault ? sim.vault.stats.spawned : 0;
     },
 
     // 圆盘这边还有没结算完的球（等着放的 + 管里和盘上的）
