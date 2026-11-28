@@ -73,11 +73,48 @@ export class Targets {
     const zb = L.wallZ - br.s;
     const gauge = sim.cfg.train.gauge;
     cfg.items.forEach((it, i) => {
-      const hang = !!it.hang;
-      // 挂靶：上坡那根板梁下面伸出一根短吊臂（往炮台那边 HANG_OUT），铰链在吊臂头上、比板梁下沿再低 HANG_DROP
-      const z = hang ? zb - gauge / 2 - HANG_OUT : L.wallZ - it.s;
+      const gallows = !!it.gallows;
+      const hang = !!it.hang || gallows;
+      const shape0 = TARGET_SHAPES[it.kind];
+      // 挂靶（hang）：上坡那根板梁下面伸出一根短吊臂（往炮台那边 HANG_OUT），铰链在吊臂头上、比板梁下沿再低 HANG_DROP。
+      // 吊臂靶（gallows）：从峡谷崖顶斜伸下来一根木头吊臂，靶牌挂在吊臂头上，牌的下沿离坡面 clear（> 硬币直径）：
+      //   坡上滑的币从牌底下过去，坡上没有任何桩（立在坡上的桩会把正对着它滑下来的币兜住）
+      const z = hang && !gallows ? zb - gauge / 2 - HANG_OUT : L.wallZ - it.s;
       const ground = L.heightAt(it.x, z);
-      const hinge = hang ? { x: it.x, y: br.deckY - 0.24 - sim.cfg.train.girderH - HANG_DROP, z } : { x: it.x, y: ground + it.post, z };
+      let hinge;
+      if (gallows) hinge = { x: it.x, y: ground + (it.clear ?? 0.9) + shape0.h, z };
+      else if (hang) hinge = { x: it.x, y: br.deckY - 0.24 - sim.cfg.train.girderH - HANG_DROP, z };
+      else hinge = { x: it.x, y: ground + it.post, z };
+      // 吊臂：铰链 → 崖顶（崖脚外沿再往外一点、高出崖顶 0.4），一根胶囊体
+      let arm = null;
+      if (gallows) {
+        const side = Math.sign(it.x) || 1;
+        const s0 = L.wallZ - z;
+        const ax = side * (L.outerW + 0.25);
+        arm = { a: { x: hinge.x, y: hinge.y + 0.06, z }, b: { x: ax, y: L.floorY(s0) + L.bankY(ax, s0) + 0.95, z } };
+        const dx = arm.b.x - arm.a.x;
+        const dy = arm.b.y - arm.a.y;
+        const len = Math.hypot(dx, dy);
+        const ang = Math.atan2(dy, dx) - Math.PI / 2; // 胶囊（沿 y）转到沿 a→b
+        sim.world.createCollider(
+          R.ColliderDesc.capsule(len / 2, 0.07)
+            .setTranslation((arm.a.x + arm.b.x) / 2, (arm.a.y + arm.b.y) / 2, z)
+            .setRotation(qAxis(0, 0, 1, ang))
+            .setFriction(0.05)
+            .setFrictionCombineRule(R.CoefficientCombineRule.Min)
+            .setRestitution(0.2),
+          fixed,
+        );
+        // 吊臂下面整段离坡面的最小距离（构造时检查，太近会夹币）
+        let minGap = Infinity;
+        for (let k = 1; k < 20; k++) {
+          const u = k / 20;
+          const px = arm.a.x + dx * u;
+          minGap = Math.min(minGap, arm.a.y + dy * u - 0.07 - L.heightAt(px, z));
+        }
+        arm.minGap = minGap;
+        if (minGap < 1.0 && typeof console !== 'undefined') console.warn(`[m6] 靶子 ${i} 的吊臂离坡面最近只有 ${minGap.toFixed(2)}`);
+      }
       // 牌面朝向：水平方向上指着炮台（可以再偏 it.turn 度）
       const fx0 = piv.x - it.x;
       const fz0 = piv.z - z;
@@ -89,7 +126,7 @@ export class Targets {
       const shape = TARGET_SHAPES[it.kind];
       // 桩：从地面（往下埋 0.3）到铰链下面一点（挂靶没有桩，铰链挂在板梁上）
       const postR = it.postR ?? 0.09;
-      if (!hang) {
+      if (!hang && !gallows) {
         const ph = it.post + 0.3;
         sim.world.createCollider(
           R.ColliderDesc.cylinder(ph / 2, postR)
@@ -107,12 +144,15 @@ export class Targets {
         if (p.type === 'cyl') d = R.ColliderDesc.cylinder(p.ht, p.r).setRotation(qAxis(1, 0, 0, Math.PI / 2));
         else if (p.type === 'can') d = R.ColliderDesc.cylinder(p.ht, p.r);
         else d = R.ColliderDesc.cuboid(p.h[0], p.h[1], p.h[2]);
-        d.setTranslation(p.c[0], sy * p.c[1], p.c[2]).setFriction(0.05).setFrictionCombineRule(R.CoefficientCombineRule.Min).setRestitution(0.3);
+        // 挂着的牌：整块往下挪一个牌高（形状不倒过来：仙人掌的胳膊还是朝上）
+        d.setTranslation(p.c[0], hang ? p.c[1] - shape.h : p.c[1], p.c[2]).setFriction(0.05).setFrictionCombineRule(R.CoefficientCombineRule.Min).setRestitution(0.3);
         sim.world.createCollider(d, body);
       }
       const t = {
         i,
         hang,
+        gallows,
+        arm,
         sy,
         tilt,
         kind: it.kind,

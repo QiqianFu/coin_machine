@@ -368,15 +368,16 @@ export function createM6View(ctx) {
             uv.setXY(i, z > 0 ? u * 0.5 : 0.5 + u * 0.5, v);
           } else uv.setXY(i, 0.75, 0.5);
         }
-        geo.translate(0, sy * p.c[1], 0);
+        geo.translate(0, t.hang ? p.c[1] - t.shape.h : p.c[1], 0);
         mesh = new THREE.Mesh(geo, bullFront);
       } else if (t.kind === 'can') {
         const p = TARGET_SHAPES.can.parts[0];
         const geo = new THREE.CylinderGeometry(p.r, p.r, p.ht * 2, 24, 1, false);
-        geo.translate(0, sy * p.c[1], 0);
+        geo.translate(0, t.hang ? p.c[1] - t.shape.h : p.c[1], 0);
         mesh = new THREE.Mesh(geo, [canMat, tinMat, tinMat]);
       } else {
-        const geos = TARGET_SHAPES.cactus.parts.map((p) => box(p.c[0] - p.h[0], p.c[0] + p.h[0], sy * p.c[1] - p.h[1], sy * p.c[1] + p.h[1], p.c[2] - p.h[2], p.c[2] + p.h[2]));
+        const oy = t.hang ? -t.shape.h : 0;
+        const geos = TARGET_SHAPES.cactus.parts.map((p) => box(p.c[0] - p.h[0], p.c[0] + p.h[0], oy + p.c[1] - p.h[1], oy + p.c[1] + p.h[1], p.c[2] - p.h[2], p.c[2] + p.h[2]));
         mesh = new THREE.Mesh(merge(geos), cactusMat);
       }
       mesh.castShadow = true;

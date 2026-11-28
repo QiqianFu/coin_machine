@@ -74,8 +74,8 @@ export default {
     turb: 3.0, // 翻涌：贴着坡面的币每步受的左右摆的加速度（见 canyon.js）
     // 兜底限速：沟口前 capS 以内，比 capV 快的币（被桥 / 靶子擦飞、平着飞下来的）把超出的那部分速度按 capK 衰减，
     // 不会冲过推板直接上第二层（canyon.stats.capped 计数）
-    capS: 4.0,
-    capV: 8,
+    capS: 5.0,
+    capV: 6,
     capK: 10,
     minAngle: 6,
     step: 0.25,
@@ -120,23 +120,22 @@ export default {
   wind: { gust: [5, 9], ease: 2.2, calmChance: 0.2, calm: 0.6, min: 1.5, max: 5.5, groundK: 0.06, rocketK: 1.0 },
 
   // ---------- 铁皮靶（machines/m6/targets.js） ----------
-  // 每个靶子：kind（disc 圆靶 / can 铁罐 / cactus 仙人掌）、在峡谷里的位置（x，s = 离后挡板往山里量；hang = 挂在栈桥板梁下面，只要 x）、
-  // post（桩高：铰链离地面多高）、turn（牌面在「朝着炮台」的基础上再偏几度）。
-  // 位置让瞄准有意义：两个近的挂在栈桥下面（炮口压得很低、从桥下打过去），另外四个在栈桥下坡那边的两侧坡上，
-  // 要抬高炮口越过栈桥和火车才够得着，最远的两个要抬到头、往两边转到头。
-  // 桩都立在两边的坡上（离谷底边沿 0.5 以上）：坡是横着斜的，顺坡滑下来的币碰到桩会从旁边溜走（立在平的谷底上会被桩兜住）。
-  // 桩高 0.95：靶牌倒下后离地面也有将近一个硬币直径，币不会被压在下面。
-  // tilt：牌面往后仰几度（从高处落下来的弹道很陡，仰着的牌更像是迎着它）。
+  // 每个靶子：kind（disc 圆靶 / can 铁罐 / cactus 仙人掌）、在峡谷里的位置（x，s = 离后挡板往山里量）、turn（牌面在「朝着炮台」的基础上再偏几度）。
+  //   hang: true      挂在栈桥上坡那根板梁下面（只要 x）
+  //   gallows: true   吊臂靶：从崖顶斜伸下来一根木吊臂，靶牌挂在头上、牌底离坡面 clear，坡上没有桩
+  //   post: 高        立在坡上的桩靶（代码还在，没在用：正对着桩滑下来的币会停在桩的上坡那一点，见 NOTES 22.6）；tilt 后仰几度
+  // 位置让瞄准有意义：两个近的挂在栈桥下面（炮口压得很低、从桥下打过去），另外四个在栈桥下坡那边，
+  // 要抬高炮口越过栈桥和火车才够得着，最远的两个（x ±3.4）要抬到头、往两边转到头。
   // hitDv：撞的那一步硬币速度矢量变了这么多才倒（擦边、慢慢滑过来的不算）。
   // 倒下 downAngle 度（比水平再往下一点，牌上的币会滑下去），downTime 秒后用 riseTime 秒立起来
   targets: {
     items: [
       { kind: 'disc', hang: true, x: -1.05 },
       { kind: 'disc', hang: true, x: 1.05 },
-      { kind: 'cactus', x: -2.55, s: 6.3, post: 0.95, tilt: 25 },
-      { kind: 'can', x: 2.6, s: 6.2, post: 0.95 },
-      { kind: 'disc', x: -3.65, s: 5.8, post: 0.95, tilt: 35 },
-      { kind: 'can', x: 3.7, s: 5.7, post: 0.95 },
+      { kind: 'cactus', x: -1.9, s: 6.45, gallows: true, clear: 1.0 },
+      { kind: 'can', x: 1.95, s: 6.35, gallows: true, clear: 1.0 },
+      { kind: 'disc', x: -3.35, s: 5.85, gallows: true, clear: 0.9 },
+      { kind: 'can', x: 3.4, s: 5.75, gallows: true, clear: 0.9 },
     ],
     hitDv: 3.0,
     fallTime: 0.28,
@@ -154,7 +153,7 @@ export default {
   train: {
     gauge: 1.0,
     girderH: 0.42,
-    fascia: { h: 0.3, off: 0.32 }, // 下坡那一侧的护板：顶比钢轨高 h，离外侧钢轨 off
+    fascia: null, // 下坡那一侧的护板（{ h, off }）：试过，挡住了越过栈桥去打远处靶子的弹道，改用沟口前的兜底限速（canyon.capS / capV）
     tiePitch: 1.35,
     cars: 3,
     gap: 0.3,

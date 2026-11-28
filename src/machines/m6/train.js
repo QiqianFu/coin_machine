@@ -55,7 +55,7 @@ export class Train {
     // 护板：栈桥下坡那一侧（靠玩家，+z）一道木板，顶比钢轨高 fascia.h。擦着钢轨飞过去的币会被它拦下、从桥下掉到谷底
     // （没有它的话，币擦着钢轨顶「滑」过去，平着飞到沟口、直接冲上第二层）；从上面越过它的币本来就飞得够高，碰不到钢轨。
     const fa = cfg.fascia;
-    this.fascia = fa ? { z: this.z + half + fa.off, y0: this.deckY - 0.42, y1: this.deckY + fa.h, t: 0.08 } : null;
+    this.fascia = fa ? { z: this.z + half + fa.off, y0: this.deckY - 0.24 - cfg.girderH - 0.06, y1: this.deckY + fa.h, t: 0.08 } : null;
     if (this.fascia) {
       const F = this.fascia;
       sim.world.createCollider(
@@ -65,6 +65,14 @@ export class Train {
           .setRestitution(0),
         fixed,
       );
+      // 托架：从板梁底下伸出去托住护板（胶囊体，和画面一样）
+      this.fasciaBrackets = [];
+      for (let x = -this.portalX + 0.5; x <= this.portalX - 0.5 + 1e-6; x += 2.7) {
+        const y = this.deckY - 0.24 - cfg.girderH - 0.04;
+        const z0 = this.z + half;
+        sim.world.createCollider(R.ColliderDesc.capsule((F.z - z0) / 2, 0.04).setRotation(qx).setTranslation(x, y, (z0 + F.z) / 2).setFriction(0).setFrictionCombineRule(R.CoefficientCombineRule.Min), fixed);
+        this.fasciaBrackets.push({ x, y, z0, z1: F.z });
+      }
     }
     this.ties = [];
     const tieR = 0.055;

@@ -75,7 +75,7 @@ export function buildBridge({ parts, bulbs, sim, cfg }) {
   }
   // 挂靶的吊臂：从上坡那根板梁下沿往炮台那边伸出去
   for (const t of sim.ext.targets.list) {
-    if (!t.hang) continue;
+    if (!t.hang || t.gallows) continue;
     const zg = z - half;
     const gy0 = y - 0.24 - B.girderH;
     parts.add('iron', box(t.hinge.x - 0.04, t.hinge.x + 0.04, gy0 - 0.06, gy0, t.hinge.z - 0.05, zg));
@@ -162,6 +162,18 @@ export function buildCannonBase({ parts, bulbs, sim, land }) {
 export function buildTargetBases({ parts, sim }) {
   const T = sim.ext.targets;
   for (const t of T.list) {
+    if (t.gallows && t.arm) {
+      // 吊臂：一根方木从崖顶斜伸下来（物理是同样粗的胶囊），崖顶那头压一块石头 + 铁箍，头上一根横着的铁轴挂靶牌
+      const a = V(t.arm.a.x, t.arm.a.y, t.arm.a.z);
+      const b = V(t.arm.b.x, t.arm.b.y, t.arm.b.z);
+      parts.add('woodDark', rod(a, b.clone().addScaledVector(b.clone().sub(a).normalize(), 0.5), 0.075, 6));
+      parts.add('iron', ring(0.085, 0.02, a.clone().lerp(b, 0.15), b.clone().sub(a).normalize(), 10, 4));
+      parts.add('stone', box(b.x - 0.35, b.x + 0.35, b.y - 1.6, b.y + 0.25, b.z - 0.35, b.z + 0.35));
+      const ax = V(Math.cos(t.yaw), 0, -Math.sin(t.yaw)).multiplyScalar(0.24);
+      parts.add('iron', rod(V(t.hinge.x - ax.x, t.hinge.y, t.hinge.z - ax.z), V(t.hinge.x + ax.x, t.hinge.y, t.hinge.z + ax.z), 0.03, 8));
+      parts.add('iron', rod(V(t.hinge.x, t.hinge.y, t.hinge.z), a, 0.025, 6));
+      continue;
+    }
     if (t.hang) continue;
     const r = t.it.postR ?? 0.09;
     const g = cyl(r, r * 1.15, t.hinge.y - t.it.post - 0.3, t.hinge.y - 0.04, 10);
