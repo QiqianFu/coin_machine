@@ -408,6 +408,186 @@ const run = (rules, seconds, each) => {
   check(noClear && notYet && rules.cleared && n1 === 1 && n2 === 1 && rules.hud().score === rules.score, `硬币再多也不过关；积分到 ${goal} 时发一次 cleared，之后不再发`);
 }
 
+// ---------- 3b. 终极大奖（金球、三盏灯、两种触发、金库老虎机）----------
+console.log('终极大奖');
+// 假的金库：只记开闸的数，开闸后 1 秒「倒完」
+function fakeVault(sim, count = 60) {
+  return {
+    count,
+    get value() {
+      return this.count;
+    },
+    opened: [],
+    events: [],
+    _until: 0,
+    get pouring() {
+      return sim.time < this._until;
+    },
+    get busy() {
+      return this.pouring;
+    },
+    open(n) {
+      const k = Math.min(n, this.count);
+      this.opened.push(k);
+      this.count -= k;
+      this._until = sim.time + 1;
+      return k;
+    },
+  };
+}
+const collect = (rules, list) => () => {
+  for (const e of rules.events) list.push(e);
+  rules.events.length = 0;
+};
+{
+  // 金球：推下前沿 +goldPoints 分，点亮金灯，不触发特殊模式
+  const sim = fakeSim({ winP: 0 });
+  const rules = new Rules(level, cfg, sim, makeRng(21));
+  const gp = rules.finale.c.goldPoints;
+  sim.winBall('gold');
+  rules.step();
+  const ev = rules.events.find((e) => e.type === 'ball');
+  check(
+    rules.score === gp && rules.balls.gold === 1 && rules.finale.lamps.gold && !rules.finale.lamps.red && rules.specialQueue.length === 0 && ev && ev.points === gp,
+    `金球推下前沿：+${gp} 分，金灯亮，不进特殊模式`,
+  );
+  rules.debugGold();
+  run(rules, 1);
+  check(sim.balls.includes('gold') && rules.stats.ballsGranted.gold === 1, '作弊「金球 +1」：从台面上方真的掉一个金球（sim.spawnBall("gold")）');
+
+  // 三盏灯：红、蓝各推下一次 → 三盏全亮，排一次终极大奖，灯熄灭重新攒；红 / 蓝球照样算进集齐 3 个的计数
+  const got = [];
+  sim.winBall('red');
+  rules.step();
+  sim.winBall('red');
+  rules.step();
+  const mid = rules.finale.queued === 0 && rules.finale.lamps.red && !rules.finale.lamps.blue;
+  sim.winBall('blue');
+  rules.step();
+  collect(rules, got)();
+  const lampEv = got.filter((e) => e.type === 'lamp');
+  const reds = lampEv.filter((e) => e.color === 'red');
+  const last = lampEv[lampEv.length - 1];
+  check(mid && reds.length === 1 && !reds[0].complete && last.color === 'blue' && last.complete, '红、红、蓝：第二个红球不重复亮灯；蓝球点亮最后一盏 → complete');
+  check(
+    rules.stats.finales.queued === 1 && !rules.finale.lamps.red && !rules.finale.lamps.blue && !rules.finale.lamps.gold && rules.hud().lamps.gold,
+    '三盏全亮：排一次终极大奖，灯熄灭重新攒（庆祝期间 HUD 显示全亮）',
+  );
+  check(rules.balls.red === 2 && rules.balls.blue === 1, '推下去的红 / 蓝球照样算进「集齐 3 个」的计数');
+}
+{
+  // 超级阶段抽中最大格（jackpot 且真的发奖）也排一次；普通格、超级里的普通格不排
+  const sim = fakeSim({ winP: 0 });
+  const rules = new Rules(level, cfg, sim, makeRng(22));
+  const jp = cfg.super.findIndex((s) => s.jackpot && !s.reward.super);
+  const plain = cfg.super.findIndex((s) => !s.jackpot);
+  rules.debugSpin('super', plain);
+  run(rules, 15);
+  const a = rules.stats.finales.queued;
+  rules.debugSpin('normal', 0);
+  run(rules, 8);
+  const b = rules.stats.finales.queued;
+  rules.debugSpin('super', jp);
+  run(rules, 12);
+  check(a === 0 && b === 0 && rules.stats.finales.queued === 1, `超级转盘停在 jackpot 格（第 ${jp} 格）排一次终极大奖；普通格 / 超级里的普通格不排`);
+  const off = new Rules({ ...level, finale: { ...level.finale, onSuper: false } }, cfg, fakeSim({ winP: 0 }), makeRng(22));
+  off.debugSpin('super', jp);
+  run(off, 12);
+  check(off.stats.finales.queued === 0, 'finale.onSuper = false：超级大奖不触发');
+}
+{
+  // 一次完整的终极大奖：老虎机 → 结果 → 开闸 → 金库时间 → 退场
+  const sim = fakeSim({ winP: 0 });
+  sim.vault = fakeVault(sim, 60);
+  const rules = new Rules(level, cfg, sim, makeRng(23));
+  const fc = rules.finale.c;
+  const evs = [];
+  const seven = fc.strip.indexOf('seven');
+  rules.debugFinale([seven, seven, seven]);
+  run(rules, 30, collect(rules, evs));
+  const phases = evs.filter((e) => e.type === 'finale').map((e) => e.phase);
+  const want = ['queued', 'start', 'spin', 'reelStop', 'reelStop', 'reach', 'reelStop', 'result', 'pour', 'outro', 'end'];
+  check(phases.join(' ') === want.join(' '), `流程：${phases.join(' → ')}`);
+  const res = evs.find((e) => e.type === 'finale' && e.phase === 'result');
+  check(res && res.key === 'seven' && sim.vault.opened[0] === 60 && rules.finale.mult === 5, `777：金库 60 枚全倒（开闸 ${sim.vault.opened[0]}），金库时间 ×${rules.finale.mult}`);
+  // 金库时间：前沿掉一枚 ×5 分
+  const s0 = rules.score;
+  sim.events.push({ type: 'win', coin: { kind: 'coin', type: 'gold', value: 1 }, x: 0, y: 0, z: 6 });
+  rules.step();
+  check(rules.score - s0 === 5 && rules.hud().vaultMult === 5 && rules.hud().vaultLeft > 0, '金库时间里前沿掉一枚 +5 分');
+  run(rules, rules.finale.multLeft + 0.5);
+  const s1 = rules.score;
+  sim.events.push({ type: 'win', coin: { kind: 'coin', type: 'gold', value: 1 }, x: 0, y: 0, z: 6 });
+  rules.step();
+  check(rules.score - s1 === 1 && rules.finale.mult === 1, '金库时间结束后回到 +1 分');
+  check(!rules.busy, '全部结束后规则层不再 busy（能判硬币用完）');
+}
+{
+  // 等特殊模式空下来才开始；终极大奖进行中不进特殊模式、虚拟转盘不转
+  const sim = fakeSim({ winP: 0 });
+  sim.vault = fakeVault(sim, 30);
+  const rules = new Rules(level, cfg, sim, makeRng(24));
+  rules.debugSpecial('red');
+  rules.step();
+  rules.debugFinale();
+  run(rules, 1);
+  const waited = rules.mode === 'red' && !rules.finale.active;
+  run(rules, 25);
+  const after = rules.finale.active && rules.mode === 'wheel';
+  rules.debugSpecial('blue');
+  rules.debugSpin('normal', 0);
+  run(rules, 2);
+  check(waited && after, '红色狂热进行中排的终极大奖：等狂热结束才开始');
+  check(rules.mode === 'wheel' && rules.wheel.state === 'idle' && rules.specialQueue.length === 1, '终极大奖进行中：蓝色老虎机排着队不进场，显示器上的转盘也不转');
+  run(rules, 30);
+  check(!rules.finale.active && rules.stats.specials.blue === 1, '终极大奖结束后蓝色老虎机才进场');
+}
+{
+  // 转轴诚实：停在哪格是减速那一刻抽的，各格等概率，画面停的位置（pos）反查出来的符号就是结果
+  const sim = fakeSim({ winP: 0 });
+  sim.vault = fakeVault(sim, 0);
+  const rules = new Rules(level, cfg, sim, makeRng(25));
+  Object.assign(rules.finale.c, { intro: 0.05, result: 0.05, outro: 0.05, firstStop: 0.2, stopGap: 0.05, reachExtra: 0.3 });
+  const n = rules.finale.c.strip.length;
+  const counts = new Array(n).fill(0);
+  let mismatch = 0;
+  let reach = 0;
+  let pairs = 0;
+  const N = 600;
+  for (let k = 0; k < N; k++) {
+    rules.debugFinale();
+    const evs = [];
+    let guard = 0;
+    while ((rules.finale.queued || rules.finale.active) && guard++ < 120 * 30) {
+      rules.step();
+      collect(rules, evs)();
+    }
+    const stops = evs.filter((e) => e.type === 'finale' && e.phase === 'reelStop');
+    rules.finale.reels.forEach((r, i) => {
+      counts[r.index]++;
+      if (rules.finale.symbolAt(r.pos) !== rules.finale.c.strip[r.index] || stops[i].symbol !== rules.finale.c.strip[r.index]) mismatch++;
+    });
+    const res = evs.find((e) => e.phase === 'result');
+    if (res.symbols[0] === res.symbols[1]) pairs++;
+    if (evs.some((e) => e.phase === 'reach')) reach++;
+  }
+  const exp = (N * 3) / n;
+  const chi = counts.reduce((a, c) => a + ((c - exp) * (c - exp)) / exp, 0);
+  check(mismatch === 0, `${N} 次：每个转轴停下的位置反查出来的符号 = 抽中的那格（不一致 ${mismatch}）`);
+  check(chi < chiLimit(n - 1), `转轴带各格等概率（卡方 ${chi.toFixed(1)}，上限 ${chiLimit(n - 1).toFixed(1)}）`);
+  check(reach === pairs, `前两个一样才听牌（听牌 ${reach} 次 = 前两个相同 ${pairs} 次，约 ${((reach / N) * 100).toFixed(0)}%）`);
+}
+{
+  // goldChance：小概率附送金球（格子文字后面加「+ 金球」）
+  const sim = fakeSim({ winP: 0 });
+  const rules = new Rules(level, { ...cfg, goldChance: 1 }, sim, makeRng(26));
+  rules.debugSpin('normal', 0);
+  const evs = [];
+  run(rules, 8, collect(rules, evs));
+  const res = evs.find((e) => e.type === 'result');
+  check(res && res.seg.reward.ball === 'gold' && /金球/.test(res.seg.label) && sim.balls.includes('gold'), `goldChance：结果附送金球（${res && res.seg.label}）`);
+}
+
 // ---------- 4. 理论数值 ----------
 console.log('按配置算的理论数值（面值：抽奖的硬币奖一半是积分；红色狂热进筐是积分）');
 {

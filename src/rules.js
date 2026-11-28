@@ -52,10 +52,17 @@
 //   { type: 'slotResult', values, sum, triple, total }
 //   { type: 'guard', on }
 //   { type: 'cleared' }                                    积分达到过关目标（只发一次）
+//   { type: 'ball', color: 'gold', points, ... }           金球被推下前沿：+finale.goldPoints 分（金球不触发特殊模式）
+//   终极大奖「金库大奖」的事件（'lamp' / 'finale' / 'vaultTime' / 'vaultTimeEnd'）见 src/finale.js 的文件头；
+//   金库的物理事件（sim.vault.events：'vaultIn' / 'vaultArrive' / 'vaultOut' / 'vaultSpawn' / 'gate'）原样转进来
+//
+// 金球（第三种球，'gold'）：抽奖的格子写 reward.ball = 'gold'，或者 wheelCfg.goldChance（小概率附送，见 _wheelEvents）。
+//   推下前沿给 finale.goldPoints 分，并点亮终极大奖的金灯；红 / 蓝球推下去点亮红 / 蓝灯（集齐 3 个进特殊模式照旧）。
 import { Wheel } from './wheel.js';
 import { BallLottery } from './ballLottery.js';
 import { Slot } from './slot.js';
 import { splitReward } from './prize.js';
+import { Finale } from './finale.js';
 
 const SOURCES = ['player', 'fever', 'bonus'];
 // 红 / 蓝特殊状态的奖励发成什么（wheelCfg.red.payAs / blue.payAs 没写时用这个）：'points' 积分 | 'coins' 硬币
@@ -80,7 +87,7 @@ export class Rules {
     this.won = 0; // 累计赢到的硬币（前沿掉币 + 直接入账的奖励），只做统计
     this.dropped = 0;
     this.cleared = false;
-    this.balls = { red: 0, blue: 0 }; // 已经从出币口收集到、还没用掉的小球
+    this.balls = { red: 0, blue: 0, gold: 0 }; // 已经从出币口收集到、还没用掉的小球（金球只计数，不触发特殊模式）
 
     this.mode = 'wheel';
     this.phase = '';
@@ -121,8 +128,10 @@ export class Rules {
       scored: { win: 0, wheel: 0, super: 0, red: 0, blue: 0, debug: 0 }, // 各来源加的积分
       bonusOut: 0, // 实际从出币口出来的奖励硬币
       specials: { super: 0, red: 0, blue: 0 },
-      ballsGranted: { red: 0, blue: 0 },
-      ballsWon: { red: 0, blue: 0 },
+      ballsGranted: { red: 0, blue: 0, gold: 0 },
+      ballsWon: { red: 0, blue: 0, gold: 0 },
+      finales: { queued: 0, started: 0, reach: 0, poured: 0, results: {} },
+      vault: { in: 0, refused: 0 },
       feverShots: 0,
       credited: 0, // 直接入账的奖励硬币
       feverHits: 0,
@@ -130,6 +139,9 @@ export class Rules {
       slotTriples: 0,
       lost: 0,
     };
+
+    // 终极大奖（三盏灯 → 金库老虎机 → 开闸倒币 + 金库时间），见 finale.js
+    this.finale = new Finale(this);
   }
 
   // ---------- 对外 ----------
@@ -160,9 +172,11 @@ export class Rules {
     sim.step();
 
     this._simEvents();
+    this._vaultEvents();
     this._special(sim.dt);
-    // 虚拟转盘占着显示器，特殊状态期间不转；实体转盘不占显示器，球在塔里照常滚、照常发奖
-    if (this.mode === 'wheel' || this.wheel.physical) {
+    this.finale.step(sim.dt);
+    // 虚拟转盘占着显示器，特殊状态 / 终极大奖期间不转；实体转盘不占显示器，球在塔里照常滚、照常发奖
+    if ((this.mode === 'wheel' && !this.finale.active) || this.wheel.physical) {
       this.wheel.update(sim.dt);
       this._wheelEvents();
     }
@@ -179,7 +193,8 @@ export class Rules {
       this.pendingBalls.length > 0 ||
       this.mode !== 'wheel' ||
       this.specialQueue.length > 0 ||
-      this._wantPlayer
+      this._wantPlayer ||
+      this.finale.busy
     );
   }
 
@@ -202,6 +217,7 @@ export class Rules {
 
   // 当前特殊状态的名字（没有就是 null）
   get special() {
+    if (this.finale.active) return this.finale.c.name;
     if (this.mode === 'red') return this.cfg.red.name;
     if (this.mode === 'blue') return this.cfg.blue.name;
     if (this.wheel.mode === 'super' || this.wheel.state === 'superIntro') return this.cfg.superName || '超级转盘';
@@ -237,6 +253,13 @@ export class Rules {
       // 狂热 = 剩余免费连射数；老虎机 = 剩余次数；超级转盘没有
       specialLeft: this.mode === 'red' ? this.fever.shotsLeft : this.mode === 'blue' ? this.slotLeft : undefined,
       payoutPending: this.payoutPending,
+      specialColor: this.finale.active ? 'gold' : undefined,
+      // 终极大奖：三盏灯（庆祝期间显示全亮）、排队数、金库里的硬币、金库时间
+      lamps: this.finale.shownLamps,
+      finaleQueued: this.finale.queued,
+      vault: this.sim.vault ? this.sim.vault.value : null,
+      vaultMult: this.finale.mult,
+      vaultLeft: this.finale.multLeft,
     };
   }
 
@@ -265,6 +288,25 @@ export class Rules {
     if (color !== 'red' && color !== 'blue') return { ...this.balls };
     const need = this.cfg.ballGoal - (this.balls[color] - this._reserved[color]);
     return this.debugBalls(color, Math.max(1, need));
+  }
+
+  // 作弊：送一个金球（和抽中金球一样，从台面上方掉下来，要自己推下前沿才算）
+  debugGold() {
+    this.stats.ballsGranted.gold++;
+    this.pendingBalls.push({ at: this.sim.time + 0.2, color: 'gold' });
+    return this.pendingBalls.length;
+  }
+
+  // 作弊：直接排一次终极大奖。force 可以指定三个转轴停在转轴带的第几格，例如 [0, 0, 0] = 777
+  debugFinale(force = null) {
+    this.finale.enqueue('debug', force);
+    return this.finale.queued;
+  }
+
+  // 直接点亮一盏终极大奖的灯（测试用）
+  debugLamp(color) {
+    this.finale.light(color);
+    return { ...this.finale.lamps };
   }
 
   // 直接发一笔奖励硬币。pour = true：不管多少都从出币口出（测试用）；否则和正常奖励一样，大额直接入账
@@ -426,22 +468,45 @@ export class Rules {
         this.lastActivity = sim.time;
         if (e.coin.kind === 'ball') {
           const color = e.coin.type;
-          this.stats.ballsWon[color]++;
-          const ready = this._collectBall(color);
-          this.events.push({ type: 'ball', color, count: this.balls[color], ready, x: e.x, y: e.y, z: e.z });
+          this.stats.ballsWon[color] = (this.stats.ballsWon[color] || 0) + 1;
+          if (color === 'gold') {
+            // 金球：给一笔积分，不触发特殊模式
+            this.balls.gold++;
+            const pts = this.finale.c.goldPoints;
+            this.events.push({ type: 'ball', color, count: this.balls.gold, ready: false, points: pts, x: e.x, y: e.y, z: e.z });
+            this._addScore(pts, 'gold', e);
+          } else {
+            const ready = this._collectBall(color);
+            this.events.push({ type: 'ball', color, count: this.balls[color], ready, x: e.x, y: e.y, z: e.z });
+          }
+          this.finale.light(color); // 终极大奖的灯
         } else {
           const v = e.coin.value;
           this.balance += v;
           this.won += v;
-          this.events.push({ type: 'win', coin: e.coin, value: v, x: e.x, y: e.y, z: e.z });
-          this._addScore(1, 'win', e); // 前沿每掉下来一枚 +1 分
+          // 金库时间：前沿每掉一枚的积分 ×mult
+          const m = this.finale.mult;
+          this.events.push({ type: 'win', coin: e.coin, value: v, mult: m, x: e.x, y: e.y, z: e.z });
+          this._addScore(m, m > 1 ? 'vault' : 'win', e); // 前沿每掉下来一枚 +1 分（金库时间 ×mult）
         }
       } else if (e.type === 'lost') {
         this.stats.lost++;
-        this.events.push({ type: 'lost', coin: e.coin, x: e.x, y: e.y, z: e.z });
+        // vault = 这枚被金库的提升管收走了（金库满了就是 false，照旧掉下去）
+        this.events.push({ type: 'lost', coin: e.coin, vault: !!e.coin.vaulted, x: e.x, y: e.y, z: e.z });
       }
     }
     sim.events.length = 0;
+  }
+
+  // 金库的物理事件原样转给表现层（音效 / 火花），顺便记统计
+  _vaultEvents() {
+    const v = this.sim.vault;
+    if (!v) return;
+    for (const e of v.events) {
+      if (e.type === 'vaultIn') this.stats.vault.in++;
+      this.events.push(e);
+    }
+    v.events.length = 0;
   }
 
   // 积分达到过关目标：发一次 cleared
@@ -476,6 +541,10 @@ export class Rules {
         if (e.mode === 'super') this.stats.specials.super++;
         this.events.push({ type: 'wheelMode', mode: e.mode });
       } else if (e.type === 'result') {
+        // 小概率附送金球（wheelCfg.goldChance）：只给真的发奖、本身不送球的格子
+        if (this.cfg.goldChance && !e.seg.reward.super && !e.seg.reward.ball && this.rng() < this.cfg.goldChance) {
+          e.seg = { ...e.seg, label: `${e.seg.label} + 金球`, reward: { ...e.seg.reward, ball: 'gold' }, goldBonus: true };
+        }
         const r = e.seg.reward;
         const tally = this.stats.results[e.mode];
         if (tally && e.index >= 0 && e.index < tally.length) tally[e.index]++;
@@ -489,13 +558,15 @@ export class Rules {
           if (points) this._addScore(points, sup ? 'super' : 'wheel', e);
           if (coins) this._pay(coins, sup ? 'super' : 'wheel');
           if (r.ball) {
-            this.stats.ballsGranted[r.ball]++;
+            this.stats.ballsGranted[r.ball] = (this.stats.ballsGranted[r.ball] || 0) + 1;
             this.pendingBalls.push({ at: this.sim.time + this.cfg.ballDelay, color: r.ball });
           }
           this._notice(e.seg.label, sup ? 'super' : r.ball || 'normal', e.show);
         }
         // 实体转盘的结果带着洞口的世界坐标（x / y / z），虚拟转盘没有
         this.events.push({ type: 'result', mode: e.mode, index: e.index, seg: e.seg, x: e.x, y: e.y, z: e.z });
+        // 超级阶段抽中最大格：排一次终极大奖（见 finale.js 的 onResult）
+        this.finale.onResult(e.mode, e.seg);
       }
     }
     wheel.events.length = 0;
@@ -511,7 +582,7 @@ export class Rules {
     }
     // 等转盘空下来（不在转、不在超级模式）再进场。排着队的特殊状态比排着队的转盘次数优先：
     // 上一个特殊状态刚结束的这一步也要查，免得被转盘抢先开转
-    if (this.mode === 'wheel' && this.specialQueue.length && this.wheel.screenFree) {
+    if (this.mode === 'wheel' && this.specialQueue.length && this.wheel.screenFree && !this.finale.active) {
       this._startSpecial(this.specialQueue.shift());
     }
   }
