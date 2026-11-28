@@ -1493,7 +1493,7 @@ export class M4View {
         case 'display': {
           const step = Math.floor(t * 6);
           on = (((b.i + (b.grp === 'title' ? step : -step)) % 3) + 3) % 3 === 0 ? 1 : 0.16;
-          base.copy(b.grp === 'title' ? B_WARM : B_CYAN);
+          base.copy(B_WARM); // 羊皮纸规则屏一圈也是暖色的油灯（原来是青色霓虹）
           break;
         }
         case 'post':
