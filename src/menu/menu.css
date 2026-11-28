@@ -1,0 +1,1029 @@
+/* 主菜单（src/menu/menu.js）。和游戏界面一套：霓虹毛玻璃 + 金色大字 + 跑马灯小灯泡，颜色变量沿用 style.css 开头那些。
+   --accent / --accent2 是选中那一关的主题色（menu.js 设在 #menu 上），注册成 <color> 才能平滑过渡。 */
+
+@property --accent {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #ff3fb4;
+}
+
+@property --accent2 {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #ffc23a;
+}
+
+.mm {
+  --card-w: clamp(190px, min(23vw, 36vh), 290px);
+  --gap: clamp(12px, 1.6vw, 22px);
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  overflow: hidden;
+  color: var(--cream);
+  background: #07060f;
+  transition:
+    --accent 0.6s ease,
+    --accent2 0.6s ease;
+  touch-action: pan-y;
+}
+
+/* ---------- 背景：模糊的实景截图，两层交叉淡入淡出 ---------- */
+
+.mm-bg,
+.mm-bg-img,
+.mm-bg-shade {
+  position: absolute;
+  inset: 0;
+}
+
+.mm-bg-img {
+  /* 往外多铺一圈再放大：模糊会让边缘变透明，露出底色 */
+  inset: -40px;
+  background: radial-gradient(circle at 50% 38%, var(--accent), #07060f 72%) center / cover no-repeat;
+  filter: blur(18px) saturate(1.25) brightness(0.9);
+  transform: scale(1.08);
+  opacity: 0;
+  transition: opacity 0.7s ease;
+  will-change: opacity;
+}
+
+.mm-bg-img.on {
+  opacity: 1;
+}
+
+.mm-bg-shade {
+  background:
+    radial-gradient(ellipse 75% 60% at 50% 46%, transparent 0%, rgba(7, 6, 15, 0.5) 100%),
+    linear-gradient(180deg, rgba(7, 6, 15, 0.62) 0%, rgba(7, 6, 15, 0.12) 34%, rgba(7, 6, 15, 0.18) 62%, rgba(7, 6, 15, 0.86) 100%),
+    linear-gradient(115deg, color-mix(in srgb, var(--accent) 34%, transparent) 0%, transparent 46%, color-mix(in srgb, var(--accent2) 26%, transparent) 100%);
+}
+
+/* 飘着的几枚金币（装饰） */
+.mm-coins {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.mm-coins .coin {
+  position: absolute;
+  bottom: -40px;
+  font-size: 34px;
+  opacity: 0.55;
+  animation: mm-rise 14s linear infinite;
+}
+
+.mm-coins .coin:nth-child(1) { left: 4%; font-size: 30px; animation-duration: 15s; animation-delay: -2s; }
+.mm-coins .coin:nth-child(2) { left: 13%; font-size: 22px; animation-duration: 12s; animation-delay: -9s; }
+.mm-coins .coin:nth-child(3) { left: 24%; font-size: 40px; animation-duration: 17s; animation-delay: -5s; }
+.mm-coins .coin:nth-child(4) { left: 37%; font-size: 18px; animation-duration: 11s; animation-delay: -1s; }
+.mm-coins .coin:nth-child(5) { left: 61%; font-size: 26px; animation-duration: 13s; animation-delay: -7s; }
+.mm-coins .coin:nth-child(6) { left: 72%; font-size: 44px; animation-duration: 18s; animation-delay: -12s; }
+.mm-coins .coin:nth-child(7) { left: 83%; font-size: 20px; animation-duration: 12s; animation-delay: -4s; }
+.mm-coins .coin:nth-child(8) { left: 92%; font-size: 32px; animation-duration: 16s; animation-delay: -10s; }
+.mm-coins .coin:nth-child(9) { left: 50%; font-size: 16px; animation-duration: 10s; animation-delay: -6s; }
+
+@keyframes mm-rise {
+  from {
+    transform: translateY(0) rotateY(0deg);
+  }
+  to {
+    transform: translateY(calc(-100vh - 80px)) rotateY(720deg);
+  }
+}
+
+/* ---------- 布局 ---------- */
+
+.mm-main {
+  position: relative;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: max(18px, var(--safe-t)) max(16px, var(--safe-r)) max(16px, var(--safe-b)) max(16px, var(--safe-l));
+}
+
+/* ---------- 标题 ---------- */
+
+.mm-title {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-top: clamp(4px, 3vh, 36px);
+  text-align: center;
+}
+
+.mm-bulbs {
+  width: min(320px, 70vw);
+  height: 6px;
+  margin-bottom: 10px;
+  border-radius: 3px;
+  background:
+    radial-gradient(circle, #fff8d0 0 1.6px, rgba(255, 210, 90, 0.95) 2.2px, transparent 3.2px) 0 50% / 13px 6px repeat-x,
+    linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 70%, transparent) 18%, color-mix(in srgb, var(--accent2) 70%, transparent) 82%, transparent);
+  filter: drop-shadow(0 0 4px rgba(255, 200, 80, 0.85));
+  animation: mm-chase 1s linear infinite;
+}
+
+@keyframes mm-chase {
+  to {
+    background-position:
+      13px 50%,
+      0 0;
+  }
+}
+
+.mm-title h1 {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 0;
+  line-height: 1;
+}
+
+.mm-logo {
+  font-size: clamp(50px, min(10vw, 11vh), 108px);
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  text-indent: 0.1em;
+  background: linear-gradient(180deg, #fffbe2 0%, #ffe07a 36%, #ffb238 62%, #ff7a3c 82%, #ff4f9a 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 3px 0 rgba(110, 36, 0, 0.75)) drop-shadow(0 0 22px rgba(255, 170, 60, 0.45));
+}
+
+.mm-sub {
+  margin-top: 8px;
+  font-family: var(--font-num);
+  font-size: clamp(13px, min(1.6vw, 2.2vh), 19px);
+  font-weight: 900;
+  letter-spacing: 0.62em;
+  text-indent: 0.62em;
+  color: #fff;
+  text-shadow:
+    0 0 8px var(--accent),
+    0 0 22px var(--accent);
+}
+
+.mm-tag {
+  margin: 12px 0 0;
+  font-size: 13px;
+  letter-spacing: 0.12em;
+  color: rgba(246, 241, 255, 0.72);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6);
+}
+
+/* ---------- 选关 ---------- */
+
+.mm-select {
+  position: relative;
+  width: 100vw;
+  margin: 0 calc(-1 * max(16px, var(--safe-l)));
+}
+
+.mm-viewport {
+  padding: 22px 0 14px;
+}
+
+.mm-track {
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  transition: transform 0.5s cubic-bezier(0.2, 0.9, 0.25, 1);
+  will-change: transform;
+}
+
+.mm-slot {
+  flex: none;
+  width: var(--card-w);
+}
+
+.mm-card {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 18px;
+  overflow: hidden;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+  background:
+    linear-gradient(180deg, rgba(30, 19, 72, 0.9), rgba(12, 9, 32, 0.94)) padding-box,
+    linear-gradient(140deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.06)) border-box;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+  transform: scale(0.86);
+  opacity: 0.55;
+  filter: saturate(0.75);
+  transition:
+    transform 0.4s cubic-bezier(0.2, 1.1, 0.35, 1),
+    opacity 0.3s,
+    filter 0.3s,
+    box-shadow 0.3s;
+  -webkit-touch-callout: none;
+}
+
+.mm-card:not(.on):hover {
+  opacity: 0.82;
+}
+
+.mm-card.on {
+  transform: scale(1);
+  opacity: 1;
+  filter: none;
+  background:
+    linear-gradient(180deg, rgba(34, 20, 80, 0.94), rgba(12, 9, 32, 0.96)) padding-box,
+    linear-gradient(140deg, var(--accent2), var(--accent) 55%, #fff 120%) border-box;
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.08),
+    0 0 34px color-mix(in srgb, var(--accent) 55%, transparent),
+    0 18px 40px rgba(0, 0, 0, 0.55);
+  animation: mm-hover 4.2s ease-in-out infinite;
+}
+
+/* 选中的卡片轻轻浮动（动的是 translate，不和缩放的 transform 打架） */
+@keyframes mm-hover {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  50% {
+    translate: 0 -5px;
+  }
+}
+
+.mm-card:focus {
+  outline: none;
+}
+
+.mm-card:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
+
+.mm-thumb {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 40%, var(--accent), #0d0a22 75%);
+}
+
+.mm-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  -webkit-user-drag: none;
+}
+
+/* 选中的那张缩略图上扫过一道光 */
+.mm-card.on .mm-thumb::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 38%, rgba(255, 255, 255, 0.28) 50%, transparent 62%) -160% 0 / 220% 100% no-repeat;
+  animation: mm-shine 3.6s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes mm-shine {
+  0%,
+  55% {
+    background-position: -160% 0;
+  }
+  100% {
+    background-position: 160% 0;
+  }
+}
+
+.mm-noshot {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-num);
+  font-size: 22px;
+  font-weight: 900;
+  letter-spacing: 0.2em;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.mm-theme,
+.mm-last {
+  position: absolute;
+  top: 8px;
+  padding: 3px 8px 4px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  line-height: 1;
+}
+
+.mm-theme {
+  left: 8px;
+  color: #1a0c00;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent2) 60%, #fff), var(--accent2));
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+.mm-last {
+  right: 8px;
+  color: #fff;
+  background: rgba(7, 6, 15, 0.7);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
+
+.mm-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 13px 13px;
+}
+
+.mm-lv {
+  font-family: var(--font-num);
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.24em;
+  color: var(--accent2);
+  text-shadow: 0 0 10px color-mix(in srgb, var(--accent2) 60%, transparent);
+}
+
+.mm-name {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 21px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: #fff;
+}
+
+.mm-en {
+  margin-top: -2px;
+  font-family: var(--font-num);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.22em;
+  color: rgba(246, 241, 255, 0.5);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mm-line {
+  margin-top: 4px;
+  min-height: 2.9em;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: rgba(246, 241, 255, 0.78);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.mm-arrow {
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  width: 46px;
+  height: 46px;
+  margin-top: -23px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: #fff;
+  cursor: pointer;
+  background: rgba(14, 10, 36, 0.6);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.25),
+    0 6px 18px rgba(0, 0, 0, 0.4);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  transition:
+    background 0.15s,
+    box-shadow 0.15s,
+    opacity 0.2s,
+    transform 0.08s;
+}
+
+.mm-arrow svg {
+  width: 22px;
+  height: 22px;
+}
+
+.mm-arrow.prev {
+  left: calc(50% - var(--card-w) / 2 - 64px);
+}
+
+.mm-arrow.next {
+  right: calc(50% - var(--card-w) / 2 - 64px);
+}
+
+.mm-arrow:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 40%, rgba(14, 10, 36, 0.7));
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.5),
+    0 0 18px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+.mm-arrow:active {
+  transform: scale(0.92);
+}
+
+.mm-arrow:disabled {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.mm-dots {
+  display: flex;
+  gap: 7px;
+  margin-top: -2px;
+}
+
+.mm-dots i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.28);
+  transition:
+    width 0.3s,
+    background 0.3s;
+}
+
+.mm-dots i.on {
+  width: 22px;
+  border-radius: 4px;
+  background: var(--accent2);
+  box-shadow: 0 0 10px var(--accent);
+}
+
+/* ---------- 三个按钮：设置 · 开始游戏 · 关于 ---------- */
+
+.mm-actions {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: clamp(14px, 3vw, 34px);
+  width: 100%;
+  max-width: 520px;
+  margin-top: 10px;
+}
+
+.mm-round {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: rgba(246, 241, 255, 0.8);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-indent: 0.14em;
+  cursor: pointer;
+}
+
+.mm-round svg {
+  box-sizing: content-box;
+  width: 24px;
+  height: 24px;
+  padding: 15px;
+  border-radius: 50%;
+  color: #fff;
+  background:
+    linear-gradient(180deg, rgba(40, 26, 96, 0.85), rgba(14, 10, 36, 0.9)) padding-box,
+    var(--neon-soft) border-box;
+  border: 1.5px solid transparent;
+  box-shadow:
+    0 8px 20px rgba(0, 0, 0, 0.4),
+    0 0 16px rgba(138, 91, 255, 0.2);
+  transition:
+    transform 0.15s,
+    box-shadow 0.2s;
+}
+
+.mm-round:hover svg {
+  transform: translateY(-2px);
+  box-shadow:
+    0 10px 22px rgba(0, 0, 0, 0.45),
+    0 0 22px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.mm-round:hover {
+  color: #fff;
+}
+
+.mm-round:active svg {
+  transform: scale(0.93);
+}
+
+.mm-round:focus {
+  outline: none;
+}
+
+.mm-round:focus-visible svg,
+.mm-start:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
+
+.mm-start {
+  flex: 0 1 270px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 66px;
+  padding: 0 22px 0 9px;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  color: #3a1500;
+  background: linear-gradient(180deg, #fff3b0, #ffc93f 50%, #ff9a2e);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.75),
+    inset 0 -3px 0 rgba(150, 60, 0, 0.4),
+    0 0 0 3px rgba(255, 255, 255, 0.08),
+    0 10px 26px rgba(0, 0, 0, 0.45),
+    0 0 30px color-mix(in srgb, var(--accent2) 55%, transparent);
+  animation: mm-glow 2.4s ease-in-out infinite;
+  transition:
+    transform 0.1s,
+    filter 0.15s;
+}
+
+@keyframes mm-glow {
+  50% {
+    box-shadow:
+      inset 0 2px 0 rgba(255, 255, 255, 0.75),
+      inset 0 -3px 0 rgba(150, 60, 0, 0.4),
+      0 0 0 6px color-mix(in srgb, var(--accent) 22%, transparent),
+      0 10px 26px rgba(0, 0, 0, 0.45),
+      0 0 46px color-mix(in srgb, var(--accent) 70%, transparent);
+  }
+}
+
+.mm-start:hover {
+  filter: brightness(1.07);
+}
+
+.mm-start:active {
+  transform: translateY(1px) scale(0.98);
+}
+
+.mm-start:focus {
+  outline: none;
+}
+
+.mm-start-ico {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  color: #fff;
+  background: radial-gradient(circle at 35% 30%, #ff8ad8, #ff3fb4 45%, #b0127a);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.45),
+    0 2px 6px rgba(120, 20, 60, 0.45);
+}
+
+.mm-start-ico svg {
+  width: 24px;
+  height: 24px;
+  margin-left: 3px;
+}
+
+.mm-start-txt {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.1;
+}
+
+.mm-start-txt b {
+  font-size: 22px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.5);
+  white-space: nowrap;
+}
+
+.mm-start-txt small {
+  max-width: 100%;
+  margin-top: 3px;
+  font-family: var(--font-num);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: rgba(58, 21, 0, 0.7);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mm-keys {
+  margin: 12px 0 0;
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  color: rgba(246, 241, 255, 0.5);
+}
+
+.mm-keys kbd {
+  font-size: 0.85em;
+}
+
+/* ---------- 弹窗：设置 / 关于 ---------- */
+
+.mm-modal {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: radial-gradient(ellipse at center, rgba(8, 6, 24, 0.45), rgba(4, 3, 14, 0.82));
+  animation: mm-fade 0.2s ease-out;
+}
+
+@keyframes mm-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+.mm-sheet {
+  position: relative;
+  width: min(400px, 100%);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 20px 22px 22px;
+  border: 1px solid transparent;
+  border-radius: 22px;
+  background:
+    linear-gradient(180deg, rgba(40, 24, 104, 0.97), rgba(12, 9, 34, 0.97)) padding-box,
+    var(--neon) border-box;
+  box-shadow:
+    0 0 50px rgba(138, 91, 255, 0.3),
+    0 24px 60px rgba(0, 0, 0, 0.6);
+  animation: mm-pop 0.32s cubic-bezier(0.2, 1.3, 0.4, 1);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.mm-sheet::before {
+  content: '';
+  position: absolute;
+  left: 24px;
+  right: 24px;
+  top: 7px;
+  height: 4px;
+  border-radius: 2px;
+  background:
+    radial-gradient(circle, #fff8d0 0 1.1px, rgba(255, 210, 90, 0.9) 1.6px, transparent 2.3px) 0 50% / 10px 4px repeat-x,
+    linear-gradient(90deg, transparent, rgba(255, 63, 180, 0.55) 15%, rgba(53, 230, 255, 0.55) 85%, transparent);
+  filter: drop-shadow(0 0 3px rgba(255, 200, 80, 0.8));
+  animation: chase 0.9s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes mm-pop {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.94);
+  }
+}
+
+.mm-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 6px 0 4px;
+}
+
+.mm-sheet h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: 0.24em;
+  background: linear-gradient(90deg, #fff2b8, #ffc23a 45%, #ff7ad9);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 8px rgba(255, 190, 60, 0.45));
+}
+
+.mm-sheet h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 18px 0 8px;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  color: var(--cyan);
+  text-shadow: 0 0 8px rgba(53, 230, 255, 0.5);
+}
+
+.mm-sheet h3 svg {
+  width: 15px;
+  height: 15px;
+}
+
+.mm-sheet h3::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(53, 230, 255, 0.45), transparent);
+}
+
+.mm-x {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: rgba(246, 241, 255, 0.86);
+  background: rgba(255, 255, 255, 0.07);
+  cursor: pointer;
+}
+
+.mm-x svg {
+  width: 16px;
+  height: 16px;
+}
+
+.mm-x:hover {
+  color: #fff;
+  background: rgba(255, 63, 180, 0.28);
+}
+
+.mm-sheet button:focus-visible,
+.mm-sheet a:focus-visible {
+  outline: 2px solid rgba(53, 230, 255, 0.8);
+  outline-offset: 2px;
+}
+
+.mm-seg {
+  display: flex;
+  gap: 6px;
+}
+
+.mm-seg button,
+.mm-wide {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 6px;
+  border: 0;
+  border-radius: 11px;
+  font-size: 13px;
+  font-weight: 700;
+  color: rgba(246, 241, 255, 0.86);
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px rgba(246, 241, 255, 0.16);
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    box-shadow 0.15s,
+    color 0.15s,
+    transform 0.08s;
+}
+
+.mm-wide {
+  width: 100%;
+  color: #ffe9a0;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 211, 90, 0.5),
+    0 0 10px rgba(255, 190, 60, 0.14);
+}
+
+.mm-seg button:hover,
+.mm-wide:hover:not(:disabled) {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.mm-seg button:active,
+.mm-wide:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.mm-seg button.on {
+  color: #fff;
+  background: linear-gradient(160deg, rgba(255, 63, 180, 0.35), rgba(138, 91, 255, 0.3));
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 122, 217, 0.8),
+    0 0 14px rgba(255, 63, 180, 0.35);
+}
+
+.mm-wide:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.mm-note {
+  margin: 7px 0 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--dim);
+}
+
+.mm-foot {
+  margin: 18px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--hair);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--dim);
+}
+
+.mm-links {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mm-links li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.mm-links li > svg {
+  flex: none;
+  box-sizing: content-box;
+  width: 18px;
+  height: 18px;
+  padding: 8px;
+  border-radius: 11px;
+  color: var(--gold);
+  background: rgba(255, 211, 90, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(255, 211, 90, 0.3);
+}
+
+.mm-links small {
+  display: block;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  color: var(--dim);
+}
+
+.mm-sheet a {
+  color: var(--cyan);
+  font-weight: 700;
+  text-decoration: none;
+  border-bottom: 1px solid rgba(53, 230, 255, 0.4);
+  word-break: break-all;
+}
+
+.mm-sheet a:hover {
+  color: #fff;
+  border-bottom-color: #fff;
+}
+
+.mm-claim {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.75;
+  color: rgba(246, 241, 255, 0.88);
+}
+
+/* ---------- 窄屏（手机竖屏） ---------- */
+
+@media (max-width: 640px) {
+  .mm {
+    --card-w: min(72vw, 300px);
+    --gap: 12px;
+  }
+  /* 竖屏很高：内容别全挤到两头 */
+  .mm-main {
+    justify-content: space-evenly;
+  }
+  .mm-bg-img {
+    filter: blur(14px) saturate(1.3) brightness(1.05);
+  }
+  .mm-arrow {
+    display: none;
+  }
+  .mm-tag {
+    font-size: 12px;
+    letter-spacing: 0.06em;
+  }
+  .mm-logo {
+    font-size: clamp(46px, 15vw, 72px);
+  }
+  .mm-sub {
+    letter-spacing: 0.5em;
+    text-indent: 0.5em;
+  }
+  .mm-start {
+    height: 60px;
+    gap: 10px;
+    padding-right: 16px;
+  }
+  .mm-start-ico {
+    width: 44px;
+    height: 44px;
+  }
+  .mm-start-txt b {
+    font-size: 19px;
+    letter-spacing: 0.1em;
+  }
+  .mm-round svg {
+    padding: 13px;
+  }
+}
+
+/* 矮屏（手机横屏、很扁的窗口）：标题和卡片压小 */
+@media (max-height: 560px) {
+  .mm {
+    --card-w: clamp(160px, 40vh, 240px);
+  }
+  .mm-title {
+    margin-top: 0;
+  }
+  .mm-bulbs,
+  .mm-tag,
+  .mm-keys {
+    display: none;
+  }
+  .mm-logo {
+    font-size: clamp(34px, 10vh, 56px);
+  }
+  .mm-sub {
+    margin-top: 4px;
+  }
+  .mm-viewport {
+    padding: 10px 0 8px;
+  }
+  .mm-line {
+    display: none;
+  }
+  .mm-start {
+    height: 54px;
+  }
+  .mm-start-ico {
+    width: 40px;
+    height: 40px;
+  }
+  .mm-round svg {
+    padding: 11px;
+  }
+}
+
+/* 触屏：没有键盘，不显示按键提示 */
+@media (hover: none) {
+  .mm-keys {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mm,
+  .mm-bg-img,
+  .mm-track,
+  .mm-card,
+  .mm-dots i {
+    transition: none;
+  }
+  .mm-coins,
+  .mm-card.on .mm-thumb::after {
+    display: none;
+  }
+  .mm-bulbs,
+  .mm-card.on,
+  .mm-start,
+  .mm-sheet,
+  .mm-sheet::before,
+  .mm-modal {
+    animation: none;
+  }
+}

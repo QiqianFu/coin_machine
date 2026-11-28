@@ -8,8 +8,9 @@
 //        onUnlock()  任何一次用户交互（浏览器要求交互后才能出声）
 //        页面上没有投币按钮：空格投币（按住连投），或者点 / 轻触一下画面；拖动画面是旋转视角，不算投币。
 //        弹窗开着的时候空格不投币。
-//   ui.bindPanel({ sim, sfx, onResetCamera, onTutorial, perf, levels, cheats })   设置面板
-//        常用：音效 / 重置视角 / 看教程（onTutorial）；关卡：换关；作弊；折叠的「高级」：弹性 / 摩擦 / 推板速度 / 画质
+//   ui.bindPanel({ sim, sfx, onResetCamera, onTutorial, onMenu, perf, levels, cheats })   设置面板
+//        常用：音效（开关存进 localStorage，见 prefs.js）/ 重置视角 / 看教程（onTutorial）；关卡：换关 + 回主菜单（onMenu）；
+//        作弊；折叠的「高级」：弹性 / 摩擦 / 推板速度 / 画质
 //        levels 可选：{ list: [{ id, name }], current, onChange(id) }，对应面板里的「关卡」按钮
 //        perf 可选：{ presets, mode, onChange(mode) }，对应「高级」里的画质三个按钮
 //        cheats 可选：{ labels: { 按钮名: 文字 }, titles: { 按钮名: 悬停说明 }, run(name) }。
@@ -45,13 +46,15 @@
 //   ui.setPerf(text)                调节面板里的性能读数
 //   ui.toast(text, cls?)            屏幕上方的提示条。cls：'super'（金色大奖）
 //   ui.float(text, x, y, cls?)      浮动文字，x / y 是屏幕像素。cls：'lost' / 'big' / 'basket'，可再叠加 'red' / 'blue' 上色
-//   ui.showOverlay({ title, text, primary: [label, fn], secondary: [label, fn], tone }) / ui.hideOverlay() / ui.overlayOpen
-//        secondary 可以不传（只显示一个按钮）；tone：'win'（过关，金色彩带）| 'over'（币用完）
+//   ui.showOverlay({ title, text, primary: [label, fn], secondary: [label, fn], menu: fn, tone }) / ui.hideOverlay() / ui.overlayOpen
+//        secondary 可以不传（只显示一个按钮）；menu 给了就在底下多一个「回主菜单」；tone：'win'（过关，金色彩带）| 'over'（币用完）
 //   ui.ready()                      加载完成：隐藏 loading，显示 HUD
 //   ui.fail(message)                加载失败
 //   ui.frameCamera(view)            按当前界面占位重新取景（窗口大小变化时也会自动调用）
 //   ui.onResize(fn)
 //   ui.layout                       只读：当前 HUD 布局，'col'（竖排在左上角）或 'bar'（顶上两行）
+
+import { saveSound } from './prefs.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -182,7 +185,7 @@ export class Ui {
 
   // ---------- 调节面板 ----------
 
-  bindPanel({ sim, sfx, onResetCamera, onTutorial, perf, levels, cheats }) {
+  bindPanel({ sim, sfx, onResetCamera, onTutorial, onMenu, perf, levels, cheats }) {
     // 换关：每关一个按钮，点了就重新加载到那一关
     const lv = $('level-btns');
     if (lv && levels) {
@@ -302,11 +305,18 @@ export class Ui {
     sound.addEventListener('click', () => {
       sfx.unlock();
       sfx.enabled = !sfx.enabled;
+      saveSound(sfx.enabled); // 记下来，下次进关 / 主菜单的设置里都是这个
       showSound();
     });
     showSound();
 
     $('btn-camera').addEventListener('click', onResetCamera);
+    // 回主菜单（关卡区下面那个按钮）
+    const menu = $('btn-menu');
+    if (menu) {
+      menu.hidden = !onMenu;
+      if (onMenu) menu.addEventListener('click', onMenu);
+    }
     const tut = $('btn-tutorial');
     if (tut) {
       tut.hidden = !onTutorial;
@@ -633,7 +643,7 @@ export class Ui {
     return !$('overlay').hidden;
   }
 
-  showOverlay({ title, text, primary, secondary, tone = '' } = {}) {
+  showOverlay({ title, text, primary, secondary, menu, tone = '' } = {}) {
     this.holding = false;
     this._showHint(false);
     $('overlay').dataset.tone = tone;
@@ -647,6 +657,12 @@ export class Ui {
     };
     set('ov-primary', primary);
     set('ov-secondary', secondary);
+    // 弹窗底下的一行小字按钮「回主菜单」（menu 是点了之后调的函数，不传就不显示）
+    const mb = $('ov-menu');
+    if (mb) {
+      mb.hidden = !menu;
+      mb.onclick = menu || null;
+    }
     $('overlay').hidden = false;
   }
 

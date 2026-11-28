@@ -7,7 +7,11 @@
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
     <meta name="theme-color" content="#07060f" />
-    <title>推币机 · 第 1 关</title>
+    <title>推币机 COIN PUSHER</title>
+    <!-- 先定显示主菜单还是直接进关（规则同 src/entry.js），CSS 按 data-mode 藏掉另一边，避免先闪一下加载画面 -->
+    <script>
+      document.documentElement.dataset.mode = /[?&]level=/.test(location.search) ? 'game' : 'menu';
+    </script>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
@@ -126,6 +130,10 @@
 
       <h3>关卡</h3>
       <div class="levels" id="level-btns"></div>
+      <button type="button" id="btn-menu" class="to-menu" title="回到主菜单（选关、设置、关于）">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.2L12 4l8 7.2M6.5 9.5V20h4.2v-5.4h2.6V20h4.2V9.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" /></svg>
+        回主菜单
+      </button>
 
       <h3 class="cheat-title">作弊 <span id="cheat-note" class="cheat-note" aria-live="polite"></span></h3>
       <div class="cheats" id="cheat-btns">
@@ -209,9 +217,10 @@
           <button type="button" id="ov-primary"></button>
           <button type="button" id="ov-secondary" class="ghost"></button>
         </div>
+        <button type="button" id="ov-menu" class="to-menu" hidden>回主菜单</button>
       </div>
     </div>
 
-    <script type="module" src="/src/main.js"></script>
+    <script type="module" src="/src/entry.js"></script>
   </body>
 </html>

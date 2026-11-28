@@ -10,6 +10,7 @@ import { prizeLabel } from './prize.js';
 import { Sfx } from './audio.js';
 import { PERF_PRESETS, loadPerfMode, savePerfMode } from './perf.js';
 import { tutorialPages, tutorialSeen, markTutorialSeen } from './tutorial.js';
+import { LEVEL_KEY, loadSound } from './prefs.js';
 
 // 关卡列表：自动收集 levels/level*.entry.js（每关一个，导出 { cfg, init, wheel, view? }），按 cfg.id 排序。
 // 加新关卡只要加文件，不用改这里
@@ -17,8 +18,8 @@ const LEVELS = Object.values(import.meta.glob('./levels/level*.entry.js', { eage
   .map((m) => m.default)
   .sort((a, b) => a.cfg.id - b.cfg.id);
 
-// 玩哪一关：地址栏的 ?level=N 优先，否则接着上次玩的那一关（存在 localStorage 里）
-const LEVEL_KEY = 'coin-pusher.level';
+// 玩哪一关：地址栏的 ?level=N 优先，否则接着上次玩的那一关（存在 localStorage 里，主菜单也读它来默认选中）。
+// 不带 ?level 时 entry.js 显示的是主菜单，正常不会走到「接着上次」那一支
 function pickLevel() {
   const q = Number(new URLSearchParams(location.search).get('level'));
   let n = q;
@@ -44,6 +45,12 @@ function gotoLevel(n) {
   url.searchParams.set('level', String(n));
   location.href = url.toString();
 }
+// 回主菜单：去掉 ?level（和截图模式的参数）重新加载，entry.js 就会显示主菜单，默认选中刚才这一关
+function gotoMenu() {
+  const url = new URL(location.href);
+  for (const k of ['level', 'capture']) url.searchParams.delete(k);
+  location.href = url.toString();
+}
 
 const ui = new Ui();
 
@@ -67,17 +74,28 @@ async function boot() {
 
   const view = new View(document.getElementById('scene'), sim, cfg, wheel, viewExt || null);
   const sfx = new Sfx();
+  sfx.enabled = loadSound(); // 音效开关存在浏览器里（主菜单的设置和关卡里的设置面板共用）
   const game = new Game(cfg, wheel, sim, view, sfx, ui, entry.tutorial);
   window.__game = game; // 方便在控制台里调试
   // 着色器预热（见 view.prewarm）：在设好画质之后、加载画面淡出之前。地址里带 ?nowarm 可以关掉，对比用
   if (!new URLSearchParams(location.search).has('nowarm')) view.prewarm();
   import('./perfProbe.js').then((m) => m.installPerfProbe(game)); // 性能探针：__game.hitches() / perfReport() / perfAB()
 
-  ui.ready();
-  ui.onResize(() => view.resize());
-  ui.frameCamera(view);
-  // 第一次进这一关：等加载画面淡出后自动走一遍新手教程（看过的记在 localStorage，设置里可以再看）
-  if (!tutorialSeen(cfg.id)) setTimeout(() => game.showTutorial(), 650);
+  // 截图模式（只在开发时用：?level=N&capture=1，生成主菜单的预览图，见 src/capture.js 和 NOTES 第 23 节）：
+  // 不显示界面、不弹教程，摆好机位推几秒画面再导出。正常进关不会加载 capture.js
+  const capture = new URLSearchParams(location.search).get('capture');
+  if (capture) {
+    ui.ready();
+    ui.onResize(() => view.resize());
+    const { runCapture } = await import('./capture.js');
+    await runCapture(game, capture, LEVELS.map((l) => l.cfg.id));
+  } else {
+    ui.ready();
+    ui.onResize(() => view.resize());
+    ui.frameCamera(view);
+    // 第一次进这一关：等加载画面淡出后自动走一遍新手教程（看过的记在 localStorage，设置里可以再看）
+    if (!tutorialSeen(cfg.id)) setTimeout(() => game.showTutorial(), 650);
+  }
 
   let last = performance.now();
   const loop = (now) => {
@@ -120,6 +138,7 @@ class Game {
       sfx,
       onResetCamera: () => ui.frameCamera(view),
       onTutorial: () => this.showTutorial(),
+      onMenu: gotoMenu,
       perf: { presets: PERF_PRESETS, mode: this.perfMode, onChange: (m) => this.setPerf(m) },
       levels: { list: LEVELS.map((l) => ({ id: l.cfg.id, name: l.cfg.name })), current: cfg.id, onChange: gotoLevel },
       cheats: {
@@ -415,6 +434,7 @@ class Game {
       text: `这一局得了 ${this.rules.score} / ${this.cfg.rules.goal} 分。\n玩法忘了的话，设置里可以再看一遍教程。`,
       primary: ['再来一局', () => gotoLevel(this.cfg.id)],
       secondary: ['借 20 枚继续', () => this._addCoins(20)],
+      menu: gotoMenu,
     });
   }
 
@@ -433,6 +453,7 @@ class Game {
         (next ? `下一关：${next.cfg.name}。` : `第 ${this.cfg.id + 1} 关的机器还在组装中，敬请期待。`),
       primary: next ? [`去第 ${next.cfg.id} 关`, () => gotoLevel(next.cfg.id)] : stay,
       secondary: next ? stay : ['重新开始', () => gotoLevel(this.cfg.id)],
+      menu: gotoMenu,
     });
   }
 

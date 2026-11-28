@@ -45,7 +45,9 @@
 
 第一次进入每一关会弹出分步的新手教程（→ / 回车下一步，← 上一步，Esc 跳过），讲这一关怎么投币、怎么得分、抽奖装置和特殊操作。
 
-右上角的设置面板可以切换关卡、再看一遍教程、开关音效，里面还有一组「作弊」按钮（+20 硬币、+100 积分、抽奖一次、超级抽奖、集满小球、金球 +1、金库大奖、直接过关、重开本关）；物理和画质在折叠的「高级」里。也可以在网址后面加 `?level=N` 直接进入第 N 关。
+打开网页先是**主菜单**：六关的卡片可以直接选（不用解锁），背景是选中那一关的模糊实景，下面三个按钮是设置（音效、画质、重新显示教程）、开始游戏、关于（作者、仓库、反馈和声明）；← → 选关、Enter 开始，手机上点卡片或左右滑。
+
+关卡里右上角的设置面板可以切换关卡、回主菜单、再看一遍教程、开关音效，里面还有一组「作弊」按钮（+20 硬币、+100 积分、抽奖一次、超级抽奖、集满小球、金球 +1、金库大奖、直接过关、重开本关）；物理和画质在折叠的「高级」里。也可以在网址后面加 `?level=N` 跳过主菜单、直接进入第 N 关。
 
 ### 运行
 
@@ -122,7 +124,9 @@ A browser coin pusher game built with **three.js + Rapier**. Every coin and ball
 
 The first time you enter each level, a step-by-step tutorial pops up (→ / Enter next, ← back, Esc skip) explaining how to drop coins, score, trigger that level's draw, and any special controls.
 
-The settings panel in the top-right corner switches levels, replays the tutorial, and toggles sound. It also has a "cheats" group (+20 coins, +100 points, free draw, super draw, fill a ball set, +1 gold ball, vault jackpot, clear the level, restart the level); physics and graphics options live under "Advanced". You can also open `?level=N` directly.
+The page opens on a **main menu**: pick any of the six levels directly (no unlocking) from a row of cards while the background shows a blurred shot of the selected level; three buttons below are Settings (sound, graphics, reset tutorials), Start, and About (author, repository, feedback, disclaimer). Use ← → and Enter, or tap / swipe on a phone.
+
+Inside a level, the settings panel in the top-right corner switches levels, returns to the main menu, replays the tutorial, and toggles sound. It also has a "cheats" group (+20 coins, +100 points, free draw, super draw, fill a ball set, +1 gold ball, vault jackpot, clear the level, restart the level); physics and graphics options live under "Advanced". You can also open `?level=N` to skip the menu and go straight to level N.
 
 ### Run
 
