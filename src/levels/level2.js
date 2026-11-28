@@ -10,8 +10,8 @@ const DEG = Math.PI / 180;
 
 export default {
   id: 2,
-  name: '双层转盘机',
-  subtitle: 'TWIN ROULETTE',
+  name: '水上乐园',
+  subtitle: 'WATER PARK',
 
   rules: {
     startCoins: 60,

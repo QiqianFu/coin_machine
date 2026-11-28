@@ -5,8 +5,8 @@ import { terrainSimExt } from '../terrain/terrainSim.js';
 
 export default {
   id: 1,
-  name: '新手机',
-  subtitle: 'ROOKIE PUSHER',
+  name: '火山',
+  subtitle: 'VOLCANO',
 
   rules: {
     startCoins: 50,

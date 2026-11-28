@@ -150,12 +150,21 @@ function frontEdge(g) {
   return [P(-w, 0.3, geo.bedFrontZ), P(w, 0.3, geo.bedFrontZ), P(0, -0.6, geo.bedFrontZ + 0.4)];
 }
 
-// 第一、二关：钉板中间来回移动的篮筐
+// 第一、二关：断崖前左右移动的熔岩桶 / 泳圈（主题地形，见 terrain/terrainSim.js）
 function movingBasket(g) {
-  const b = g.cfg.geo.basket;
-  const z = g.sim.layout.channelZ;
-  const x = g.sim.basketX || 0;
-  return [P(x - 1, b.y - 0.5, z), P(x + 1, b.y + 0.5, z)];
+  const hp = g.cfg.terrain.hoop;
+  const x = g.sim.ext && g.sim.ext.hoop ? g.sim.ext.hoop.x : hp.x0;
+  return [P(x - hp.halfX - 0.3, hp.y + 0.6, hp.z - hp.halfZ), P(x + hp.halfX + 0.3, hp.y - 0.5, hp.z + hp.halfZ)];
+}
+
+// 第一、二关：嵌在山上的显示器（cfg.look.screen，按原来那块屏缩放）
+function terrainScreen(cfg) {
+  const s = cfg.look.screen;
+  const k = s.scale ?? 0.5;
+  const g = cfg.geo;
+  const top = ((s.top ?? g.topY) - g.basket.y) * k;
+  const bot = (g.kicker.topY - g.basket.y) * k;
+  return () => [P(s.x - 4 * k, s.y + top, s.z), P(s.x + 4 * k, s.y + bot, s.z)];
 }
 
 // 第三、四关：出币槽里挂在台面前端面上的小篮子
@@ -173,15 +182,15 @@ const LEVEL_PAGES = {
     machine: [
       {
         icon: 'basket',
-        title: '进筐',
-        text: '钉板中间有个来回移动的篮筐。硬币穿过它 → <b>抽奖一次</b>。',
+        title: '熔岩桶',
+        text: '硬币从火山口喷出来，顺着熔岩沟滑下去。断崖下挂着一只左右移动的熔岩桶：硬币从崖边掉进桶里 → <b>抽奖一次</b>。',
         target: { world: movingBasket, pad: 18 },
       },
       {
         icon: 'wheel',
         title: '转盘',
-        text: '背后的显示器转一次转盘，奖励一半积分一半硬币。转到「超级」进<b>超级转盘</b>，奖励更大。',
-        target: { world: (g) => discXY(0, cfg.geo.basket.y, g.sim.layout.glassZ1, 3.3), pad: 8 },
+        text: '左边黑曜石碑上的屏幕转一次转盘，奖励一半积分一半硬币。转到「超级」进<b>超级转盘</b>，奖励更大。',
+        target: { world: terrainScreen(cfg), pad: 8 },
       },
     ],
   }),
@@ -196,19 +205,19 @@ const LEVEL_PAGES = {
         {
           icon: 'basket',
           title: '进筐',
-          text: '钉板中间有个来回移动的篮筐。硬币穿过它，左边的转盘塔就放出<b>一个球</b>。',
+          text: '硬币从滑梯口冲出来顺着滑道滑下去。跳水台下面漂着一个左右移动的泳圈：硬币从台边掉进圈里，左边的滑梯塔就放出<b>一个球</b>。',
           target: { world: movingBasket, pad: 18 },
         },
         {
           icon: 'wheel',
-          title: '转盘塔',
-          text: '球在盘上滚，落进哪个洞就奖哪个洞：积分 + 硬币，或者红球 / 蓝球。',
+          title: '漩涡池',
+          text: '球顺着螺旋滑梯冲进漩涡池，落进哪个洞就奖哪个洞：积分 + 硬币，或者红球 / 蓝球。右边的屏幕上也看得到。',
           target: { world: () => discXZ(c.x, t0.y, c.z, t0.rimR + 0.3), pad: 14 },
         },
         {
           icon: 'star',
           title: '第二层',
-          text: '落进紫色的洞，球会掉到<b>第二层</b>：那里全是大奖。',
+          text: '落进紫色的洞，球会掉到<b>第二层漩涡池</b>：那里全是大奖。',
           target: { world: () => discXZ(c.x, t1.y, c.z, t1.rimR + 0.3), pad: 14 },
         },
       ],

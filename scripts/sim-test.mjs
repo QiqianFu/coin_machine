@@ -226,7 +226,7 @@ for (let i = 0; i < total; i++) {
     for (const [id, tr] of tracked) {
       if (tr.coin.state !== 'live') { tracked.delete(id); continue; }
       const p = tr.coin.body.translation();
-      const inChannel = tr.coin.planar || (p.z < L.glassZ1 && p.y > g.glassBottomY - 0.6);
+      const inChannel = tr.coin.planar || tr.coin.feed || (p.z < L.glassZ1 && p.y > g.glassBottomY - 0.6); // feed：在主题地形的坡上（第一、二关）
       if (inChannel && sim.time - tr.t > 6) longInChannel.add(id);
       if (!inChannel && !tr.landed && sim.time - tr.t > 3) {
         tr.landed = true;
@@ -246,15 +246,14 @@ for (const c of sim.coins) {
   const p = c.body.translation();
   if (
     !Number.isFinite(p.x) ||
-    Math.abs(p.x) > L.outerHalfW + 0.1 ||
-    p.y > L.ceilY + 0.1 ||
-    p.z < g.backWallZ - 0.2 ||
-    p.z > L.trayZ + 0.4
+    (c.feed && L.terrain && (Math.abs(p.x) > L.terrain.bounds.x1 + 0.5 || p.y > L.ceilY + 0.1)) ||
+    (!c.feed &&
+      (Math.abs(p.x) > L.outerHalfW + 0.1 || p.y > L.ceilY + 0.1 || p.z < g.backWallZ - 0.2 || p.z > L.trayZ + 0.4))
   ) bad++;
   const q = c.body.rotation();
   // 圆柱轴 (0,1,0) 旋转后的 y 分量：接近 0 说明硬币立着
   const ay = 1 - 2 * (q.x * q.x + q.z * q.z);
-  const inChannel = c.planar || (p.z < L.glassZ1 && p.y > g.glassBottomY - 0.6);
+  const inChannel = c.planar || c.feed || (p.z < L.glassZ1 && p.y > g.glassBottomY - 0.6);
   if (!inChannel && Math.abs(ay) < 0.5 && (c.rest === 2 || c.body.isSleeping())) upright++;
   // 还算「在场」却停在台面 / 推板以外的地方：墙顶、护栏、前角块上，或者台面以下没被结算。
   // 正在往下掉的不算（刚从边上出去、还没掉到结算线的硬币是正常的），所以要求基本静止
