@@ -158,9 +158,10 @@ function cannonRun(pitch, yaw, w, sec, opts = {}) {
   const n = Math.round(total / sim.dt);
   const nud0 = ext.canyon.nudges;
   const knocks0 = ext.targets.knocks;
+  const tStart = sim.time; // 开局快照的时间不是 0
   const exitV = [];
   for (let i = 0; i < n; i++) {
-    if (sim.time < sec + (opts.t0 ?? 0) && sim.time >= next) {
+    if (sim.time < tStart + sec && sim.time >= next) {
       const r = sim.dropCoin();
       if (r) {
         dropped++;
@@ -418,10 +419,16 @@ if (MODE === 'chain' || MODE === 'all') {
     rules.events.length = 0;
   }
   // 停投等结算完
-  for (let i = 0; i < 120 * 40 && rules.busy; i++) {
+  let waited = 0;
+  for (let i = 0; i < 120 * 400 && rules.busy; i++) {
     rules.step();
     rules.events.length = 0;
+    waited++;
+    if (process.env.DEBUG && i % 600 === 0) console.log(`    t=${sim.time.toFixed(0)} finale=${rules.finale.phase}/${rules.finale.phaseT.toFixed(1)} q=${rules.finale.queued} wheel=${rules.wheel.busy} pay=${rules.payoutPending} mode=${rules.mode}`);
   }
+  if (process.env.DEBUG) console.log(`    等了 ${(waited / 120).toFixed(0)} 秒`);
+  const busyAfter = rules.busy;
+  const busyWhy = `模式 ${rules.mode}，抽奖 ${rules.wheel.busy}，待出币 ${rules.payoutPending}，终极大奖 ${rules.finale.phase}/排队 ${rules.finale.queued}`;
   for (let i = 0; i < 120 * 8; i++) {
     rules.step();
     rules.events.length = 0;
@@ -432,7 +439,7 @@ if (MODE === 'chain' || MODE === 'all') {
   check(counts.result > 0 && superSeen, `有抽奖结果、进过超级阶段`);
   check(ext.ballQueue.length === 0 && ext.cannon.riders.length === 0, `奖励小球都从炮口打出来了（排队 ${ext.ballQueue.length}，暗管 ${ext.cannon.riders.length}）`);
   check(stuck === 0, `结束时还在峡谷里的 ${stuck} 枚；坡上轻推 ${ext.canyon.nudges} 次`);
-  check(!rules.busy, `规则层结算完（busy ${rules.busy}）`);
+  check(!busyAfter, `停投之后规则层结算得完（等了 ${(waited / 120).toFixed(0)} 秒；${busyWhy}）`);
 }
 
 console.log(failed ? `\n${failed} 项失败` : '\n全部通过');

@@ -222,16 +222,20 @@ export function buildLandscape({ scene, sim, cfg, root }) {
     const z = cv[k * 3 + 2];
     const s = wallZ - z;
     const fw = L.floorW(s);
-    strataColor(x, y, z, tmpC);
-    // 谷底：被水 / 硬币磨光的浅色砂岩，中间一条更浅的「冲出来的槽」
+    // 谷底和两侧的缓坡：被水 / 硬币磨光的砂岩（浅橙，中间一条更浅的槽、带一点斑驳），只有陡的崖脚才露出分层的红砂岩
+    const up0 = cn.getY(k);
     const inFloor = 1 - smooth(fw - 0.2, fw + 0.6, Math.abs(x));
-    const fc = FLOOR.clone().lerp(FLOOR2, (1 - smooth(0, fw * 0.6, Math.abs(x))) * 0.6).multiplyScalar(0.85 + 0.3 * fbm(x * 0.8, s * 0.8));
-    tmpC.lerp(fc, inFloor * 0.85);
+    tmpC.copy(FLOOR).lerp(FLOOR2, (1 - smooth(0, fw * 0.6, Math.abs(x))) * 0.6 * inFloor).multiplyScalar(0.88 + 0.22 * fbm(x * 0.6, s * 0.6));
+    const steep = smooth(0.75, 0.45, up0);
+    if (steep > 0) {
+      const sc = new THREE.Color();
+      strataColor(x, y, z, sc);
+      tmpC.lerp(sc, steep);
+    }
     // 碎石包（起伏）发亮一点
     const rel = L.reliefAt(x, z);
     tmpC.multiplyScalar(1 + Math.max(0, rel) * 1.2);
-    const up = cn.getY(k);
-    tmpC.multiplyScalar(0.85 + 0.15 * up);
+    tmpC.multiplyScalar(0.85 + 0.15 * up0);
     ccol[k * 3] = tmpC.r;
     ccol[k * 3 + 1] = tmpC.g;
     ccol[k * 3 + 2] = tmpC.b;
@@ -338,7 +342,7 @@ export function buildLandscape({ scene, sim, cfg, root }) {
     butte.name = 'buttes';
     root.add(butte);
   }
-  scene.background = new THREE.Color(0x1a1028);
+  // 不设 scene.background：核心「熄灯」的第三遍画聚光层时 autoClear 关着，有背景色会把前两遍整个盖掉（天空球就是背景）
   scene.fog = new THREE.Fog(0x5a3048, 70, 200);
 
   return {

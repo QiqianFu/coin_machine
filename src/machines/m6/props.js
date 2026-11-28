@@ -297,8 +297,8 @@ export function buildLaunchRack({ parts, bulbs, rockets, land }) {
   const x0 = Math.min(...xs) - 0.5;
   const x1 = Math.max(...xs) + 0.5;
   const y = c.pads[0].y;
-  const g = land.PR;
-  parts.add('woodDark', box(x0, x1, g - 0.2, y - 0.55, z - 0.6, z + 0.6));
+  const g = Math.min(land.H(x0, z), land.H(x1, z)) - 0.3;
+  parts.add('woodDark', box(x0, x1, g, y - 0.55, z - 0.6, z + 0.6));
   parts.add('wood', box(x0 - 0.1, x1 + 0.1, y - 0.55, y - 0.45, z - 0.7, z + 0.7));
   for (const p of c.pads) {
     const a = ((c.launchAngle + (p.da || 0)) * Math.PI) / 180;

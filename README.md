@@ -10,7 +10,7 @@
 
 一个用 **three.js + Rapier** 做的网页推币机游戏。台面上的每一枚硬币、每一个小球都是真实的刚体物理：硬币被推板推下前沿就是赢到手，掉进篮子就触发抽奖，抽奖装置里的球也是真的在盘上滚，落进哪一格就发哪一格的奖。
 
-### 五个关卡
+### 六个关卡
 
 | 关 | 名字 | 玩法 |
 |---|---|---|
@@ -19,6 +19,7 @@
 | 3 | 夜晚游乐园 CARNIVAL | 硬币从两座游乐设施顶上的售票亭出来，顺着螺旋滑梯 / 波浪滑梯真的滑到推板上；出币槽里一个实体小篮子；抽奖是摩天轮，球在钉阵里弹来弹去落进外圈的轿厢 |
 | 4 | 藏宝岛 TREASURE ISLAND | 俯视的海岛：硬币从岩山山顶的洞口出来、顺着山沟滑到石台上，推板左右推；沉船甲板上一台罗盘造型的轮盘，红格数字 = 硬币，黑格数字 = 积分 |
 | 5 | 硬币暴雨机 COIN STORM（雪山） | 硬币从雪山顶上可以调方向的雪炮里打出来，顺着冰沟滑到推板上；推板前端斜坡上的冰洞触发冰瀑上的硬币雨，篮子左右移动接硬币；接到银球，冰湖上的大奖盘放球 |
+| 6 | 淘金峡谷 GOLD RUSH CANYON | 黄昏的红岩峡谷：瞄准矿洞口的淘金炮把硬币打进峡谷，阵风会把空中的硬币吹偏（看风向袋）；打倒铁皮靶加分，一轮全打倒奖小球；硬币落进栈桥上小火车的矿斗 = 进筐，火车把斗里的金子运进银行的金库；右山发射架点一枚烟花火箭，撞上哪个奖品气球发哪个的奖 |
 
 ### 规则
 
@@ -36,8 +37,8 @@
 | 按键 | 作用 |
 |---|---|
 | 空格 / 点击画面 | 投币（按住连投） |
-| ← → / A D | 第三关：选走哪条滑梯；第五关：移动接币篮 |
-| ↑ ↓ / W S | 第五关：雪炮抬高 / 压低 |
+| ← → / A D | 第三关：选走哪条滑梯；第五关：移动接币篮；第六关：淘金炮往左 / 往右转 |
+| ↑ ↓ / W S | 第五关：雪炮抬高 / 压低；第六关：淘金炮抬高 / 压低 |
 | Q E | 第五关：雪炮往左 / 往右转 |
 | 拖动 / 双指 | 旋转、缩放视角 |
 | Esc | 关闭面板 / 跳过教程 |
@@ -86,7 +87,7 @@ node scripts/make-initial.mjs 3                      # 改了几何 / 物理后�
 
 A browser coin pusher game built with **three.js + Rapier**. Every coin and ball is a real rigid body: coins pushed off the front edge are yours, coins that drop into the basket trigger a draw, and the draw itself is physical too — a real ball rolls around a wheel and pays out whichever pocket it lands in.
 
-### Five levels
+### Six levels
 
 | # | Name | What's special |
 |---|---|---|
@@ -95,6 +96,7 @@ A browser coin pusher game built with **three.js + Rapier**. Every coin and ball
 | 3 | Carnival | Coins appear in ticket booths atop two fairground rides and really slide down a helter-skelter / wave slide onto the pusher; a physical hoop basket; the draw is a Ferris wheel with a peg field and spinning gondola pockets |
 | 4 | Treasure Island | Top-down island: coins come out of a cave at the top of a rocky hill and slide down a gully onto the stone deck, pushed sideways; a compass-styled roulette sits on a shipwreck deck — red numbers pay coins, black numbers pay points |
 | 5 | Coin Storm (Snow Mountain) | Coins are fired from a snow cannon you aim on the summit and slide down an ice gully onto the pusher; ice holes on the pusher's front ramp trigger coin storms down the frozen waterfall, caught by a basket you move left and right |
+| 6 | Gold Rush Canyon | A red-rock canyon at dusk: aim the gold cannon at the mine mouth and fire coins into the canyon while gusts of wind push them sideways (watch the windsocks); knock down tin targets for points; coins that land in the mine train's hoppers on the trestle count as a basket and are hauled into the bank vault; a firework rocket then flies into a ring of prize balloons and pays whichever balloon it pops |
 
 ### Rules
 
@@ -112,8 +114,8 @@ A browser coin pusher game built with **three.js + Rapier**. Every coin and ball
 | Key | Action |
 |---|---|
 | Space / click | Drop a coin (hold to keep dropping) |
-| ← → / A D | Level 3: choose a slide; level 5: move the catch basket |
-| ↑ ↓ / W S | Level 5: snow cannon up / down |
+| ← → / A D | Level 3: choose a slide; level 5: move the catch basket; level 6: turn the gold cannon left / right |
+| ↑ ↓ / W S | Level 5: snow cannon up / down; level 6: gold cannon up / down |
 | Q E | Level 5: snow cannon left / right |
 | Drag / pinch | Orbit and zoom the camera |
 | Esc | Close the panel / skip the tutorial |

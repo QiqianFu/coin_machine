@@ -24,6 +24,7 @@ export class RocketLottery extends LotteryBase {
     this.superOpen = 0; // 超级阶段发出去还没结算的
     this.superT = 0; // 超级阶段开场倒计时（转盘换表的过场）
     this.superOn = false;
+    this.superFired = 0;
     this._u = 0;
     this.dur = cfg.timing.show;
     this.lastPop = null; // 画面用：最近一次撞上的 { slot, super, serial }
@@ -53,6 +54,7 @@ export class RocketLottery extends LotteryBase {
       return;
     }
     this.superOn = true;
+    this.superFired = 0;
     this.superLeft = this.lc.superShots;
     this.superT = this.lc.superIntro;
     this.ringSwitched = false; // 气球圈等天上的普通火箭都结算完再换成超级奖表
@@ -71,7 +73,7 @@ export class RocketLottery extends LotteryBase {
         }
       } else if (this.superT > 0) this.superT -= dt;
       else if (this.superLeft > 0 && this.time - this.lastLaunch >= lc.superGap) {
-        const tube = lc.superShots - this.superLeft;
+        const tube = this.superFired++ % this.range.cfg.pads.length;
         range.launch(tube, { stage: 'super' });
         this.superLeft--;
         this.superOpen++;

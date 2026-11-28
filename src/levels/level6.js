@@ -36,7 +36,7 @@ export default {
   geo: {
     ...level1.geo,
     board: false, // 没有钉板（也就没有雨刷、篮筐、前玻璃）
-    topY: 12.5,
+    topY: 14.5, // 机器在这里封顶（看不见的顶盖）：要高过淘金炮的炮口，scripts/sim-test.mjs 的「出生点」才在机器里
   },
 
   // 核心画的背板和两根高立柱不要（碰撞体还在，后挡板的碰撞体由 canyon.js 换成只到沟口的崖壁），核心招牌也不要
@@ -44,7 +44,7 @@ export default {
     hide: ['backWall', 'channelSideL', 'channelSideR'],
     marquee: false,
     // 显示器：左边平顶山山脚的一块木头广告牌（核心的 look.screen，西部皮肤见 textures.js 的 SCREEN_SKINS.western）
-    screen: { x: -9.4, y: 9.0, z: -6.0, ry: 0.42, rx: -0.04, scale: 0.5, skin: 'western' },
+    screen: { x: -9.4, y: 9.0, z: -6.0, ry: 0.42, rx: -0.04, scale: 0.5, skin: 'western', top: 12.5 },
   },
 
   // ---------- 峡谷沟（物理在 machines/m6/canyon.js，画面在 m6/canyonView.js） ----------
@@ -179,25 +179,25 @@ export default {
   rockets: {
     ring: { x: -1.0, y: 19.6, z: -19.5, R: 5.0, n: 12, omega: [1.0, 2.4], superOmega: 1.25 },
     gravity: 18,
-    thrust: 58,
-    burn: 0.5,
+    thrust: 40,
+    burn: 0.6,
     v0: 3,
     drag: 0.05,
     vane: 40,
     len: 0.62,
     radius: 0.1,
-    launchAngle: 131,
+    launchAngle: 124,
     angleJitter: 4,
     fuse: [0.6, 2.0],
     windK: 1.0,
     maxFlight: 5,
     reinflate: 1.4,
     pads: [
-      { x: 8.3, y: 12.9, da: 0 },
-      { x: 8.65, y: 12.9, da: -3 },
-      { x: 7.95, y: 12.9, da: 3 },
-      { x: 9.0, y: 12.9, da: -6 },
-      { x: 7.6, y: 12.9, da: 5 },
+      { x: 5.7, y: 14.0, da: 0 },
+      { x: 6.05, y: 14.0, da: -3 },
+      { x: 5.35, y: 14.0, da: 3 },
+      { x: 6.4, y: 14.0, da: -6 },
+      { x: 5.0, y: 14.0, da: 5 },
     ],
     timing: { maxAir: 2, gap: 1.3, rushGap: 0.8, rushFrom: 3, superShots: 5, superGap: 0.6, superIntro: 1.4 },
   },

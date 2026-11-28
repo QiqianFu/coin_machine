@@ -183,11 +183,18 @@ export function createM6View(ctx) {
   buildHeadframe({ parts, bulbs, ring: range.ring, groundY: land.H(range.ring.cx, range.ring.z) });
   // 飘台的木台（左山顶）、老虎机的木台（右边台地）
   const fin = cfg.finale || {};
-  if (fin.deck) buildStage({ parts, bulbs, x: fin.deck.x, z: fin.deck.z, y: fin.deck.y - 0.42, r: 1.55, h: 1.0, group: 9 });
+  if (fin.deck) {
+    let gmin = Infinity;
+    for (let a = 0; a < TAU; a += 0.5) gmin = Math.min(gmin, land.H(fin.deck.x + Math.cos(a) * 1.55, fin.deck.z + Math.sin(a) * 1.55));
+    buildStage({ parts, bulbs, x: fin.deck.x, z: fin.deck.z, y: fin.deck.y - 0.42, r: 1.55, h: Math.max(0.6, fin.deck.y - 0.42 - gmin + 0.3), group: 9 });
+  }
   if (fin.slot) {
     const s = fin.slot;
     const yTop = s.y - 1.7 * (s.scale ?? 1) - 0.05;
-    buildStage({ parts, bulbs, x: s.x, z: s.z, y: yTop, r: 3.3, h: Math.max(0.6, yTop - land.BR + 0.3), sides: 10, group: 9 });
+    // 台子一直落到地面以下（台地前沿是斜的，取台子底下最低的地面）
+    let gmin = Infinity;
+    for (let a = 0; a < TAU; a += 0.5) gmin = Math.min(gmin, land.H(s.x + Math.cos(a) * 3.3, s.z + Math.sin(a) * 3.3));
+    buildStage({ parts, bulbs, x: s.x, z: s.z, y: yTop, r: 3.3, h: Math.max(0.6, yTop - gmin + 0.3), sides: 10, group: 9 });
   }
 
   // ================= 显示器：左边台地上的木头广告牌 =================
@@ -250,7 +257,7 @@ export function createM6View(ctx) {
     const ground = (x, z) => land.H(x, z);
     const items = [];
     const spots = [
-      [-11, -3.2, 3.2, 2], [-14.5, -1.5, 2.6, 1], [-17, -9, 3.6, 3], [-10.5, -19, 2.8, 2], [-20, -15, 3.2, 2],
+      [-13.2, -9.5, 3.2, 2], [-14.5, -1.5, 2.6, 1], [-17, -9, 3.6, 3], [-10.5, -19, 2.8, 2], [-20, -15, 3.2, 2],
       [11.5, -1.6, 2.8, 2], [14.5, -3.5, 3.4, 3], [17.5, -11, 3.0, 1], [13, -17, 2.6, 2], [21, -6, 3.0, 2],
       [-8.5, 1.5, 2.2, 1], [9, 2.0, 2.4, 2], [-24, 2, 3.5, 2], [25, 1, 3.2, 3], [-6.5, -24, 2.6, 1], [6, -24.5, 3.0, 2],
     ];
@@ -443,9 +450,10 @@ export function createM6View(ctx) {
         grp.add(b, new THREE.Mesh(locoIron, mats.black), new THREE.Mesh(cow, mats.red), new THREE.Mesh(brassBits, mats.brass));
         const lamp = new THREE.Mesh(lampGeo, lit(0xfff0b0));
         grp.add(lamp);
+        // 车灯的点光源不挂在车厢上：车厢出了隧道就藏起来，灯跟着藏的话场景里的灯数会变，着色器就得重新编译（卡一下）。
+        // 灯一直在场景里，每帧挪到车头前面，火车在山里时亮度 0
         headLight = new THREE.PointLight(0xffd890, 0, 7, 1.6);
-        headLight.position.set(1.8, 0.95, 0);
-        grp.add(headLight);
+        root.add(headLight);
       }
       trainCars.push({ car, grp });
     }
@@ -911,6 +919,7 @@ export function createM6View(ctx) {
         lastTrainPhase = train.phase;
       }
       headLight.intensity = train.visible ? 16 : 0;
+      headLight.position.set(loco.x + 1.8, train.deckY + 0.95, train.z);
       const stackX = loco.x + 0.65;
       if (train.visible && Math.abs(stackX) < train.portalX && Math.random() < dt * (train.v > 0.1 ? 14 : 5)) puff(stackX, train.deckY + 1.8, train.z, -train.v * 0.4 + wind.w * 0.2, 1.4, 0, 1.6, 0x8a807a);
       if (whistleT > 0) {
