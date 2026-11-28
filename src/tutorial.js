@@ -222,7 +222,7 @@ const LEVEL_PAGES = {
     // 两条滑梯：起点（售票亭）和终点（出口），点取的是配置里的控制点，不用等物理建好
     const ends = (sc) => {
       const pts = sc.points.map(([x, y, z]) => P(x, y, z));
-      if (sc.spiral) pts.push(P(sc.spiral.cx, sc.spiral.y0 + 0.8, sc.spiral.cz), P(sc.spiral.cx - sc.spiral.r, sc.spiral.y0 - 6, sc.spiral.cz));
+      if (sc.spiral) pts.push(P(sc.spiral.cx, sc.spiral.y0 + 3.6, sc.spiral.cz), P(sc.spiral.cx - sc.spiral.r, sc.spiral.y0 - 6, sc.spiral.cz));
       return pts;
     };
     const exits = () => [sl.left, sl.right].map((sc) => sc.points[sc.points.length - 1]).flatMap(([x, y, z]) => [P(x, y + 0.4, z), P(x, y - 0.6, z)]);

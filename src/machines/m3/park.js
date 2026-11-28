@@ -570,7 +570,44 @@ class Park {
     for (const k of Object.keys(view.ballMeshes)) this.ballMeshes[k] = mk(view.ballMeshes[k], 12);
   }
 
+  // 终极大奖的金库 / 飘台换成游乐园的样子（核心在关卡画面扩展建好之后才建 view.finale，所以第一帧再来改）：
+  //   金库顶上加一顶条纹帐篷尖顶 + 一圈灯，底座换成紫色（飘台、老虎机保持共用的款式）
+  skinFinale(fin) {
+    const v = this.v;
+    const vault = this.sim.vault;
+    if (fin.vault && vault) {
+      const g = vault.geo;
+      const grp = new THREE.Group();
+      const r = Math.hypot(g.w, g.d) / 2 + 0.35;
+      const y0 = g.top + 0.12;
+      const parts = stripedCone(g.x, g.z, y0, y0 + 1.05, r, 12, [PINK, CREAM]); // 尖顶上面是飘台，留出空
+      parts.push(tint(cylY(r, r, y0 - 0.12, y0, g.x, g.z, 24, true), GOLD));
+      const roof = new THREE.Mesh(merge(parts), v.paint);
+      roof.castShadow = true;
+      grp.add(roof);
+      // 帐篷檐下一圈灯（自己的小 InstancedMesh，跟着全场闪）
+      const n = 16;
+      const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.075, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), n);
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * TAU;
+        this._m4.makeTranslation(g.x + Math.sin(a) * r, y0 - 0.06, g.z + Math.cos(a) * r);
+        bulbs.setMatrixAt(i, this._m4);
+        bulbs.setColorAt(i, new THREE.Color().setHSL(i / n, 0.9, 0.62));
+      }
+      grp.add(bulbs);
+      this.vaultBulbs = bulbs;
+      fin.vault.group.add(grp);
+      fin.vault.group.traverse((o) => {
+        if (o.isMesh && o.material && o.material.color && o.material.color.getHex() === 0x2a1238) o.material.color.setHex(0x4a1a7a);
+      });
+    }
+  }
+
   update(dt) {
+    if (!this._skinned && this.v.view.finale) {
+      this._skinned = true;
+      this.skinFinale(this.v.view.finale);
+    }
     // 滑梯上的
     const cm = this.coinMesh;
     cm.count = 0;

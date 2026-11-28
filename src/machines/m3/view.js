@@ -1,5 +1,5 @@
-// 第三关的画面扩展：星轮（竖直大圆盘）、左右进币轨、出币槽里的接币斗、从机顶往下走的进球管，
-// 以及这一关自己的机身造型（两侧立柱、顶上的异形招牌、储球斗、翼板、成排的灯）。
+// 第三关的画面扩展：摩天轮（原星轮，竖直大圆盘）、出币槽里的接币斗、从机顶往下走的进球管，
+// 以及这一关自己的造型（两侧格构塔、顶上的异形招牌、储球斗、成排的灯）。游乐园的设施、滑梯、轿厢、灯串在 park.js。
 // 只读 sim.ext（machines/m3/sim.js）和星轮（disc.js）的状态，不参与物理。几何来自 disc.layout（和物理共用同一份）。
 //
 // 空间关系（都要「有交代」，没有悬空的东西）：
@@ -76,7 +76,7 @@ export function createM3View(ctx) {
 class M3View {
   // 熄灯时（核心 view.setSpotlight）超级阶段聚光的东西：星轮
   get spotFocus() {
-    return [this.root];
+    return this.park ? [this.root, this.park.rim, this.park.gBody, this.park.gTrim, this.park.gWin] : [this.root];
   }
 
   constructor({ scene, sim, cfg, wheelCfg, mats, view }) {
@@ -666,124 +666,6 @@ class M3View {
       P.metal.push(tint(extrudeXY(pts, zs0 + 0.05, zs1 + 0.02, { bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 1 }), GOLD));
       this._addBulb(0, cy, zs1 + 0.1, G_STAR, 5, 5, 0, 1.5);
       this.topY = cy + r + 0.1;
-    }
-  }
-
-  // ---------- 左右进币轨（共用零件）+ 坐在侧墙顶上的进币盒 ----------
-
-  _buildRails() {
-    const P = this.P;
-    const rc = this.cfg.rail;
-    const R = this.sim.cfg.coin.radius;
-    const z = rc.z;
-    const zh0 = z - 0.5; // 进币盒的前后范围
-    const zh1 = z + 0.5;
-    const xi = WALL_X + 0.3; // 盒子朝里的那一面
-    const xo = SHELL_X; // 朝外的那一面，和机身外侧齐平
-    const yi = 4.55; // 盒顶是斜的：里低外高（里面那一角要从星轮外框底下让过去）
-    const yo = 5.25;
-    const plateMat = new THREE.MeshStandardMaterial({ color: 0xdfe5ee, roughness: 0.22, metalness: 1.0, envMapIntensity: 1.3 });
-    this.railViews = this.ext.rails.map((rail, k) => {
-      const s = k === 0 ? -1 : 1;
-      const rv = new CoinRailView({ scene: this.scene, view: this.view, mats: this.mats, rail, box: false, plateMat, accent: GOLD });
-      this._compactRail(rv);
-
-      // 进币盒：斜顶的盒子，轨道的上端藏在里面
-      P.paint.push(
-        tint(
-          extrudeXY(
-            [
-              [s * xi, WALL_TOP],
-              [s * xo, WALL_TOP],
-              [s * xo, yo],
-              [s * xi, yi],
-            ],
-            zh0,
-            zh1,
-          ),
-          s < 0 ? BLUE : RED,
-        ),
-      );
-      // 朝里那一面上的出币缝（深色的口子，轨道从这里伸出来）
-      const yIn = rc.y0 - ((rc.x0 - xi) * (rc.y0 - rc.y1)) / (rc.x0 - rc.x1); // 硬币中心线穿过这一面时的高度
-      P.paint.push(tint(box(s * (xi - 0.012), s * xi, yIn - R - 0.12, yIn + R + 0.02, z - 0.16, z + 0.16), DARK));
-      // 正面的牌子 + 四周一圈金边
-      const lab = panel(0.96, 0.96, s < 0 ? ATLAS.coinL : ATLAS.coinR, ATLAS.size);
-      lab.translate(s * (xi + xo) * 0.5, WALL_TOP + 0.62, zh1 + 0.012);
-      P.atlas.push(lab);
-      // 斜顶上的条纹板 + 压边
-      {
-        const w = xo - xi;
-        const len = Math.hypot(w, yo - yi);
-        const g = panel(len - 0.1, zh1 - zh0 - 0.1, ATLAS.stripe, ATLAS.size);
-        g.rotateX(-Math.PI / 2); // 平放，朝上
-        g.rotateZ(s * Math.atan2(yo - yi, w));
-        g.translate(s * (xi + xo) * 0.5, (yi + yo) / 2 + 0.012, (zh0 + zh1) / 2);
-        P.atlas.push(g);
-      }
-      // 朝外那一面也贴一块条纹板（转动视角时看得到）
-      {
-        const g = panel(zh1 - zh0 - 0.12, 1.5, ATLAS.stripe, ATLAS.size);
-        g.rotateY((s * Math.PI) / 2).translate(s * (xo + 0.008), WALL_TOP + 0.9, (zh0 + zh1) / 2);
-        P.atlas.push(g);
-      }
-      P.metal.push(tint(rod(V3(s * xi, yi, zh1), V3(s * xo, yo, zh1), 0.045), GOLD));
-      P.metal.push(tint(rod(V3(s * xi, yi, zh0), V3(s * xi, yi, zh1), 0.045), GOLD));
-      P.metal.push(tint(rod(V3(s * xi, WALL_TOP, zh1), V3(s * xi, yi, zh1), 0.045), GOLD));
-      // 斜撑：从墙的内侧面顶住轨道的下半段
-      {
-        const bx = rc.x1 + 0.35;
-        const by = rc.y1 + ((bx - rc.x1) * (rc.y0 - rc.y1)) / (rc.x0 - rc.x1) - R - 0.06;
-        for (const dz of [-0.07, 0.07]) P.metal.push(tint(rod(V3(s * (WALL_X + 0.02), WALL_TOP - 0.5, z + dz), V3(s * bx, by, z + dz), 0.035), CHROME));
-        P.metal.push(tint(box(s * WALL_X, s * (WALL_X - 0.05), WALL_TOP - 0.62, WALL_TOP - 0.38, z - 0.14, z + 0.14), GOLD));
-      }
-      // 灯：牌子上下各一排；盒顶一颗大的信号灯（下一枚从这边出就亮）
-      for (let i = 0; i < 5; i++) {
-        const x = s * (xi + 0.14 + (i / 4) * (xo - xi - 0.28));
-        this._addBulb(x, WALL_TOP + 0.08, zh1 + 0.05, G_HOUSE, i, 5, s, 0.7);
-        this._addBulb(x, WALL_TOP + 1.18, zh1 + 0.05, G_HOUSE, i + 5, 5, s, 0.7);
-      }
-      P.metal.push(tint(cylY(0.16, 0.2, yo - 0.25, yo + 0.06, s * (xo - 0.3), z, 14), GOLD));
-
-      // 侧墙：朝里的一面和墙顶各贴一块条纹板，墙顶再排一行灯（往出币口方向跑）
-      {
-        const g = this.sim.cfg.geo;
-        const za = g.backWallZ + 0.1;
-        const zb = g.flareZ0 - 0.05;
-        const inner = panel(zb - za, WALL_TOP - g.shelfTopY - 0.1, ATLAS.stripe, ATLAS.size);
-        inner.rotateY((-s * Math.PI) / 2).translate(s * (WALL_X - 0.008), (WALL_TOP + g.shelfTopY) / 2, (za + zb) / 2);
-        P.atlas.push(inner);
-        const zc = zh1 + 0.06;
-        const top = panel(xo - xi - 0.1, zb - zc, ATLAS.side, ATLAS.size);
-        top.rotateX(-Math.PI / 2).translate(s * (xi + xo) * 0.5, WALL_TOP + 0.008, (zc + zb) / 2);
-        P.atlas.push(top);
-        for (let i = 0; i < 5; i++) this._addBulb(s * (xi + xo) * 0.5, WALL_TOP + 0.07, zc + 0.25 + (i / 4) * (zb - zc - 0.5), G_WALL, i, 5, s, 0.9);
-      }
-      this._addBulb(s * (xo - 0.3), yo + 0.14, z, G_HOUSE, -1, 1, s, 1.9);
-      return rv;
-    });
-  }
-
-  // 共用的进币轨画面把每个零件都建成了单独的网格（每条轨十几个 draw call）。
-  // 这里不改 common/ 里的代码，只把它建好的静态零件按材质合并成两个网格
-  _compactRail(rv) {
-    const by = new Map();
-    for (const m of [...rv.frame.children]) {
-      if (!m.isMesh) continue;
-      m.updateMatrix();
-      const g = m.geometry.clone().applyMatrix4(m.matrix);
-      if (!by.has(m.material)) by.set(m.material, []);
-      by.get(m.material).push(g);
-      rv.frame.remove(m);
-      m.geometry.dispose();
-    }
-    let first = true;
-    for (const [mat, list] of by) {
-      const m = new THREE.Mesh(merge(list, false), mat);
-      m.castShadow = first; // 只让金属片投影
-      m.receiveShadow = true;
-      first = false;
-      rv.frame.add(m);
     }
   }
 

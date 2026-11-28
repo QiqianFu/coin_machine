@@ -16,7 +16,7 @@
 |---|---|---|
 | 1 | 新手机 ROOKIE PUSHER | 经典两层推币机：钉板 + 会左右摆的篮筐，进筐转一次显示器上的转盘 |
 | 2 | 双层转盘机 TWIN ROULETTE | 左边一座实体转盘塔：进筐后塔顶螺旋管滚出一个球，落进第一层的特殊洞会掉到第二层抢大奖 |
-| 3 | 星轮弹珠机 STAR WHEEL | 左右两条进币轨，出币槽里一个实体小篮子；抽奖是一面竖直的大星轮，球在钉阵里弹来弹去落进外圈的坑 |
+| 3 | 夜晚游乐园 CARNIVAL | 硬币从两座游乐设施顶上的售票亭出来，顺着螺旋滑梯 / 波浪滑梯真的滑到推板上；出币槽里一个实体小篮子；抽奖是摩天轮，球在钉阵里弹来弹去落进外圈的轿厢 |
 | 4 | 横推轮盘机 SIDE SHUFFLE ROULETTE | 俯视视角，推板左右推；旁边一台水平的赌场轮盘，红格数字 = 硬币，黑格数字 = 积分 |
 | 5 | 硬币暴雨机 COIN STORM | 进币轨的俯仰和朝向可以自己调；推板前端斜坡上的洞触发硬币暴雨，左边的篮子左右移动接硬币 |
 
@@ -36,7 +36,7 @@
 | 按键 | 作用 |
 |---|---|
 | 空格 / 点击画面 | 投币（按住连投） |
-| ← → / A D | 第三关：选从哪条轨投币；第五关：移动接币篮 |
+| ← → / A D | 第三关：选走哪条滑梯；第五关：移动接币篮 |
 | ↑ ↓ / W S | 第五关：调进币轨的俯仰 |
 | Q E | 第五关：调进币轨的朝向 |
 | 拖动 / 双指 | 旋转、缩放视角 |
@@ -92,7 +92,7 @@ A browser coin pusher game built with **three.js + Rapier**. Every coin and ball
 |---|---|---|
 | 1 | Rookie Pusher | Classic two-tier pusher: peg board and a swinging basket; each basket hit spins the on-screen wheel |
 | 2 | Twin Roulette | A physical two-tier roulette tower: a ball rolls down a spiral feed; the special hole on tier 1 drops it to the jackpot tier |
-| 3 | Star Wheel | Two coin rails and a physical hoop basket; the draw is a giant vertical star wheel with a peg field and spinning pockets |
+| 3 | Carnival | Coins appear in ticket booths atop two fairground rides and really slide down a helter-skelter / wave slide onto the pusher; a physical hoop basket; the draw is a Ferris wheel with a peg field and spinning gondola pockets |
 | 4 | Side Shuffle Roulette | Top-down view with a sideways pusher and a flat casino roulette beside it: red numbers pay coins, black numbers pay points |
 | 5 | Coin Storm | You aim the coin rail (pitch and yaw); holes on the pusher's front ramp trigger coin storms, caught by a basket you move left and right |
 
@@ -112,7 +112,7 @@ A browser coin pusher game built with **three.js + Rapier**. Every coin and ball
 | Key | Action |
 |---|---|
 | Space / click | Drop a coin (hold to keep dropping) |
-| ← → / A D | Level 3: choose a rail; level 5: move the catch basket |
+| ← → / A D | Level 3: choose a slide; level 5: move the catch basket |
 | ↑ ↓ / W S | Level 5: rail pitch |
 | Q E | Level 5: rail yaw |
 | Drag / pinch | Orbit and zoom the camera |
