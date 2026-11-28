@@ -26,7 +26,7 @@ export default {
     [-4.8, -0.2],
     [-3.1, 0],
   ],
-  cross: { w0: 3.1, a: 0.18, wall: 1.7 },
+  cross: { w0: 3.1, a: 0.18, wall: 1.1 },
   minSlope: 0.45,
   phys: { drag: 4.5 },
   rocks: {
@@ -41,7 +41,7 @@ export default {
   },
   // 断崖前面挂着的熔岩桶：圆角矩形的口（halfX × halfZ），圈管 tube，下面一圈竖直的桶壁 skirt。
   // 桶的后沿埋进崖面 0.02（不留夹缝，见 NOTES 13.3 的教训），前后方向基本罩住所有从崖边掉下来的硬币，难度看左右开口
-  hoop: { x0: 0, amp: 2.7, period: 4.3, phase: 1.3, y: 7.35, z: -5.97, halfX: 0.5, halfZ: 0.65, corner: 0.3, tube: 0.08, skirt: 0.3 },
+  hoop: { x0: 0, amp: 2.7, period: 4.3, phase: 1.3, y: 7.35, z: -5.97, halfX: 0.53, halfZ: 0.65, corner: 0.3, tube: 0.08, skirt: 0.3 },
   // 火山口的熔岩泉：左右来回走，硬币从里面冒出来落到坡顶
   vent: { x0: 0, amp: 2.5, period: 2.9, y: 12.55, z: -9.95, vy: 3.5, vz: 2.2, jitter: 0.12, spreadX: 0.6 },
 };

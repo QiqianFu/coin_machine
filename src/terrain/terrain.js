@@ -392,7 +392,9 @@ export function buildTerrain(t, coin) {
     out.push(
       `${minUnder < D + 0.1 ? '!' : ' '}筐底到下坡地表最小 ${minUnder.toFixed(3)}，筐到圆石最小 ${minHoopRock.toFixed(3)}，筐后沿到崖面 ${backGap.toFixed(3)}${backGap > 0 && backGap < D + 0.1 ? '  ← 夹缝！' : ''}`,
     );
-    out.push(`  开口 ${(2 * shape.innerX).toFixed(2)} × ${(2 * shape.innerZ).toFixed(2)}，左右行程 ${(hp.x0 - hp.amp).toFixed(2)} ~ ${(hp.x0 + hp.amp).toFixed(2)}`);
+    const open = 2 * Math.min(shape.innerX, shape.innerZ);
+    // 开口要比硬币直径宽出一截，否则平躺的硬币会架在圈上下不去
+    out.push(`${open < D + 0.08 ? '!' : ' '} 开口 ${(2 * shape.innerX).toFixed(2)} × ${(2 * shape.innerZ).toFixed(2)}，左右行程 ${(hp.x0 - hp.amp).toFixed(2)} ~ ${(hp.x0 + hp.amp).toFixed(2)}`);
     return out;
   }
 

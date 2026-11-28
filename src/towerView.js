@@ -164,6 +164,10 @@ export class TowerView {
     this.group = new THREE.Group();
     this.group.position.set(cx, 0, cz);
     scene.add(this.group);
+    // cfg.roulette.theme === 'water'（第二关水上乐园）：两层盘画成两层漩涡池（碧蓝的池底 + 转着的漩涡纹），
+    // 螺旋管画成半透明的彩色滑梯管。只换外观，物理和落洞完全不变
+    this.water = cfg.roulette && cfg.roulette.theme === 'water';
+    this.whirls = [];
 
     // 关键尺寸
     this.tubeR = L.ballR + 0.06; // 透明管的半径（比球略大）
@@ -327,15 +331,24 @@ export class TowerView {
       // 碗：固定的斜面（直壁那一段是玻璃，下面单独画）
       const bowlMat = new THREE.MeshStandardMaterial({
         map: wedge,
-        color: i === 0 ? 0x3d4a6a : 0x54398a,
-        roughness: 0.3,
-        metalness: 0.85,
-        emissive: 0x000000,
+        color: this.water ? (i === 0 ? 0x2ec4e6 : 0x3a8cf0) : i === 0 ? 0x3d4a6a : 0x54398a,
+        roughness: this.water ? 0.15 : 0.3,
+        metalness: this.water ? 0.3 : 0.85,
+        emissive: this.water ? 0x0a5a80 : 0x000000,
+        emissiveIntensity: this.water ? 0.6 : 1,
         side: THREE.DoubleSide,
       });
       const bowl = new THREE.Mesh(lathe([[t.bowlR0, h0], [t.rimR, t.rimY]]), bowlMat);
       bowl.receiveShadow = true;
       this.group.add(bowl);
+      if (this.water) {
+        // 漩涡：贴着碗面（高 0.012，球滚过去看起来是在水面上）转着的一圈白色螺旋水纹，加色混合
+        const sw = new THREE.Mesh(lathe([[t.bowlR0 + 0.02, h0 + 0.012], [t.rimR - 0.01, t.rimY + 0.012]]), this._whirlMat());
+        sw.renderOrder = 3;
+        sw.userData.speed = i === 0 ? -1.4 : 1.1;
+        this.group.add(sw);
+        this.whirls.push(sw);
+      }
 
       // 座圈：包住碗沿的一圈黑色金属，底面往里收成一个浅锥（薄，不挡下面的漏斗）
       P.wall.push(
@@ -809,9 +822,10 @@ export class TowerView {
     add(P.ledR, M.ledR);
     add(P.glow0, this.glow[0]);
     add(P.glow1, this.glow[1]);
-    this.funnelMat = glassMaterial(0x86b4ff, 0.1, 0.6, 2.0);
-    this.tubeMat = glassMaterial(0xa9e4ff, 0.05, 0.55, 2.2);
-    this.glassMat = glassMaterial(0xd6ecff, 0.02, 0.36, 3.0);
+    this.funnelMat = this.water ? glassMaterial(0x40e0ff, 0.18, 0.7, 1.8) : glassMaterial(0x86b4ff, 0.1, 0.6, 2.0);
+    // 水上乐园：螺旋管是橙黄色的半透明滑梯管（看得见里面的钢珠）
+    this.tubeMat = this.water ? glassMaterial(0xffa63a, 0.22, 0.85, 1.6) : glassMaterial(0xa9e4ff, 0.05, 0.55, 2.2);
+    this.glassMat = this.water ? glassMaterial(0xa8f4ff, 0.04, 0.42, 2.6) : glassMaterial(0xd6ecff, 0.02, 0.36, 3.0);
     add(P.funnel, this.funnelMat, { order: 4 });
     add(P.tube, this.tubeMat, { order: 4 });
     add(P.glass, this.glassMat, { order: 5 });
@@ -871,9 +885,40 @@ export class TowerView {
     if (tier === 0 && index === T.t.pass) this.passT = 2.4; // 通洞：第二层提前亮起来迎接这个球
   }
 
+  // 漩涡池的水纹贴图：几条螺旋臂（u 绕一圈，v 沿着碗面从里到外）
+  _whirlMat() {
+    if (this._wm) return this._wm;
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 64;
+    const ctx = c.getContext('2d');
+    const img = ctx.createImageData(256, 64);
+    for (let j = 0; j < 64; j++) {
+      for (let i = 0; i < 256; i++) {
+        const u = i / 256;
+        const v = j / 63;
+        const arm = Math.pow(Math.max(0, Math.sin((u * 5 + v * 1.6) * TAU)), 10);
+        const fine = 0.25 * Math.pow(Math.max(0, Math.sin((u * 13 - v * 3.1) * TAU)), 16);
+        const k = Math.min(1, (arm + fine) * (0.35 + 0.65 * v));
+        const o = (j * 256 + i) * 4;
+        img.data[o] = 200 * k;
+        img.data[o + 1] = 245 * k;
+        img.data[o + 2] = 255 * k;
+        img.data[o + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    this._wm = new THREE.MeshBasicMaterial({ map: tex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, opacity: 0.8, side: THREE.DoubleSide });
+    return this._wm;
+  }
+
   update(dt, rules) {
     this.time += dt;
     const t = this.time;
+    for (const w of this.whirls) w.rotation.y += dt * w.userData.speed;
     const rt = this.roulette;
     const L = this.L;
     const M = this.mats;

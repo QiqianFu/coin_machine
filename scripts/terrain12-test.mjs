@@ -63,7 +63,13 @@ for (let i = 0; i < n; i++) {
   if (sim.nudges !== lastNudges) {
     lastNudges = sim.nudges;
     const ln = sim.lastNudge;
-    nudgeLog.push(`t=${(ln.time - t0).toFixed(2)} (${ln.x.toFixed(2)}, ${ln.y.toFixed(2)}, ${ln.z.toFixed(2)}) ${ln.coin.kind}`);
+    const q = ln.coin.body.rotation();
+    const ay = 1 - 2 * (q.x * q.x + q.z * q.z); // 硬币轴的 y 分量：接近 0 = 立着
+    let near = 0;
+    for (const o of sim.coins) if (o !== ln.coin && o.feed && Math.hypot(o.cx - ln.x, o.cy - ln.y, o.cz - ln.z) < 1.0) near++;
+    let rock = Infinity;
+    for (const r of T.rocks) rock = Math.min(rock, Math.hypot(r.x - ln.x, r.y - ln.y, r.z - ln.z) - r.r);
+    nudgeLog.push(`t=${(ln.time - t0).toFixed(2)} (${ln.x.toFixed(2)}, ${ln.y.toFixed(2)}, ${ln.z.toFixed(2)}) ${ln.coin.kind} 轴y=${ay.toFixed(2)} 旁边硬币 ${near} 离石头 ${rock.toFixed(2)} 离地表 ${(ln.y - T.H(ln.x, ln.z)).toFixed(2)}`);
   }
   // 小球：出了出币口才有刚体，按 feed 认出来
   for (const c of sim.coins) if (c.feed && !track.has(c) && c.kind === 'ball') track.set(c, { t: sim.time, ball: true });

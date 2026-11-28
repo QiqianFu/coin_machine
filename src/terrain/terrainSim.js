@@ -27,6 +27,10 @@ export const TERRAIN_PHYS = {
   ballDrag: 2.0,
   hoopRestitution: 0.3,
   enterDepth: 0.05, // 中心低过筐口平面这么多才算进筐
+  // 水流 / 熔岩的「翻涌」：坡上的硬币每步受一点左右方向、慢慢变化的力（加速度幅度 turb，重力是 45）。
+  // 圆石后面正对着的那个点是不稳定平衡，但阻尼很大时硬币离开得很慢，会被当成卡住；有这一点扰动就自己滑走了
+  turb: 2.5,
+  turbFreq: 2.2,
   stuckSpeed: 0.12,
   stuckTime: 0.7,
 };
@@ -180,8 +184,20 @@ export function terrainSimExt(sim) {
 
     outletPos: () => ventPos(),
 
-    beforeStep() {
+    beforeStep(dt) {
       placeHoop(false);
+      // 翻涌：每枚硬币自己的相位，力的方向在坡面内左右摆
+      const A = P.turb * dt;
+      if (A > 0) {
+        const w = P.turbFreq * Math.PI * 2;
+        const t = sim.time;
+        for (const c of sim.coins) {
+          if (!c.feed) continue;
+          const ph = c.id * 2.399;
+          const m = c.mass;
+          c.body.applyImpulse({ x: m * A * Math.sin(w * t + ph), y: 0, z: m * A * 0.4 * Math.sin(w * 0.7 * t + ph * 1.7) }, true);
+        }
+      }
     },
 
     afterLoad() {

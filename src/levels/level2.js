@@ -3,6 +3,8 @@
 // 第一层盘有一个通洞，掉进去的球会落到第二层盘，那里全是大奖。
 // 坐标系和单位同第一关：x 左右，y 向上，z 朝向玩家；硬币直径 0.8。
 import level1 from './level1.js';
+import terrain from './level2.terrain.js';
+import { terrainSimExt } from '../terrain/terrainSim.js';
 
 const DEG = Math.PI / 180;
 
@@ -25,9 +27,14 @@ export default {
   // 推币机本体：直接沿用第一关的全部尺寸
   geo: { ...level1.geo },
 
+  // 主题地形「水上乐园」（见 level2.terrain.js / src/terrain/）：取代钉板，硬币从顶上的滑梯口冲出来，顺着滑道滑到第一层
+  terrain,
+  simExt: terrainSimExt,
+
   // ---------- 转盘塔 ----------
   // 物理在 src/roulette.js（文件头有结构说明），奖励表在 level2.wheel.js（normal = 第一层的洞，super = 第二层的洞）
   roulette: {
+    theme: 'water', // 画成两层漩涡池 + 彩色滑梯管（只换外观，见 towerView.js）
     center: { x: -8.7, z: -0.9 }, // 塔轴的位置：机器左边，和钉板并排
     gravity: 45,
 
@@ -119,6 +126,35 @@ export default {
     },
   },
 
-  // 终极大奖：推币机本体和第一关一样，转盘塔在左边，金库 / 飘台 / 老虎机的摆放直接沿用第一关（金库在右边）
-  finale: level1.finale,
+  // 终极大奖：金库架在右边的高台上（比滑梯口高），出币管往左下接到滑道的坡顶：大奖的硬币也从滑梯顶上冲下来
+  finale: {
+    vault: { x: 8.4, y: 15.2, z: -9.0, w: 2.6, d: 1.3, h: 3.3, capacity: 90, prefill: 40 },
+    lift: {
+      speed: 10,
+      riser: [
+        { x: 10.5, y: -4.4, z: -9.0 },
+        { x: 10.5, y: 19.4, z: -9.0 },
+        { x: 10.15, y: 20.05, z: -9.0 },
+        { x: 9.2, y: 20.2, z: -9.0 },
+        { x: 8.4, y: 19.6, z: -9.0 },
+      ],
+    },
+    pour: {
+      route: [
+        { x: 8.2, y: 13.95, z: -9.1 },
+        { x: 6.3, y: 13.8, z: -9.7 },
+        { x: 4.4, y: 13.7, z: -10.0 },
+        { x: 2.6, y: 13.6, z: -10.1 },
+      ],
+    },
+    deck: { x: -4.4, y: 16.0, z: -10.0, scale: 1 },
+    slot: { x: 0, y: 9.6, z: 0.4, ry: 0, scale: 1.5, from: { x: 0, y: 16, z: 0 } },
+  },
+
+  // 画面：没有核心的招牌；显示器（画的是转盘塔那层盘的俯视图）立在右边的看台上，滑梯顶上一道拱门挂着霓虹字招牌
+  look: {
+    marquee: false,
+    screen: { x: 7.4, y: 6.7, z: -4.3, ry: -0.28, rx: -0.06, scale: 0.5 },
+    sign: { x: 0.2, y: 19.4, z: -12.6, rx: -0.1 },
+  },
 };

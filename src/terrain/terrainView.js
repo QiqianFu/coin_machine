@@ -81,10 +81,11 @@ function paint(g, color) {
   const n = g.attributes.normal;
   const col = new Float32Array(p.count * 3);
   for (let i = 0; i < p.count; i++) {
+    // color 给的是 sRGB 的值（和调色板上看到的一样），顶点色要的是线性值
     const c = color(p.getX(i), p.getY(i), p.getZ(i), n.getY(i), n.getZ(i));
-    col[i * 3] = c[0];
-    col[i * 3 + 1] = c[1];
-    col[i * 3 + 2] = c[2];
+    col[i * 3] = Math.pow(Math.max(0, c[0]), 2.2);
+    col[i * 3 + 1] = Math.pow(Math.max(0, c[1]), 2.2);
+    col[i * 3 + 2] = Math.pow(Math.max(0, c[2]), 2.2);
   }
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
 }
