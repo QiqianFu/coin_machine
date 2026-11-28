@@ -69,6 +69,8 @@ async function boot() {
   const sfx = new Sfx();
   const game = new Game(cfg, wheel, sim, view, sfx, ui, entry.tutorial);
   window.__game = game; // 方便在控制台里调试
+  // 着色器预热（见 view.prewarm）：在设好画质之后、加载画面淡出之前。地址里带 ?nowarm 可以关掉，对比用
+  if (!new URLSearchParams(location.search).has('nowarm')) view.prewarm();
   import('./perfProbe.js').then((m) => m.installPerfProbe(game)); // 性能探针：__game.hitches() / perfReport() / perfAB()
 
   ui.ready();

@@ -314,7 +314,7 @@ export function valueNoise(seed = 1) {
 
 // 一串灯泡：两组交替（追逐灯），返回 { group, mats }，每帧改 mats[k].color
 export function bulbs(points, { r = 0.08, color = 0xffffff } = {}) {
-  const geo = new THREE.SphereGeometry(r, 10, 8);
+  const geo = new THREE.SphereGeometry(r, 8, 6); // 灯泡在画面上只有几个像素，8×6 段（48 个三角形）就够圆
   const mats = [0, 1].map(() => new THREE.MeshBasicMaterial({ color, toneMapped: false }));
   const group = new THREE.Group();
   const m4 = new THREE.Matrix4();

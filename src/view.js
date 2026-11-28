@@ -438,7 +438,7 @@ export class View {
         pts.push([x, capY1 + 0.16, z], [x, capY1 + mqH - 0.16, z]);
       }
       for (const y of [capY1 + 0.82, capY1 + 1.48]) pts.push([-BACK + 0.22, y, z], [BACK - 0.22, y, z]);
-      const geo = new THREE.SphereGeometry(0.085, 10, 8);
+      const geo = new THREE.SphereGeometry(0.085, 8, 6); // 灯泡只有几个像素，8×6 段就够
       const groups = [[], []];
       pts.forEach((p, i) => groups[(Math.floor(i / 2) + (i % 2)) % 2].push(p));
       const m4 = new THREE.Matrix4();
@@ -1114,8 +1114,108 @@ export class View {
   // 画质：dpr 是渲染分辨率倍数的上限，shadows 是实时阴影开关（见 perf.js）
   setQuality({ dpr = 2, shadows = true }) {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, dpr));
+    const changed = this.keyLight && this.keyLight.castShadow !== shadows;
     if (this.keyLight) this.keyLight.castShadow = shadows;
     this.resize();
+    // 开关阴影会让所有材质换一套着色器：已经预热过的话（游戏中途在设置里换画质）再预热一遍
+    if (changed && this._warmed) this.prewarm();
+  }
+
+  // ---------- 着色器预热 ----------
+  //
+  // 载入完成后调一次（main.js，在设好画质之后）：把平时藏着的东西（金库大奖的老虎机、超级阶段 / 特殊状态才出现的
+  // 机关、灯……）临时全部显示出来，按「藏着的灯一盏一盏打开」的每一种灯数各编译一遍着色器，再整场真画一帧
+  // （编译阴影的深度材质、上传贴图），最后恢复原样。three 的着色器程序按「材质 × 灯的数量 × 阴影」区分，
+  // 第一次遇到某种组合时才编译，编译一次要几十到几百毫秒，这就是玩到一半第一次出现某种东西时卡一下的原因。
+  // 返回 { ms, programs }（新编译了几个程序）
+  prewarm() {
+    const r = this.renderer;
+    const scene = this.scene;
+    const cam = this.camera;
+    const t0 = performance.now();
+    const p0 = r.info.programs ? r.info.programs.length : 0;
+    // 平时真正起作用的灯（自己和所有祖先都可见）
+    const liveLights = new Set();
+    scene.traverseVisible((o) => {
+      if (o.isLight) liveLights.add(o);
+    });
+    const shown = []; // 临时显示的物体
+    const lightsOff = []; // 平时不起作用、先关掉再一盏一盏打开的灯
+    const culled = [];
+    scene.traverse((o) => {
+      if (o.isLight) {
+        if (!liveLights.has(o)) {
+          lightsOff.push([o, o.visible]);
+          o.visible = false;
+        }
+        // 熄灯的聚光那一遍只用图层 1 上的灯（_render 里每秒补一次）；提前补上，第一次熄灯时不用换灯数
+        o.layers.enable(FOCUS_LAYER);
+        return;
+      }
+      if (!o.visible) {
+        shown.push(o);
+        o.visible = true;
+      }
+      if (o.isMesh || o.isPoints || o.isLine || o.isSprite) {
+        if (o.frustumCulled) {
+          culled.push(o);
+          o.frustumCulled = false;
+        }
+      }
+    });
+    // 藏着的灯按「是被哪个藏着的祖先藏起来的」分组（同一个组里的灯总是一起出现，比如老虎机身上的几盏），
+    // 一组一组累加着打开，每多一组编译一遍
+    const groups = new Map();
+    for (const [l, v] of lightsOff) {
+      let key = v ? null : l;
+      for (let p = l.parent; p; p = p.parent) if (shown.includes(p)) key = p;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(l);
+    }
+    try {
+      // 每种灯数都整场真画一帧（不只是 compile）：阴影那一遍的深度材质也按灯数区分，贴图也顺便上传了
+      // compile() 另外再过一遍：它不管视锥、不管实例数是不是 0，画不出来的东西也编
+      r.compile(scene, cam);
+      r.render(scene, cam);
+      for (const list of groups.values()) {
+        for (const l of list) l.visible = true;
+        r.compile(scene, cam);
+        r.render(scene, cam);
+      }
+      // 再画一遍聚光那一层和压暗的黑幕
+      const auto = r.autoClear;
+      r.autoClear = false;
+      r.compile(this._veil.scene, this._veil.camera);
+      r.render(this._veil.scene, this._veil.camera);
+      cam.layers.set(FOCUS_LAYER);
+      r.render(scene, cam);
+      cam.layers.set(0);
+      r.autoClear = auto;
+    } finally {
+      cam.layers.set(0);
+      for (const o of shown) o.visible = false;
+      for (const [l, v] of lightsOff) l.visible = v;
+      for (const o of culled) o.frustumCulled = true;
+    }
+    // 恢复后的样子再编译一遍（平时的灯数），并把画面画回正常的样子
+    r.compile(scene, cam);
+    r.render(scene, cam);
+    // compile() 只是把着色器交给驱动（在后台并行编译），第一次真用到时才等它链接完，那一下照样会卡，
+    // 而且后台编译期间每一帧都会被拖慢。这里把所有程序的链接结果都取一遍：在加载期间等完，而不是玩到一半
+    if (r.info.programs) {
+      for (const p of r.info.programs) {
+        try {
+          p.getUniforms();
+          p.getAttributes();
+        } catch {
+          // 取不到就算了（不影响画面，只是可能晚一点卡一下）
+        }
+      }
+    }
+    this._warmed = true;
+    const res = { ms: Math.round(performance.now() - t0), programs: (r.info.programs ? r.info.programs.length : 0) - p0 };
+    this.warmInfo = res;
+    return res;
   }
 
   resize() {
