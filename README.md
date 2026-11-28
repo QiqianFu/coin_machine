@@ -26,6 +26,10 @@
 - 推板前沿每掉下一枚硬币：+1 分，硬币也进余额。
 - 抽奖奖励一半积分、一半硬币（第四关红格只给硬币、黑格只给积分）。
 - 集齐 3 个红球 / 蓝球（第四关是黑球）进入特殊模式：红色狂热、蓝色老虎机。
+- **金球**：抽奖偶尔会掉出金球，推下前沿 +20 分。
+- **终极大奖「金库大奖」**：红球、蓝球（第四关黑球）、金球各推下前沿一次，三盏灯全亮就触发；超级阶段抽中最大的格子也会触发。全场熄灯，一台三轴老虎机登场（前两个对上就「听牌」），结果决定：
+  - 机器旁边的**玻璃金库**倒出多少硬币（1/3、2/3 或全部）——金库里是真的硬币，平时两侧漏掉的硬币会顺着提升管送进去攒着；
+  - 「**金库时间**」里推下前沿的每枚硬币积分 ×2 / ×3 / ×5。
 
 ### 操作
 
@@ -40,7 +44,7 @@
 
 第一次进入每一关会弹出分步的新手教程（→ / 回车下一步，← 上一步，Esc 跳过），讲这一关怎么投币、怎么得分、抽奖装置和特殊操作。
 
-右上角的设置面板可以切换关卡、再看一遍教程、开关音效，里面还有一组「作弊」按钮（+20 硬币、+100 积分、抽奖一次、超级抽奖、集满小球、直接过关、重开本关）；物理和画质在折叠的「高级」里。也可以在网址后面加 `?level=N` 直接进入第 N 关。
+右上角的设置面板可以切换关卡、再看一遍教程、开关音效，里面还有一组「作弊」按钮（+20 硬币、+100 积分、抽奖一次、超级抽奖、集满小球、金球 +1、金库大奖、直接过关、重开本关）；物理和画质在折叠的「高级」里。也可以在网址后面加 `?level=N` 直接进入第 N 关。
 
 ### 运行
 
@@ -58,10 +62,11 @@ npm run build    # 打包到 dist/
 src/
   sim.js, layout.js       推币机核心物理（不依赖 three，能在 Node 里无头运行）
   rules.js                奖励规则状态机：余额、积分、抽奖、特殊模式
+  finale.js               终极大奖「金库大奖」：三盏灯、金库老虎机、金库时间
   view.js, ui.js, main.js 画面、界面、入口
   tutorial.js             每关的新手教程内容
   levels/                 每关的配置（levelN.js）、奖励表（levelN.wheel.js）、开局快照（levelN.init.js）
-  machines/               第三关起每关自己的机关（m3 / m4 / m5）和共用零件（common）
+  machines/               第三关起每关自己的机关（m3 / m4 / m5）和共用零件（common：进币轨、小篮子、玻璃金库、飘台、终极老虎机）
 scripts/                  无头测试和工具脚本
 NOTES.md                  开发笔记：结构、物理踩坑、调参说明
 ```
@@ -71,6 +76,7 @@ NOTES.md                  开发笔记：结构、物理踩坑、调参说明
 ```bash
 node scripts/rules-test.mjs                          # 规则层单元测试
 LEVEL=3 node scripts/sim-test.mjs 120 - 0.5 0 snap   # 某一关的物理冒烟测试
+LEVEL=3 node scripts/finale-test.mjs                 # 终极大奖：金库进币、开闸倒币、数量守恒
 node scripts/make-initial.mjs 3                      # 改了几何 / 物理后重新生成开局快照
 ```
 
@@ -96,6 +102,10 @@ A browser coin pusher game built with **three.js + Rapier**. Every coin and ball
 - Every coin pushed off the front edge: +1 point, and the coin goes to your balance.
 - Draw prizes pay half points, half coins (level 4: red pays coins only, black pays points only).
 - Collect 3 red / blue balls (black on level 4) to enter a special mode: Red Fever or Blue Slots.
+- **Gold balls** occasionally drop out of a draw; pushing one off the edge is worth +20 points.
+- **Vault Jackpot (the grand prize)**: push a red, a blue (black on level 4) and a gold ball off the edge at least once each to light all three lamps — or hit the top prize during a super phase. The lights go out and a three-reel slot machine descends (two matching reels = "reach"). The result decides:
+  - how much of the **glass vault** beside the machine is dumped back onto the field (1/3, 2/3 or all of it) — the vault holds real coins, filled by the coins that fall into the side gutters via a lift tube;
+  - a **vault time** multiplier (×2 / ×3 / ×5) on the points for every coin pushed off the front edge.
 
 ### Controls
 
@@ -110,7 +120,7 @@ A browser coin pusher game built with **three.js + Rapier**. Every coin and ball
 
 The first time you enter each level, a step-by-step tutorial pops up (→ / Enter next, ← back, Esc skip) explaining how to drop coins, score, trigger that level's draw, and any special controls.
 
-The settings panel in the top-right corner switches levels, replays the tutorial, and toggles sound. It also has a "cheats" group (+20 coins, +100 points, free draw, super draw, fill a ball set, clear the level, restart the level); physics and graphics options live under "Advanced". You can also open `?level=N` directly.
+The settings panel in the top-right corner switches levels, replays the tutorial, and toggles sound. It also has a "cheats" group (+20 coins, +100 points, free draw, super draw, fill a ball set, +1 gold ball, vault jackpot, clear the level, restart the level); physics and graphics options live under "Advanced". You can also open `?level=N` directly.
 
 ### Run
 
@@ -128,10 +138,11 @@ npm run build    # production build into dist/
 src/
   sim.js, layout.js       core pusher physics (no three.js, runs headless in Node)
   rules.js                reward state machine: balance, points, draws, special modes
+  finale.js               the Vault Jackpot: three lamps, vault slot machine, vault time
   view.js, ui.js, main.js rendering, HUD, entry point
   tutorial.js             per-level tutorial pages
   levels/                 per-level config, prize tables, and opening snapshots
-  machines/               level-specific machines from level 3 on (m3 / m4 / m5) and shared parts (common)
+  machines/               level-specific machines from level 3 on (m3 / m4 / m5) and shared parts (common: coin rail, hoop basket, glass vault, floating deck, jackpot slot)
 scripts/                  headless tests and tools
 NOTES.md                  dev notes (Chinese): architecture, physics pitfalls, tuning
 ```
@@ -141,5 +152,6 @@ NOTES.md                  dev notes (Chinese): architecture, physics pitfalls, t
 ```bash
 node scripts/rules-test.mjs                          # rules unit tests
 LEVEL=3 node scripts/sim-test.mjs 120 - 0.5 0 snap   # physics smoke test for one level
+LEVEL=3 node scripts/finale-test.mjs                 # vault jackpot: vault intake, pouring, coin conservation
 node scripts/make-initial.mjs 3                      # regenerate a level's opening snapshot after geometry/physics changes
 ```

@@ -43,6 +43,35 @@
 `coinRailView` 每条轨有十几个独立网格，介意 draw call 的话在自己的画面扩展里按材质合并（第三关 `_compactRail`）。
 出轨后立着不倒的硬币多的话，调大 `tip`，或者让出口离台面高一点、速度慢一点。
 
+## 共用零件：终极大奖「金库大奖」（五关都有，核心统一挂）
+
+规则在 `src/finale.js`，物理是 `common/vault.js`（`sim.vault`，独立的 Rapier world），画面是 `common/finaleView.js`
+（统管 `vaultView.js` / `floatDeck.js` / `finaleSlotView.js`），细节见 NOTES 第 17 节。**加一关只要在 `levelN.js` 里写一段 `finale`**：
+
+```js
+finale: {
+  vault: { x, y, z, w, d, h, capacity, prefill, face? },  // 玻璃金库：x / y / z 是柜底漏斗口的中心；face = 屏幕朝向（默认跟相机）
+  lift: { riser: [{ x, y, z }, ...] },   // 提升管看得见的那一段：第一个点在机身下面（y ≤ -4），最后一个点在柜顶入口上方
+  pour: { route: [{ x, y, z }, ...] },   // 出币管：从闸门下面往下（全程不能往上），最后一个点 = 硬币变成真刚体落到台面上的地方
+  deck: { x, y, z, scale },              // 旋转飘台（任务进度的三盏灯）
+  slot: { x, y, z, ry, tilt?, scale, from },  // 终极老虎机的停点、朝向、后仰（度）、登场起点（相对停点的偏移）
+  onSuper?: 'jackpot' | false,           // 超级阶段抽中最大格也触发（默认 'jackpot'）
+  rules?: { ... },                       // 覆盖 finale.js 的 FINALE_DEFAULTS（金球分、符号表、结果表、各段时长）
+}
+```
+
+和扩展接口有关的变化：
+
+- **`view.setSpotlight(amount, focus)`**（核心提供的「熄灯」）：`amount` 0 ~ 1 压暗全场，`focus` 是不被压暗的 Object3D 数组。
+  终极大奖期间由 `finaleView` 调；**画面扩展可以给一个 `spotFocus`**（数组或返回数组的 getter），超级阶段（`rules.superBlend > 0.5`）
+  时聚光它（第三关星轮、第四关轮盘、第五关大奖盘）。扩展自己的灯不用管：压暗是盖一层黑再把聚光的物体重画一遍，所有灯一起暗。
+- **金球**：小球多了一种 `'gold'`。`sim.spawnBall('gold', 'shelf')` 照常可用；**自己调 `sim.spawnCoin` 生成金球时必须写 `ball: true`**
+  （硬币的 type 也叫 'gold'）。接管 `spawnBall` 的关卡要认识 'gold'（第四关让它走红球的出球槽）。奖励表里写 `reward: { ball: 'gold' }`、
+  图标 `ballGold`；`wheelCfg.goldChance` 小概率附送。
+- **`sim.removeCoin(coin)`**：从核心世界里删一枚硬币（金库收漏币用）。核心的 `'lost'` 事件之后，漏掉的硬币会被金库收走（满了不收）。
+- 规则层事件多了 `'lamp'` / `'finale'` / `'vaultTime'` / `'vaultTimeEnd'` 和金库的 `'vaultIn'` / `'vaultArrive'` / `'vaultOut'` / `'vaultSpawn'` / `'gate'`，
+  画面扩展的 `onEvent` 都会收到（不认识的忽略就行）。格子写 `finale: true / false` 可以覆盖「超级里的最大格」的判定。
+
 ## 物理侧：`cfg.simExt = (sim) => ext`
 
 在核心结构建好之后调用一次。`ext` 的成员都是可选的：
@@ -59,6 +88,8 @@
   outletPos(),           // 出币火花喷在哪里 { x, y, z }
 }
 ```
+
+（画面扩展另外可以给 `spotFocus`，见上面「终极大奖」。）
 
 要点：
 
@@ -102,7 +133,8 @@
 ```bash
 node scripts/make-initial.mjs N                      # 生成开局（改了物理就要重跑）
 LEVEL=N node scripts/sim-test.mjs 120 - 0.5 0 snap   # 推币机本体：卡币、穿模、异常位置
-node scripts/rules-test.mjs                          # 第一关的规则回归
+node scripts/rules-test.mjs                          # 第一关的规则回归（含终极大奖）
+LEVEL=N node scripts/finale-test.mjs                 # 这一关的金库 / 终极大奖
 npx vite build
 ```
 
