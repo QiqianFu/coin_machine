@@ -14,6 +14,8 @@
 // 推币机下半截（台面、漏币槽、前挡板）沿用核心画的，机身外壳换成玄武岩的颜色。
 import * as THREE from 'three';
 import { surfaceGeometry, heightGeometry, rockGeometry, hoopGeometry, cliffGeometry, fieldTexture, canvasTexture, valueNoise, merge, bulbs, smooth } from './terrainView.js';
+import { createRocks, scatterAlong } from '../scenery/index.js';
+import { loadPerfMode } from '../perf.js';
 
 const TAU = Math.PI * 2;
 const hash = (a) => {
@@ -29,6 +31,7 @@ export function volcanoView(ctx) {
   const g = cfg.geo;
   const fin = cfg.finale || {};
   const vn = valueNoise(17);
+  const quality = loadPerfMode(); // 景物跟着画质档走
   const group = new THREE.Group();
   scene.add(group);
 
@@ -286,47 +289,36 @@ export function volcanoView(ctx) {
   }
 
   // ---------- 大石头（只有画面）：谷壁顶上一溜，断崖两端各一堆（轨道锚在里面），崖脚两边的碎石 ----------
-  {
-    const list = [];
-    for (const s of [-1, 1]) {
-      let z = T.zTop + 0.2;
-      let k = 0;
-      while (z < T.zF - 0.2) {
-        const r = 0.45 + 0.4 * hash(k * 3.1 + s);
-        // 断崖那一段让给崖端的岩块
-        if (Math.abs(z - T.zE) > 0.6) list.push({ x: s * (hw + r * 0.75 + 0.05), y: T.H(s * hw, z) - r * 0.15, z, r });
-        z += 0.55 + 0.9 * hash(k * 7.7 + s * 2);
-        k++;
-      }
-      // 崖端的岩块：从崖底一直摞到崖顶，内侧不超过 x = ±(hw - 0.4)（筐和轨道都在里面）
-      const yl = T.H(s * hw, T.zE, 'lower');
-      const yu = T.H(s * hw, T.zE, 'upper');
-      const stack = [
-        { dx: 0.55, dy: 0.25, dz: 0.25, r: 0.75 },
-        { dx: 0.75, dy: 0.55 * (yu - yl), dz: 0.0, r: 0.7 },
-        { dx: 0.65, dy: yu - yl - 0.1, dz: -0.15, r: 0.6 },
-        { dx: 1.25, dy: 0.5, dz: 0.55, r: 0.55 },
-      ];
-      for (const b of stack) list.push({ x: s * (hw + b.dx), y: yl + b.dy, z: T.zE + b.dz, r: b.r });
-      // 崖脚的碎石（只在两边，中间是硬币落下来的地方）
-      for (let i = 0; i < 4; i++) {
-        const x = s * (hw - 0.55 - i * 0.22);
-        const z = T.zE + 0.12 + 0.12 * hash(i * 9 + s);
-        list.push({ x, y: T.H(x, z, 'lower') - 0.05, z, r: 0.14 + 0.06 * hash(i * 4 + s) });
-      }
+  // 第四期换成景物工具的岩石（scenery/rocks.js）：玄武岩（竖切面 = 柱状节理）夹几块缝里透红光的熔岩石。
+  // 这里只排位置（x / z / 原来球的半径 r / 球心 y），山体的高度函数 V 在后面才有，所以真正生成放在山体后面（见 decoRocks）。
+  // 有碰撞体的圆石（上面那一节）不换。
+  const deco = []; // { x, z, r, yc（球心，不写就贴地）, lava, stack }
+  for (const s of [-1, 1]) {
+    let z = T.zTop + 0.2;
+    let k = 0;
+    while (z < T.zF - 0.2) {
+      const r = 0.45 + 0.4 * hash(k * 3.1 + s);
+      // 断崖那一段让给崖端的岩块
+      if (Math.abs(z - T.zE) > 0.6) deco.push({ x: s * (hw + r * 0.75 + 0.05), z, r, lava: k % 4 === 2 });
+      z += 0.55 + 0.9 * hash(k * 7.7 + s * 2);
+      k++;
     }
-    const geo = rockGeometry(list, {
-      seed: 9,
-      jag: 0.22,
-      color: (x, y, z) => {
-        const k = 0.1 + 0.08 * vn(x * 3, z * 3, 2);
-        return [k * 1.1, k * 0.9, k * 0.85];
-      },
-    });
-    const m = new THREE.Mesh(geo, rockMat);
-    m.castShadow = true;
-    m.receiveShadow = true;
-    group.add(m);
+    // 崖端的岩块：从崖底一直摞到崖顶，内侧不超过 x = ±(hw - 0.4)（筐和轨道都在里面）
+    const yl = T.H(s * hw, T.zE, 'lower');
+    const yu = T.H(s * hw, T.zE, 'upper');
+    const stack = [
+      { dx: 0.55, dy: 0.25, dz: 0.25, r: 0.75 },
+      { dx: 0.75, dy: 0.55 * (yu - yl), dz: 0.0, r: 0.7 },
+      { dx: 0.65, dy: yu - yl - 0.1, dz: -0.15, r: 0.6 },
+      { dx: 1.25, dy: 0.5, dz: 0.55, r: 0.55 },
+    ];
+    for (const b of stack) deco.push({ x: s * (hw + b.dx), yc: yl + b.dy, z: T.zE + b.dz, r: b.r, stack: true });
+    // 崖脚的碎石（只在两边，中间是硬币落下来的地方）
+    for (let i = 0; i < 4; i++) {
+      const x = s * (hw - 0.55 - i * 0.22);
+      const zz = T.zE + 0.12 + 0.12 * hash(i * 9 + s);
+      deco.push({ x, z: zz, yc: T.H(x, zz, 'lower') - 0.05, r: 0.14 + 0.06 * hash(i * 4 + s), talus: true });
+    }
   }
 
   // ---------- 山体（只有画面）----------
@@ -748,18 +740,13 @@ export function volcanoView(ctx) {
     const seam = new THREE.BoxGeometry(PW + 0.02, 0.05, PD + 0.02);
     seam.translate(vgeo.x, by0 - 0.12, vgeo.z);
     group.add(new THREE.Mesh(seam, lavaBright));
-    // 基座脚下的乱石
-    const rl = [];
+    // 基座脚下的乱石（和谷壁顶的大石头一起生成，见 decoRocks）
     for (let k = 0; k < 9; k++) {
       const a = (k / 9) * TAU + hash(k) * 0.4;
       const x = vgeo.x + Math.cos(a) * (PW / 2 + 0.1);
       const z = vgeo.z + Math.sin(a) * (PD / 2 + 0.1);
-      rl.push({ x, y: (V(x, z) ?? ground) + 0.05, z, r: 0.35 + 0.25 * hash(k * 3) });
+      deco.push({ x, z, r: 0.35 + 0.25 * hash(k * 3), lava: k === 4 });
     }
-    const rg = rockGeometry(rl, { seed: 13, jag: 0.25, color: (x, y, z) => { const k = 0.1 + 0.07 * vn(x * 3, z * 3, 2); return [k * 1.1, k * 0.9, k * 0.85]; } });
-    const rm = new THREE.Mesh(rg, rockMat);
-    rm.castShadow = true;
-    group.add(rm);
 
     // 进料烟道：漏掉的币（看不见地）从山里顺着金库背后这根石砌烟道上去，拐到柜顶，从烟道口掉进进料口。
     // 烟道沿提升管的路径（lift.riser）画，所以硬币出现的地方正好在烟道口
@@ -839,6 +826,36 @@ export function volcanoView(ctx) {
     }
   }
 
+  // ---------- 装饰石头生成（第四期，scenery/rocks.js）----------
+  // 贴地的：根埋进地面 0.3 个块；崖端摞起来的那几块按原来的球心放（底在球心下面 0.55r，顶和原来的球顶差不多高，
+  // 往里不超过原来的球：轨道两头照旧锚在里面）
+  const decoRocks = [];
+  {
+    const toItem = (d) => {
+      const size = d.r * (d.stack || d.talus ? 1.0 : 1.2); // 贴地的埋得深，个头放大一点，露出来的体量和原来的球差不多
+      const it = { x: d.x, z: d.z, size, rot: hash(d.x * 7.1 + d.z * 3.3) * TAU };
+      if (d.stack) it.y = d.yc - 0.55 * d.r;
+      else if (d.talus) it.y = d.yc - 0.6 * d.r;
+      else it.sink = 0.42; // 坡上：埋得深一点，低的那一侧也不悬空
+      return it;
+    };
+    const ground = (x, z) => V(x, z) ?? T.H(Math.max(-hw, Math.min(hw, x)), z);
+    // 谷壁顶外侧再撒一串小碎石（只在山上，离熔岩沟远一点）
+    const pebbles = [];
+    for (const s of [-1, 1]) {
+      const line = [];
+      for (let z = T.zTop + 0.4; z < T.zF - 0.4; z += 0.5) if (Math.abs(z - T.zE) > 0.9) line.push([s * (hw + 1.9), z]);
+      if (line.length > 1) pebbles.push(...scatterAlong(line, { count: 12, spread: 0.5, size: [0.14, 0.4], seed: s > 0 ? 5 : 8 }).map((p) => ({ ...p, sink: 0.5 })));
+    }
+    const basalt = createRocks({ items: [...deco.filter((d) => !d.lava).map(toItem), ...pebbles], ground, kind: 'basalt', seed: 9, quality });
+    const lava = createRocks({ items: deco.filter((d) => d.lava).map(toItem), ground, kind: 'lava', seed: 4, quality });
+    for (const r of [basalt, lava]) {
+      r.mesh.receiveShadow = true;
+      group.add(r.mesh);
+      decoRocks.push(r);
+    }
+  }
+
   // ---------- 飘台的玄武岩柱台（飘台本身由核心画，悬在柱顶的熔岩池上方）----------
   if (fin.deck) {
     const d = fin.deck;
@@ -885,7 +902,8 @@ export function volcanoView(ctx) {
     const ground = new THREE.Mesh(new THREE.CircleGeometry(150, 48), new THREE.MeshStandardMaterial({ color: 0x0c0605, roughness: 1, metalness: 0 }));
     ground.rotation.x = -Math.PI / 2;
     ground.position.y = -3.62;
-    ground.receiveShadow = true;
+    // 第四期：远处的大地面不接收阴影（影子落不到这么远，省得整片地面每个像素都去采阴影图）
+    ground.receiveShadow = false;
     scene.add(ground);
   }
 
@@ -957,6 +975,7 @@ export function volcanoView(ctx) {
       const sb = rules ? rules.superBlend : 0;
       // 熔岩往下流（offset 增大 = 条纹往「下」走，见 flowTex 的注释）、脉动
       flowTex.offset.y = (flowTex.offset.y + dt * 0.55) % 1;
+      for (const r of decoRocks) r.update(t); // 熔岩石的缝会呼吸
       lavaPoolTex.offset.set(Math.sin(t * 0.13) * 0.2, (t * 0.03) % 1);
       gullyMat.emissiveIntensity = 1.0 + 0.18 * Math.sin(t * 1.7) + 0.5 * sb;
       mountainMat.emissiveIntensity = 0.8 + 0.3 * Math.sin(t * 0.9 + 1) + 0.6 * sb;
