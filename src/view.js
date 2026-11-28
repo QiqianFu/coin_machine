@@ -15,6 +15,10 @@ import {
 import { WheelScreen } from './screen.js';
 import { TowerView } from './towerView.js';
 import { RIM_RATIO } from './ballLottery.js';
+import { FinaleView } from './machines/common/finaleView.js';
+
+// 「熄灯」（setSpotlight）用的图层：聚光的物体同时在 0 和这一层上
+const FOCUS_LAYER = 1;
 
 const MAX_COINS = 700;
 const MAX_BALLS = 40;
@@ -95,6 +99,12 @@ export class View {
     // 关卡自己的机关（第三关起）：在核心场景建好之后调用，它往 scene 里加自己的网格
     this.ext = viewExt ? viewExt({ scene: this.scene, sim, cfg, wheelCfg, mats: this.mats, view: this }) : null;
     if (this.ext && this.ext.framePoints) this.framePoints.push(...this.ext.framePoints);
+
+    // 熄灯（见 setSpotlight）
+    this._buildSpotlight();
+    // 终极大奖（五关共用）：玻璃金库、提升管 / 出币管、旋转飘台、金库老虎机，配置在关卡的 finale 段
+    this.finale = cfg.finale && sim.vault ? new FinaleView(this) : null;
+    if (this.finale) this.framePoints.push(...this.finale.framePoints);
 
     this.resize();
     this.frame();
@@ -723,7 +733,10 @@ export class View {
     this.ballMeshes = {
       red: sk('red', 0xe8182c, 0xff1030),
       blue: sk('blue', 0x1c6cf0, 0x1060ff),
+      gold: sk('gold', 0xffb81c, 0xff8a00), // 金球（终极大奖的第三盏灯）
     };
+    this.ballMeshes.gold.material.metalness = 0.75;
+    this.ballMeshes.gold.material.roughness = 0.12;
   }
 
   _syncCoins() {
@@ -733,6 +746,7 @@ export class View {
     let ng = 0;
     balls.red.count = 0;
     balls.blue.count = 0;
+    balls.gold.count = 0;
     for (let i = 0; i < coins.length; i++) {
       const c = coins[i];
       const t = c.body.translation();
@@ -758,6 +772,7 @@ export class View {
     gold.instanceMatrix.needsUpdate = true;
     balls.red.instanceMatrix.needsUpdate = true;
     balls.blue.instanceMatrix.needsUpdate = true;
+    balls.gold.instanceMatrix.needsUpdate = true;
   }
 
   // ---------- 火花粒子 ----------
@@ -898,10 +913,78 @@ export class View {
     this.screen.update(dt, wheel);
     if (this.tower) this.tower.update(dt, wheel);
     if (this.ext && this.ext.update) this.ext.update(dt, wheel);
+    if (this.finale) this.finale.update(dt, wheel);
     this._syncCoins();
     this._updateSparks(dt);
     this.controls.update();
-    this.renderer.render(this.scene, this.camera);
+    this._render(dt);
+  }
+
+  // ---------- 熄灯：全场压暗，只留聚光的物体 ----------
+  //
+  // view.setSpotlight(amount, focus)
+  //   amount  0 ~ 1：压暗的程度（0 = 正常，1 = 几乎全黑）。画面里平滑过渡，可以每帧调
+  //   focus   Object3D 的数组：不被压暗的东西（连同子物体），比如抽奖装置、终极老虎机、金库
+  // 做法：先照常画整个场景 → 盖一层半透明的黑 → 只把聚光的物体再画一遍（深度测试沿用第一遍的深度缓冲，
+  // 所以挡在它们前面的东西照样挡着）。不用一盏一盏去关灯，第三到五关自己画的灯泡、灯带、发光的牌子一起暗下去。
+  // 火花永远在聚光层上（亮的）。
+  setSpotlight(amount, focus = null) {
+    this.spot.target = Math.max(0, Math.min(1, amount || 0));
+    if (focus) this._setFocus(focus);
+  }
+
+  _buildSpotlight() {
+    this.spot = { target: 0, amount: 0, focus: [] };
+    this.sparks.layers.enable(FOCUS_LAYER);
+    const quad = new THREE.Mesh(
+      new THREE.PlaneGeometry(2, 2),
+      new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, depthTest: false, depthWrite: false, toneMapped: false }),
+    );
+    quad.frustumCulled = false;
+    this._veil = { scene: new THREE.Scene(), camera: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), mat: quad.material };
+    this._veil.scene.add(quad);
+    this._lightT = 0;
+  }
+
+  _setFocus(list) {
+    const old = this.spot.focus;
+    const same = old.length === list.length && old.every((o, i) => o === list[i]);
+    if (same) return;
+    for (const o of old) if (!list.includes(o)) o.traverse((c) => c.layers.disable(FOCUS_LAYER));
+    for (const o of list) o.traverse((c) => c.layers.enable(FOCUS_LAYER));
+    this.spot.focus = list.slice();
+  }
+
+  _render(dt) {
+    const sp = this.spot;
+    sp.amount += (sp.target - sp.amount) * Math.min(1, dt * 3.2);
+    if (sp.amount < 0.005 && sp.target === 0) sp.amount = 0;
+    const r = this.renderer;
+    const cam = this.camera;
+    if (sp.amount <= 0) {
+      r.render(this.scene, cam);
+      return;
+    }
+    // 灯光也要在聚光层上，第三遍画的时候才照得亮（后加的灯每秒补一次）
+    this._lightT -= dt;
+    if (this._lightT <= 0) {
+      this._lightT = 1;
+      this.scene.traverse((o) => {
+        if (o.isLight) o.layers.enable(FOCUS_LAYER);
+      });
+    }
+    r.render(this.scene, cam);
+    const auto = r.autoClear;
+    const shadowAuto = r.shadowMap.autoUpdate;
+    r.autoClear = false;
+    this._veil.mat.opacity = 0.86 * sp.amount;
+    r.render(this._veil.scene, this._veil.camera);
+    cam.layers.set(FOCUS_LAYER);
+    r.shadowMap.autoUpdate = false;
+    r.render(this.scene, cam);
+    r.shadowMap.autoUpdate = shadowAuto;
+    cam.layers.set(0);
+    r.autoClear = auto;
   }
 
   // 世界坐标 → 屏幕像素

@@ -38,6 +38,8 @@
 //        specialUnit   可选：specialLeft 的单位，例如 's' / '次'。缺省时：带小数的数字按秒显示（12s），整数按次数显示（剩 12）
 //        specialColor  可选：特殊状态小条的颜色 'red' / 'blue' / 'gold'。缺省时按名字里的「红」「蓝」猜，猜不到用金色
 //        payoutPending 可选：还没从出币口出来的奖励硬币数（> 0 时显示「奖励出币中 ×N」）
+//        lamps         可选：终极大奖的三盏灯 { red, blue, gold }（布尔），画在小球那一栏的右边
+//        vaultMult / vaultLeft  可选：金库时间的积分倍率和剩余秒数（倍率 > 1 时显示「金库时间 ×N 12s」）
 //   ui.pop()                        余额数字弹一下
 //   ui.popScore()                   积分数字弹一下
 //   ui.setPerf(text)                调节面板里的性能读数
@@ -356,6 +358,12 @@ export class Ui {
         el.style.setProperty('--c-ring', sk.css + '99');
         el.style.setProperty('--c-glow', sk.css + 'cc');
       }
+      // 金库大奖那三盏灯里对应的那一盏也换色
+      const lamp = document.querySelector(`#hud-lamps i.${color}`);
+      if (lamp && sk.css) {
+        lamp.style.setProperty('--c', sk.css);
+        lamp.style.setProperty('--c-deep', sk.cssDeep || sk.css);
+      }
       // 设置面板里「集满 X 球」按钮上的小球也换色
       const cb = document.querySelector(`.cheats button.${color}`);
       if (cb && sk.css) {
@@ -407,6 +415,44 @@ export class Ui {
     const names = this._ballNames || { red: '红球', blue: '蓝球' };
     this._renderBalls('red', names.red, count(balls.red), ballGoal);
     this._renderBalls('blue', names.blue, count(balls.blue), ballGoal);
+
+    // 终极大奖的三盏灯
+    const lamps = s.lamps || {};
+    const lsig = ['red', 'blue', 'gold'].map((k) => (lamps[k] ? 1 : 0)).join('');
+    if (lsig !== c.lamps) {
+      const box = $('hud-lamps');
+      if (box) {
+        let on = 0;
+        for (const el of box.children) {
+          const lit = !!lamps[el.dataset.lamp];
+          if (lit) on++;
+          if (lit && !el.classList.contains('on') && c.lamps !== undefined) {
+            el.classList.remove('pop');
+            void el.offsetWidth;
+            el.classList.add('pop');
+          }
+          el.classList.toggle('on', lit);
+        }
+        box.classList.toggle('full', on === 3);
+        box.setAttribute('aria-label', `金库大奖 ${on} / 3`);
+      }
+      c.lamps = lsig;
+    }
+
+    // 金库时间
+    const vm = num(s.vaultMult);
+    const vt = vm > 1 ? Math.ceil(num(s.vaultLeft)) : 0;
+    const vsig = vm > 1 && vt > 0 ? `${vm}/${vt}` : '';
+    if (vsig !== c.vault) {
+      const el = $('hud-vault');
+      if (el) {
+        el.hidden = !vsig;
+        $('hud-vault-mult').textContent = vm;
+        $('hud-vault-t').textContent = vt;
+        el.classList.toggle('low', vt > 0 && vt <= 3);
+      }
+      c.vault = vsig;
+    }
 
     // 特殊状态
     const special = s.special ? String(s.special) : '';
@@ -947,6 +993,8 @@ const ICONS = {
   ball: svg('<circle cx="8" cy="13" r="5" fill="#ff4d63"/><circle cx="16.5" cy="11" r="5" fill="#4d9dff"/><circle cx="6.5" cy="11.3" r="1.3" fill="#fff" opacity=".8"/><circle cx="15" cy="9.3" r="1.3" fill="#fff" opacity=".8"/>'),
   keys: svg('<rect x="2.5" y="12" width="6" height="6" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="9" y="12" width="6" height="6" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="15.5" y="12" width="6" height="6" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="9" y="5" width="6" height="6" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.6"/><path fill="currentColor" d="M12 6.6l1.6 2.2h-3.2zM4.1 15l2.2-1.6v3.2zM19.9 15l-2.2-1.6v3.2z"/>'),
   gear: svg('<circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M12 2.8l1.6 2.4 2.8-.7.6 2.8 2.6 1.2-1.1 2.6 1.1 2.6-2.6 1.2-.6 2.8-2.8-.7L12 21.2l-1.6-2.4-2.8.7-.6-2.8-2.6-1.2 1.1-2.6-1.1-2.6L7 9.1l.6-2.8 2.8.7z"/>'),
+  vault: svg('<rect x="4" y="4" width="16" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><path fill="currentColor" d="M8 15h8l-2 5h-4z"/><circle cx="9" cy="11" r="1.8" fill="currentColor"/><circle cx="13" cy="10.5" r="1.8" fill="currentColor"/><circle cx="15.5" cy="12" r="1.5" fill="currentColor" opacity=".7"/>'),
+  goldball: svg('<circle cx="7" cy="14" r="3.6" fill="#ff4d63"/><circle cx="12" cy="8" r="3.6" fill="#ffc23a"/><circle cx="17" cy="14" r="3.6" fill="#4d9dff"/><circle cx="11" cy="7" r="1" fill="#fff" opacity=".85"/>'),
   rain: svg('<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M4 15h16l-2 5H6z"/><circle cx="7" cy="5" r="1.8" fill="currentColor"/><circle cx="12.5" cy="8" r="1.8" fill="currentColor"/><circle cx="17" cy="4" r="1.8" fill="currentColor"/><circle cx="10" cy="12" r="1.5" fill="currentColor" opacity=".7"/>'),
 };
 

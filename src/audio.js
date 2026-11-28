@@ -177,4 +177,31 @@ export class Sfx {
   fanfare() {
     [784, 988, 1175, 1568, 1175, 1568].forEach((f, i) => this._tone(f, 0.3, 0.18, 'triangle', i * 0.12));
   }
+
+  // ---------- 终极大奖「金库大奖」----------
+
+  // 熄灯登场：低音往下滑 + 一串上行的铃
+  finaleEnter() {
+    this._tone(220, 0.9, 0.18, 'sawtooth', 0, 70);
+    [523, 659, 784, 1047, 1319].forEach((f, i) => this._tone(f, 0.25, 0.12, 'triangle', 0.5 + i * 0.09));
+  }
+
+  // 听牌：鼓点（两拍一组，响几组）
+  reach() {
+    for (let i = 0; i < 6; i++) {
+      this._tone(110, 0.12, 0.25, 'square', i * 0.34, 55);
+      this._tone(160, 0.08, 0.12, 'square', i * 0.34 + 0.17, 80);
+    }
+  }
+
+  // 开闸：金属闸门 + 哗啦一声
+  vaultOpen() {
+    this._tone(180, 0.3, 0.16, 'square', 0, 90);
+    for (let i = 0; i < 10; i++) this._tone(2200 + Math.random() * 2400, 0.08, 0.07, 'sine', 0.1 + i * 0.04);
+  }
+
+  // 硬币掉进金库（很轻）
+  vaultIn() {
+    this._tone(1800 + Math.random() * 600, 0.06, 0.05, 'triangle');
+  }
 }

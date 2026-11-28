@@ -219,6 +219,7 @@ export class CasinoLottery extends LotteryBase {
             reward: red ? { coins: n, points: 0 } : { coins: 0, points: n },
             jackpot: true,
             combo: true,
+            finale: false, // 同色连击不算「超级里的最大格」，不排终极大奖
           };
           const p = this.ext.frame.toWorld({ x: 0, y: this.wheel.layout.rotor.turretH + 0.5, z: 0 });
           this.emitResult('super', -1, seg, p, this.cfg.timing.superShow);

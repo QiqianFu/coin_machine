@@ -73,6 +73,11 @@ export function createM3View(ctx) {
 }
 
 class M3View {
+  // 熄灯时（核心 view.setSpotlight）超级阶段聚光的东西：星轮
+  get spotFocus() {
+    return [this.root];
+  }
+
   constructor({ scene, sim, cfg, wheelCfg, mats, view }) {
     this.scene = scene;
     this.sim = sim;

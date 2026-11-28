@@ -169,6 +169,11 @@ function ball(r, p, w = 14, h = 10) {
 }
 
 export class M4View {
+  // 熄灯时（核心 view.setSpotlight）超级阶段聚光的东西：轮盘
+  get spotFocus() {
+    return [this.wheelGroup];
+  }
+
   constructor({ scene, sim, cfg, wheelCfg, mats, view }) {
     this.scene = scene;
     this.sim = sim;
@@ -1082,7 +1087,8 @@ export class M4View {
     const bm = this.view.ballMeshes;
     const bgeo = new THREE.SphereGeometry(this.cfg.ball.radius, 18, 12);
     this.chuteBallMesh = {};
-    for (const color of ['red', 'blue']) {
+    for (const color of ['red', 'blue', 'gold']) {
+      if (!bm[color]) continue;
       const m = new THREE.InstancedMesh(bgeo, bm[color].material, 8);
       m.count = 0;
       m.frustumCulled = false;
@@ -1258,7 +1264,7 @@ export class M4View {
     this.railLampMat.color.setRGB(1, 0.76, 0.23).multiplyScalar(0.45 + 0.25 * Math.sin(t * 3) ** 2 + 1.6 * this.railFlash);
 
     // 出球槽：槽里滚的小球、槽口的灯（掉出一个就闪一下、喷一点火花）
-    const cnt = { red: 0, blue: 0 };
+    const cnt = { red: 0, blue: 0, gold: 0 };
     for (const b of ext.chuteBalls) {
       const m = this.chuteBallMesh[b.color];
       if (!m || cnt[b.color] >= m.instanceMatrix.count) continue;
@@ -1269,6 +1275,10 @@ export class M4View {
       m.setMatrixAt(cnt[b.color]++, this._m4);
     }
     this._s.set(1, 1, 1);
+    if (this.chuteBallMesh.gold) {
+      this.chuteBallMesh.gold.count = cnt.gold;
+      this.chuteBallMesh.gold.instanceMatrix.needsUpdate = true;
+    }
     for (const color of ['red', 'blue']) {
       const m = this.chuteBallMesh[color];
       m.count = cnt[color];

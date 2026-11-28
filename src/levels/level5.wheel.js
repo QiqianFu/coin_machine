@@ -22,6 +22,9 @@ export default {
     superShow: 2.0,
   },
 
+  // 接币的结果（普通阶段）小概率附送一个金球（终极大奖的金灯，见 src/finale.js）
+  goldChance: 0.06,
+
   // 普通阶段没有固定的奖励表（接币的结果是当场拼的）
   normal: [],
 
@@ -31,7 +34,7 @@ export default {
     { label: '超级暴雨！', text: '暴雨', icon: 'star', reward: { super: true }, storm: true },
     { ...coinSeg(40, 'ballRed', { prefix: '圆盘 ', ball: 'red' }), label: '圆盘 +20分 +20币 + 红球', text: '20分20币\n+红球' },
     coinSeg(50, 'coins', { prefix: '圆盘 ' }),
-    coinSeg(30, 'coins', { prefix: '圆盘 ' }),
+    { ...coinSeg(30, 'ballGold', { prefix: '圆盘 ', ball: 'gold' }), label: '圆盘 +15分 +15币 + 金球', text: '15分15币\n+金球' },
     { label: '超级暴雨！', text: '暴雨', icon: 'star', reward: { super: true }, storm: true },
     { ...coinSeg(40, 'ballBlue', { prefix: '圆盘 ', ball: 'blue' }), label: '圆盘 +20分 +20币 + 蓝球', text: '20分20币\n+蓝球' },
     coinSeg(80, 'coins', { prefix: '圆盘 ' }),

@@ -42,6 +42,8 @@ export default {
   },
 
   ballDelay: 0.5, // 抽中小球到小球掉下来的延迟
+  // 抽奖结果小概率附送一个金球（只给真的发奖、本身不送球的格子；0 = 不送）。第一关的转盘上有专门的金球格，这里不送
+  goldChance: 0,
   overDelay: 9, // 没币了之后再等这么久没动静才算「硬币用完」
 
   // ---------- 转盘 ----------
@@ -49,12 +51,13 @@ export default {
   // 每一格的字段：
   //   label  结果横幅 / 提示条上显示的完整文字
   //   text   画在转盘格子里的短文字
-  //   icon   格子里的图标：coin | coins | ballRed | ballBlue | star | crown
+  //   icon   格子里的图标：coin | coins | ballRed | ballBlue | ballGold | star | crown
   //   reward 奖励内容（三选一；coins 可以和 ball 组合）：
   //     coins: N           面值 N：自动拆成 ceil(N/2) 分 + floor(N/2) 枚硬币（硬币小额从出币口出，大额直接入账）。
   //                        一般用 coinSeg(N, 图标) 生成整格（label / text 跟着拆好的数写）
   //     coins: C, points: P  写了 points（哪怕是 0）就不拆：P 分 + C 枚硬币
-  //     ball: 'red'|'blue' 往第一层掉一个小球（小球比钉板的缝宽，走不了钉板）
+  //     ball: 'red'|'blue'|'gold' 往第一层掉一个小球（小球比钉板的缝宽，走不了钉板）。
+  //                        金球不触发特殊模式：推下前沿给 finale.goldPoints 分，并点亮终极大奖「金库大奖」的金灯（见 src/finale.js）
   //     super: true        进入超级转盘（只用在普通转盘里，而且只能有一格）
   //   jackpot: true 只影响表现（配色、音效更隆重）
   timing: {
@@ -77,7 +80,7 @@ export default {
     coinSeg(2, 'coin'),
     coinSeg(5, 'coin'),
     { label: '红色小球', text: '红球', icon: 'ballRed', reward: { ball: 'red' } },
-    coinSeg(2, 'coin'),
+    { label: '金球', text: '金球', icon: 'ballGold', reward: { ball: 'gold' } },
     coinSeg(10, 'coins'),
     { label: '蓝色小球', text: '蓝球', icon: 'ballBlue', reward: { ball: 'blue' } },
     coinSeg(3, 'coin'),

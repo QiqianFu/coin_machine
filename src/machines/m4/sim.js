@@ -133,13 +133,17 @@ export class M4Ext {
       const path = new Path(points);
       out[color] = { color, jar: j, mouth: m, points, path, len: path.len };
     }
+    // 金球（终极大奖的第三种球）没有自己的罐子：借红球那条槽滚下来（cc.goldVia 可以改成 'blue'）
+    const via = cc.goldVia || 'red';
+    if (out[via]) out.gold = { ...out[via], color: 'gold', lane: via };
     return out;
   }
 
   // 规则层要往第一层放一个这种颜色的小球：先从罐里放进槽
   _feedChute(color) {
     const ch = this.chutes[color];
-    const b = { color, path: ch.path, s: 0, v: 0.5, x: 0, y: 0, z: 0, tx: 0, ty: 0, tz: 1, spin: 0 };
+    // lane：走哪条槽（金球借红球的槽，同一条槽里的球要排队）
+    const b = { color, lane: ch.lane || color, path: ch.path, s: 0, v: 0.5, x: 0, y: 0, z: 0, tx: 0, ty: 0, tz: 1, spin: 0 };
     ch.path.at(0, b);
     this.chuteBalls.push(b);
   }
@@ -153,7 +157,7 @@ export class M4Ext {
     const lead = { red: Infinity, blue: Infinity };
     for (let i = 0; i < this.chuteBalls.length; i++) {
       const b = this.chuteBalls[i];
-      const lim = Math.min(b.path.len, lead[b.color]);
+      const lim = Math.min(b.path.len, lead[b.lane]);
       b.v = Math.min(cc.speed, b.v + 12 * dt);
       let s = b.s + b.v * dt;
       if (s >= lim) {
@@ -163,7 +167,7 @@ export class M4Ext {
       b.spin += (s - b.s) / r;
       b.s = s;
       b.path.at(s, b);
-      lead[b.color] = s - gap;
+      lead[b.lane] = s - gap;
     }
     for (let i = 0; i < this.chuteBalls.length; i++) {
       const b = this.chuteBalls[i];
@@ -171,8 +175,8 @@ export class M4Ext {
       const m = this.chutes[b.color].mouth;
       if (!this._mouthFree(m, r)) continue;
       const x = m.x + (sim.rng() * 2 - 1) * cc.spread;
-      sim.spawnCoin({ x, y: m.y, z: m.z, type: b.color, vel: { x: 0, y: -0.5, z: cc.exitSpeed } });
-      this.chuteKick[b.color] = 1;
+      sim.spawnCoin({ x, y: m.y, z: m.z, type: b.color, ball: true, vel: { x: 0, y: -0.5, z: cc.exitSpeed } });
+      this.chuteKick[b.lane] = 1;
       this.chuteBalls.splice(i, 1);
       i--;
     }

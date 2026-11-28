@@ -43,6 +43,10 @@
         <span class="label">小球</span>
         <span class="slots red" id="hud-ball-red" role="img" aria-label="红球 0 / 3"></span>
         <span class="slots blue" id="hud-ball-blue" role="img" aria-label="蓝球 0 / 3"></span>
+        <!-- 终极大奖「金库大奖」的三盏灯：红 / 蓝（第四关黑）/ 金球各推下去一次就亮一盏 -->
+        <span class="lamps" id="hud-lamps" role="img" aria-label="金库大奖 0 / 3" title="金库大奖：红、蓝、金球各推下前沿一次">
+          <i class="red" data-lamp="red"></i><i class="blue" data-lamp="blue"></i><i class="gold" data-lamp="gold"></i>
+        </span>
       </section>
 
       <!-- 临时状态：有才显示 -->
@@ -70,6 +74,13 @@
           </svg>
           <span class="txt">转盘排队</span>
           <b>×<span id="hud-spins-n">0</span></b>
+        </div>
+        <div class="chip vault" id="hud-vault" hidden title="金库时间：前沿掉币的积分加倍">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="currentColor" d="M4 8h16v12H4zM7 4h10l3 4H4zM10 12h4v4h-4z" />
+          </svg>
+          <span class="txt">金库时间</span>
+          <b>×<span id="hud-vault-mult">2</span> <span id="hud-vault-t">0</span>s</b>
         </div>
         <div class="chip payout" id="hud-payout" hidden title="奖励出币中">
           <i class="coin" aria-hidden="true"></i>
@@ -124,6 +135,8 @@
         <button type="button" data-cheat="super"><b aria-hidden="true">✦</b><span>超级抽奖</span></button>
         <button type="button" data-cheat="red" class="red"><i class="dot" aria-hidden="true"></i><span>集满红球</span></button>
         <button type="button" data-cheat="blue" class="blue"><i class="dot" aria-hidden="true"></i><span>集满蓝球</span></button>
+        <button type="button" data-cheat="gold" class="goldball"><i class="dot" aria-hidden="true"></i><span>金球 +1</span></button>
+        <button type="button" data-cheat="finale" class="vault"><b aria-hidden="true">✪</b><span>金库大奖</span></button>
         <button type="button" data-cheat="clear" class="gold"><b aria-hidden="true">♛</b>直接过关</button>
         <button type="button" data-cheat="restart" class="warn"><b aria-hidden="true">↺</b>重开本关</button>
       </div>

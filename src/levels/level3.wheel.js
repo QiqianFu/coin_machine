@@ -42,7 +42,7 @@ export default {
     coinSeg(10, 'coins', { color: '#22b35e' }),
     { label: '金币雨 ×12', text: '金币雨', icon: 'coins', color: '#ff7a1a', reward: {}, rain: 12 },
     { label: '流星雨！', text: '流星', icon: 'crown', color: '#ffd21f', reward: { super: true }, jackpot: true },
-    coinSeg(2, 'coin', { color: '#2f7cf6' }),
+    { label: '金球', text: '金球', icon: 'ballGold', color: '#e0a000', reward: { ball: 'gold' } },
     { label: '红色小球', text: '红球', icon: 'ballRed', color: '#e8344a', reward: { ball: 'red' } },
     coinSeg(5, 'coin', { color: '#22b35e' }),
     { label: '分裂！再来 2 球', text: '分裂', icon: 'star', color: '#9b4dff', reward: {}, multi: 2 },

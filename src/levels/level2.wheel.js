@@ -22,7 +22,7 @@ export default {
 
   // 第一层：6 个洞。恰好 1 个是通洞，位置要和 level2.js 的 tiers[0].passHole 对上（现在是 5 号）
   normal: [
-    coinSeg(3, 'coin'),
+    { label: '金球', text: '金球', icon: 'ballGold', reward: { ball: 'gold' } },
     { label: '红色小球', text: '红球', icon: 'ballRed', reward: { ball: 'red' } },
     coinSeg(5, 'coin'),
     { label: '蓝色小球', text: '蓝球', icon: 'ballBlue', reward: { ball: 'blue' } },

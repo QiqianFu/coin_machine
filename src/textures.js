@@ -433,14 +433,20 @@ function coinIcon(ctx, x, y, r) {
 }
 
 // 红 / 蓝小球：亮面的实心球
+// color: 'red' | 'blue' | 'gold'（金球）
+const BALL_TONES = {
+  red: ['#ffd0d4', '#ff3a4c', '#8a0618', '#ff4a5a', '#4a0010'],
+  blue: ['#d4ecff', '#3a94ff', '#0a2c9a', '#4aa8ff', '#04144a'],
+  gold: ['#fff6cc', '#ffc23a', '#a85a00', '#ffd04a', '#4a2600'],
+};
 function ballIcon(ctx, x, y, r, color) {
-  const red = color === 'red';
+  const tone = BALL_TONES[color] || BALL_TONES.blue;
   const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.38, r * 0.08, x, y, r);
-  g.addColorStop(0, red ? '#ffd0d4' : '#d4ecff');
-  g.addColorStop(0.35, red ? '#ff3a4c' : '#3a94ff');
-  g.addColorStop(1, red ? '#8a0618' : '#0a2c9a');
+  g.addColorStop(0, tone[0]);
+  g.addColorStop(0.35, tone[1]);
+  g.addColorStop(1, tone[2]);
   ctx.save();
-  ctx.shadowColor = red ? '#ff4a5a' : '#4aa8ff';
+  ctx.shadowColor = tone[3];
   ctx.shadowBlur = r * 0.5;
   ctx.fillStyle = g;
   ctx.beginPath();
@@ -448,7 +454,7 @@ function ballIcon(ctx, x, y, r, color) {
   ctx.fill();
   ctx.restore();
   ctx.lineWidth = r * 0.1;
-  ctx.strokeStyle = red ? '#4a0010' : '#04144a';
+  ctx.strokeStyle = tone[4];
   ctx.stroke();
   // 高光
   ctx.fillStyle = 'rgba(255,255,255,0.85)';
@@ -514,6 +520,9 @@ function drawIcon(ctx, kind, x, y, r) {
     case 'ballBlue':
       ballIcon(ctx, x, y, r * 1.05, 'blue');
       break;
+    case 'ballGold':
+      ballIcon(ctx, x, y, r * 1.05, 'gold');
+      break;
     case 'star':
       starIcon(ctx, x, y, r * 1.1);
       break;
@@ -532,6 +541,7 @@ function segmentTone(seg, i, mode) {
   if (r.super) return ['#ffd84a', '#d07a08'];
   if (r.ball === 'red') return ['#8c1232', '#520a1e'];
   if (r.ball === 'blue') return ['#0c6c96', '#06405c'];
+  if (r.ball === 'gold') return ['#a86a08', '#6a3a00'];
   if (mode === 'super') return i % 2 ? ['#8a1c1c', '#5a0e10'] : ['#7a3a08', '#4e2204'];
   return i % 2 ? ['#2b2585', '#1a1658'] : ['#16408a', '#0e2a5e'];
 }

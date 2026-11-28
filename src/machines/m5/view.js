@@ -629,6 +629,8 @@ export function createM5View(ctx) {
 
   return {
     framePoints: cab.framePoints,
+    // 熄灯时（核心 view.setSpotlight）超级阶段聚光的东西：右翼的大奖盘
+    spotFocus: [discSpin],
 
     onEvent(e) {
       if (e.type === 'basket') {

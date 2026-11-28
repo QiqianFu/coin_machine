@@ -62,6 +62,7 @@ export function prizeStyle(item) {
   if (item && item.jackpot) return { kind: 'jackpot', color: '#ff2d6f', text: '#fff3c4' };
   if (r.ball === 'red') return { kind: 'red', color: '#ff3040', text: '#ffe1e1' };
   if (r.ball === 'blue') return { kind: 'blue', color: '#3a8cff', text: '#e0eeff' };
+  if (r.ball === 'gold') return { kind: 'gold', color: '#ffb400', text: '#fff6d0' };
   const n = r.coins || 0;
   const color = n >= 50 ? '#ffe45c' : n >= 30 ? '#ffd040' : n >= 20 ? '#ffb92e' : n >= 10 ? '#ffc23a' : '#f5a623';
   return { kind: 'coin', color, text: '#fff6d8' };

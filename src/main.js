@@ -129,6 +129,8 @@ class Game {
           red: `补满${ballName('red')}，进入${wheelCfg.red.name}`,
           blue: `补满${ballName('blue')}，进入${wheelCfg.blue.name}`,
           clear: '积分直接补到过关',
+          gold: '台面上方掉一个金球（推下前沿 +分，点亮金灯）',
+          finale: '直接排一次金库大奖（三轴老虎机 → 开闸倒币）',
           restart: '恢复开局：硬币、积分、小球、台面全部重来',
         },
         run: (name) => this.cheat(name),
@@ -136,6 +138,11 @@ class Game {
     });
     ui.setLevel({ id: cfg.id, name: cfg.name, subtitle: cfg.subtitle, goal: cfg.rules.goal, ballSkin: wheelCfg.ballSkin });
     this._renderHud();
+  }
+
+  _ballName(c) {
+    const skin = this.wheelCfg.ballSkin || {};
+    return (skin[c] && skin[c].name) || (c === 'red' ? '红球' : c === 'blue' ? '蓝球' : '金球');
   }
 
   // 方便在控制台里看
@@ -178,11 +185,13 @@ class Game {
     const screenZ = this.sim.layout.glassZ1 + 0.3;
     const basketY = this.sim.layout.hasBoard ? this.cfg.geo.basket.y : this.cfg.geo.topY * 0.6;
     const vext = view.ext && view.ext.onEvent ? view.ext : null;
+    const fview = view.finale; // 终极大奖的画面（金库、飘台、老虎机）
     let ticked = false;
 
     for (const e of rules.events) {
       // 关卡自己的画面扩展也看一眼每个事件（高亮自己的机关之类）
       if (vext) vext.onEvent(e);
+      if (fview) fview.onEvent(e);
       switch (e.type) {
         case 'drop': {
           view.kickWiper(0);
@@ -219,11 +228,19 @@ class Game {
         case 'win': {
           sfx.win(e.value);
           view.burst(e.x, 0.2, frontZ + 0.2, 8, 0xffd060);
-          this._float(`+${e.value}币 +1分`, e.x, 0.6, frontZ + 0.3, ''); // 前沿掉一枚：硬币进余额，另加 1 分（见 'score'）
+          // 前沿掉一枚：硬币进余额，另加 1 分（金库时间里 ×mult，见 'score'）
+          this._float(`+${e.value}币 +${e.mult || 1}分`, e.x, 0.6, frontZ + 0.3, e.mult > 1 ? 'gold' : '');
           ui.pop();
           break;
         }
         case 'ball': {
+          if (e.color === 'gold') {
+            // 金球：一笔积分 + 点亮终极大奖的金灯
+            sfx.win(8);
+            view.burst(e.x, 0.2, frontZ + 0.2, 40, 0xffc23a, 6);
+            this._float(`金球 +${e.points}分`, e.x, 0.6, frontZ + 0.3, 'big gold');
+            break;
+          }
           // 小球从出币口掉出来：收集一个
           const red = e.color === 'red';
           const skin = (this.wheelCfg.ballSkin || {})[e.color] || {};
@@ -236,7 +253,46 @@ class Game {
         }
         case 'lost':
           sfx.lost();
-          this._float('漏掉', e.x, 1.0, e.z, 'lost');
+          // 被金库的提升管收走了（金库满了就是真漏掉）
+          this._float(e.vault ? '进金库' : '漏掉', e.x, 1.0, e.z, e.vault ? 'lost vault' : 'lost');
+          break;
+        case 'vaultArrive':
+          sfx.vaultIn();
+          break;
+        case 'lamp': {
+          const nm = this._ballName(e.color);
+          if (e.complete) {
+            ui.toast(`三盏灯全亮！${this.rules.finale.c.name}来了`, 'super');
+            sfx.fanfare();
+          } else {
+            const n = Object.values(e.lamps).filter(Boolean).length;
+            ui.toast(`${nm}灯亮了 · ${this.rules.finale.c.name} ${n}/3`, 'gold');
+          }
+          break;
+        }
+        case 'finale': {
+          const fc = this.rules.finale.c;
+          if (e.phase === 'queued' && e.why === 'super') ui.toast(`超级大奖！追加一次${fc.name}`, 'super');
+          else if (e.phase === 'start') {
+            ui.toast(`${fc.name} ${fc.en}！`, 'super');
+            sfx.finaleEnter();
+          } else if (e.phase === 'reelStop') sfx.reelStop(e.reel);
+          else if (e.phase === 'reach') {
+            ui.toast('听牌！', 'super');
+            sfx.reach();
+          } else if (e.phase === 'result') {
+            ui.toast(e.outcome.label, 'super');
+            sfx.prize(e.key === 'none' || e.key === 'pair' ? 'big' : 'jackpot');
+            if (e.key !== 'none' && e.key !== 'pair') sfx.fanfare();
+          } else if (e.phase === 'pour') {
+            sfx.vaultOpen();
+            const f = this.rules.finale;
+            ui.toast(e.n > 0 ? `金库开闸！倒出 ${e.n} 枚 · 金库时间 积分 ×${f.mult}` : `金库是空的 · 金库时间 积分 ×${f.mult}`, 'super');
+          }
+          break;
+        }
+        case 'vaultTimeEnd':
+          ui.toast('金库时间结束', '');
           break;
         case 'tick':
           ticked = true;
@@ -413,6 +469,12 @@ class Game {
         rules.debugFillBalls(name);
         this._renderHud();
         return `${ballName(name)}集齐 → ${w[name].name}`;
+      case 'gold':
+        rules.debugGold();
+        return '金球 +1（推下前沿才算）';
+      case 'finale':
+        rules.debugFinale();
+        return `${rules.finale.c.name}！`;
       case 'restart': {
         // 防误触：2 秒内再点一次才重开。整页重新加载这一关：硬币、积分、小球、台面快照都回到开局（教程看过了不会再弹）
         const now = performance.now();
@@ -571,6 +633,11 @@ class Game {
   // __game.debugBalls('red', 3)     直接加小球计数（和小球从出币口掉出来一样，凑齐就进特殊状态）
   debugBalls(color, n = 1) {
     return this.rules.debugBalls(color, n);
+  }
+
+  // __game.debugFinale()           直接排一次终极大奖「金库大奖」；debugFinale([0, 0, 0]) 指定三个转轴停在转轴带的第几格（0 = 7）
+  debugFinale(force = null) {
+    return this.rules.debugFinale(force);
   }
 
   // __game.debugPay(100)            直接从出币口出 100 枚奖励硬币

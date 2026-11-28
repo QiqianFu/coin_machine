@@ -3,7 +3,7 @@
 //
 // 一页的格式：
 //   { icon, title, text, touchText?, target? }
-//   icon       卡片左上角的小图标：'star' | 'coin' | 'score' | 'basket' | 'wheel' | 'ball' | 'keys' | 'gear' | 'rain'（ui.js 的 ICONS）
+//   icon       卡片左上角的小图标：'star' | 'coin' | 'score' | 'basket' | 'wheel' | 'ball' | 'keys' | 'gear' | 'rain' | 'vault' | 'goldball'（ui.js 的 ICONS）
 //   text       一两句话，可以用 <b>强调</b> 和 <kbd>键</kbd>（只放自己写的字符串，会当 HTML 插进去）
 //   touchText  可选：触屏设备上换成这句（比如「轻触画面投币」）
 //   target     可选：高亮画面里的什么东西
@@ -18,6 +18,8 @@
 //   开头的「目标」「投币」「推下前沿」、后面的「小球」「设置」几页是公共的，自动加上。
 //   也可以在 levels/levelN.entry.js 里直接导出 tutorial: (ctx) => [页, ...] 整个替换掉（main.js 优先用它）。
 // 看过哪几关记在 localStorage 的 TUTORIAL_KEY 里（JSON 数组，存关卡号）。
+
+import { finaleRulesCfg } from './finale.js';
 
 export const TUTORIAL_KEY = 'coin-pusher.tutorialSeen';
 
@@ -96,6 +98,35 @@ function ballPage({ wheel }, extra = '') {
       extra,
     target: { el: '#hud-balls' },
   };
+}
+
+// 终极大奖「金库大奖」的两页（五关都有；关卡没有 finale 配置就不加）：金球和三盏灯、玻璃金库和老虎机
+function finalePages({ cfg, wheel }) {
+  const fin = cfg.finale;
+  if (!fin || !fin.vault) return [];
+  const skin = wheel.ballSkin || {};
+  const blue = (skin.blue && skin.blue.name) || '蓝球';
+  const v = fin.vault;
+  const top = v.y + 0.6 + (v.h ?? 3);
+  const vaultBox = () => [P(v.x - 1.6, top + 0.5, v.z), P(v.x + 1.6, top + 0.5, v.z), P(v.x - 1.6, v.y - 1, v.z), P(v.x + 1.6, v.y - 1, v.z)];
+  return [
+    {
+      icon: 'goldball',
+      title: '金球和三盏灯',
+      text:
+        `抽奖偶尔会掉出<b>金球</b>：推下前沿 +${finaleRulesCfg(cfg).goldPoints} 分。` +
+        `红球、${blue}、金球<b>各推下去一次</b>，小球栏右边的三盏灯全亮 → <b>金库大奖</b>！`,
+      target: { el: '#hud-lamps' },
+    },
+    {
+      icon: 'vault',
+      title: `玻璃金库 · ${finaleRulesCfg(cfg).name}`,
+      text:
+        '两侧漏掉的硬币会顺着提升管送进<b>金库</b>攒着。金库大奖时全场熄灯、老虎机登场：' +
+        '开闸把金库里的硬币倒回台面，一段时间里前沿掉币的积分<b>翻倍</b>。超级阶段抽中最大的格子也会触发。',
+      target: { world: vaultBox, pad: 10 },
+    },
+  ];
 }
 
 function settingsPage() {
@@ -335,6 +366,7 @@ export function tutorialPages(ctx) {
     edgePage(frontEdge),
     ...(lv.machine || []),
     ballPage(ctx, lv.ballExtra || ''),
+    ...finalePages(ctx),
     settingsPage(),
   ];
 }

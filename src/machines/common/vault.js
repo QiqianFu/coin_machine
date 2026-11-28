@@ -31,7 +31,7 @@ import { Path, smoothPoints } from './path.js';
 export const VAULT_DEFAULTS = {
   w: 2.6, // 柜子内宽（x）
   d: 1.3, // 柜子内深（z）
-  h: 3.0, // 漏斗以上直壁的高度（装满 capacity 枚之后上面还要留出半米，掉进来的硬币才不会弹出去）
+  h: 3.3, // 漏斗以上直壁的高度（装满 capacity 枚之后上面还要留出半米，掉进来的硬币才不会弹出去）
   holeW: 1.5, // 漏斗口的宽（x）；深度方向和柜子一样
   slope: 42, // 漏斗斜面的角度（度）
   throat: 0.5, // 漏斗口到闸门的那一小段竖直喉管
@@ -157,6 +157,26 @@ export class Vault {
       // 法线 (−sin a, cos a)，把板往表面下面挪半个厚度
       fix(L / 2 + 0.04, t / 2, c.d / 2, mx + Math.sin(a) * (t / 2), my - Math.cos(a) * (t / 2), g.z, quatZ(a));
     }
+    // 顶盖：一块玻璃板，只在提升管的入口下面开一个方口（入口 = riser 的最后一个点），硬币进得来、弹不出去
+    {
+      const inlet = this.riserPts[this.riserPts.length - 1];
+      const ox = Math.max(g.x - c.w / 2 + 0.5, Math.min(g.x + c.w / 2 - 0.5, inlet.x));
+      const oz = Math.max(g.z - c.d / 2 + 0.5, Math.min(g.z + c.d / 2 - 0.5, inlet.z));
+      const o = 0.55; // 方口的半宽
+      const ly = g.top + t / 2;
+      const X0 = g.x - c.w / 2 - t;
+      const X1 = g.x + c.w / 2 + t;
+      const Z0 = g.z - c.d / 2 - t;
+      const Z1 = g.z + c.d / 2 + t;
+      const slab = (x0, x1, z0, z1) => {
+        if (x1 - x0 > 0.01 && z1 - z0 > 0.01) fix((x1 - x0) / 2, t / 2, (z1 - z0) / 2, (x0 + x1) / 2, ly, (z0 + z1) / 2);
+      };
+      slab(X0, ox - o, Z0, Z1);
+      slab(ox + o, X1, Z0, Z1);
+      slab(ox - o, ox + o, Z0, oz - o);
+      slab(ox - o, ox + o, oz + o, Z1);
+      this.geo.lidHole = { x: ox, z: oz, r: o };
+    }
     // 喉管两侧
     for (const s of [-1, 1]) fix(t / 2, c.throat / 2 + 0.03, c.d / 2, g.x + s * (c.holeW / 2 + t / 2), g.gateY + c.throat / 2, g.z);
     // 闸门：运动学滑板，关着时托住喉管，打开时往 +x 滑开
@@ -179,26 +199,24 @@ export class Vault {
     return coin;
   }
 
-  // 开局预置：在柜子里一层层摆好，让它落下来静一会儿
+  // 开局预置：从柜子上半截随机位置、随机姿态撒下去，落成一堆（看起来是倒进去的，不是码整齐的）
   _prefill(n) {
     const g = this.geo;
     const r = this.coinSpec.radius;
-    const pitch = r * 2 + 0.06;
-    const nx = Math.max(1, Math.floor((g.w - 0.1) / pitch));
-    const nz = Math.max(1, Math.floor((g.d - 0.1) / pitch));
-    let y = g.funnelTop + 0.25;
-    let k = 0;
-    while (k < n) {
-      for (let iz = 0; iz < nz && k < n; iz++) {
-        for (let ix = 0; ix < nx && k < n; ix++) {
-          const x = g.x + (ix - (nx - 1) / 2) * pitch + (this.rng() - 0.5) * 0.05;
-          const z = g.z + (iz - (nz - 1) / 2) * pitch + (this.rng() - 0.5) * 0.05;
-          const a = (this.rng() - 0.5) * 0.5;
-          this._spawnBody(x, y, z, null, { x: Math.sin(a / 2), y: 0, z: 0, w: Math.cos(a / 2) });
-          k++;
-        }
-      }
-      y += 0.2;
+    const rx = g.w / 2 - r - 0.05;
+    const rz = Math.max(0, g.d / 2 - r - 0.05);
+    for (let k = 0; k < n; k++) {
+      const x = g.x + (this.rng() * 2 - 1) * rx;
+      const z = g.z + (this.rng() * 2 - 1) * rz;
+      const y = g.funnelTop + 0.4 + (k % 12) * 0.22;
+      const ax = (this.rng() - 0.5) * 2.4;
+      const az = (this.rng() - 0.5) * 2.4;
+      const h = Math.hypot(ax, az) || 1;
+      const a = Math.hypot(ax, az);
+      const rot = { x: (ax / h) * Math.sin(a / 2), y: 0, z: (az / h) * Math.sin(a / 2), w: Math.cos(a / 2) };
+      this._spawnBody(x, y, z, { x: 0, y: -1, z: 0 }, rot);
+      // 每 12 枚走一会儿，让它们落下去腾出地方
+      if (k % 12 === 11) for (let i = 0; i < 40; i++) this.world.step();
     }
     this.stats.prefill = n;
     for (let i = 0; i < 360; i++) this.world.step();
@@ -329,6 +347,8 @@ export class Vault {
       lead = r.path.len - s;
     }
     while (L.length && L[0].s >= L[0].path.len - 1e-6) {
+      // 入口下面还压着一枚（柜子快满了）：等它落下去再放，免得两枚叠在一起生成、把对方弹穿玻璃
+      if (!this._inletFree(L[0])) break;
       const r = L.shift();
       const j = 0.15;
       const rot = { x: Math.sin(0.4), y: 0, z: 0, w: Math.cos(0.4) };
@@ -337,6 +357,15 @@ export class Vault {
       this.stats.arrived++;
       this.events.push({ type: 'vaultArrive', x: r.x, y: r.y, z: r.z });
     }
+  }
+
+  _inletFree(r) {
+    const lim = this.coinSpec.radius * 2 + 0.1;
+    for (const c of this.coins) {
+      const p = c.body.translation();
+      if (Math.abs(p.x - r.x) < lim && Math.abs(p.y - r.y) < 0.4 && Math.abs(p.z - r.z) < lim) return false;
+    }
+    return true;
   }
 
   // 落出闸门的硬币：取走，变成出币管里的乘客。开闸期间久不出币就震一下

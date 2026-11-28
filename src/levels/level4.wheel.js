@@ -73,6 +73,7 @@ function superSeg(n, k) {
     icon: color === 'red' ? 'coins' : 'star',
     reward: pay(color, v),
     jackpot: v >= 50,
+    finale: v >= 100, // 超级里最大的几格（100 / 200）才排终极大奖（src/finale.js 的 onResult），50 ~ 80 只是演出隆重一点
   };
 }
 
@@ -96,6 +97,9 @@ export default {
   // 红是币、黑是分：红色狂热进筐发硬币，黑色老虎机的和全部加成积分
   red: { ...level1.red, payAs: 'coins', perBasket: 6 },
   blue: { ...level1.blue, name: '黑色老虎机', payAs: 'points', spins: 3 },
+
+  // 落格的结果小概率附送一个金球（终极大奖的金灯，见 src/finale.js）：只给本身不送球的格子
+  goldChance: 0.05,
 
   // 保险：台面上同一种颜色的小球达到这么多个，落格就先不送球（见 m4/lottery.js）
   ballCap: 24,
