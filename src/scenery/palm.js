@@ -444,10 +444,23 @@ export function createPalms(opts = {}) {
     tri.near += idx(nearGeo);
     tri.far += idx(farGeo);
     tri.nuts += idx(nutGeo);
-    batches.push({ uniforms, trees: part, near: new Uint8Array(part.length).fill(1), tops: tops.slice(b0, b0 + part.length) });
+    batches.push({ uniforms, trees: part, nearMesh: near, farMesh: far, tops: tops.slice(b0, b0 + part.length) });
   }
 
   const _v = new THREE.Vector3();
+  // 一批里没有一棵用某一档时，那一档的网格整个不画（省一次绘制 + 一次阴影；第四关俯视全是细模）
+  const syncVisible = (b) => {
+    const L = b.uniforms.uLod.value;
+    let anyNear = false;
+    let anyFar = false;
+    for (let i = 0; i < b.trees.length; i++) {
+      if (L[i] > 0.5) anyNear = true;
+      else anyFar = true;
+    }
+    b.nearMesh.visible = anyNear;
+    b.farMesh.visible = anyFar;
+  };
+  for (const b of batches) syncVisible(b);
   return {
     group,
     tops,
@@ -468,11 +481,15 @@ export function createPalms(opts = {}) {
           if (px > lod.nearPx) L[i] = 1;
           else if (px < lod.farPx) L[i] = 0;
         }
+        syncVisible(b);
       }
     },
     /** 强制全部用细模（1）/ 粗模（0），比较或截图用 */
     forceLod(v) {
-      for (const b of batches) b.uniforms.uLod.value.fill(v);
+      for (const b of batches) {
+        b.uniforms.uLod.value.fill(v);
+        syncVisible(b);
+      }
     },
     setWind(w) {
       for (const b of batches) b.uniforms.uWind.value = w;

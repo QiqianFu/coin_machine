@@ -26,6 +26,7 @@ import { buildHoopBasket } from '../common/hoopBasketView.js';
 import { Display } from './display.js';
 import { pocketRingTexture, blackBallTextures } from './textures.js';
 import { buildIsland, caveBox } from './island.js';
+import { cullSceneLights } from './lightCull.js';
 import { heightAt } from './mountain.js';
 import { plankTexture, stoneTexture, rockTexture, friezeTexture, sailTexture, signTexture, SIGN_W, SIGN_H, compassRingTexture, chartTexture } from './islandTextures.js';
 
@@ -190,7 +191,7 @@ export class M4View {
     this.bulbs = []; // 所有灯泡：{ p（世界坐标）, s（大小）, grp, i, n }
     this.flames = []; // 火把的火苗 { mesh, ph }
 
-    this.island = buildIsland({ scene, sim, cfg });
+    this.island = buildIsland({ scene, sim, cfg, camera: view.camera });
     this.H = this.island.height;
     this._wheelPlacement();
     this._tweakCore();
@@ -1190,16 +1191,7 @@ export class M4View {
       const collar = new THREE.CylinderGeometry(0.9 * s, 0.5, 0.16, 24);
       collar.translate(dk.x, colTop - 0.08, dk.z);
       this.addW('brass', collar, ring(0.5, 0.05, new THREE.Vector3(dk.x, stackTop + 0.3, dk.z), UP, 20, 6));
-      // 礁石柱脚下几块碎石（半埋在海里）
-      let sd = 3;
-      const rnd = () => ((sd = (sd * 1664525 + 1013904223) >>> 0) / 4294967296);
-      for (const [dx, dz, r] of [[1.9, 1.4, 0.55], [-1.7, 1.9, 0.45], [2.2, -1.2, 0.4]]) {
-        const b = new THREE.DodecahedronGeometry(r, 0);
-        b.scale(1, 0.7, 1);
-        b.rotateY(rnd() * TAU);
-        b.translate(dk.x + dx, sea - 0.05, dk.z + dz);
-        this.addW('islandRock', b);
-      }
+      // 礁石柱脚下几块碎石：第四期并进了 island.js 的礁石（createRocks reef，有水线湿痕）
     }
   }
 
@@ -1268,7 +1260,8 @@ export class M4View {
 
   _buildBulbs() {
     const n = this.bulbs.length;
-    const mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.1, 10, 7), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), n);
+    // 灯泡在画面上只有几个像素：8×5 段（64 个三角形，原来 10×7 是 120 个）
+    const mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.1, 8, 5), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), n);
     mesh.frustumCulled = false;
     const q = new THREE.Quaternion();
     this.bulbs.forEach((b, i) => {
@@ -1678,6 +1671,12 @@ export class M4View {
     const sb = lot.superBlend || 0;
     const M = this.mat;
     if (!this._finaleDone) this._reskinFinale();
+    // 点光源出了范围就不算（lightCull.js）：第一帧（金库 / 飘台 / 老虎机都建好、换好皮之后）扫一遍，以后每 2 秒补一次新出现的材质
+    if (!(this._cullT > 0)) {
+      cullSceneLights(this.scene);
+      this._cullT = 2;
+    }
+    this._cullT -= dt;
     this._drawVaultPlate();
     if (this.hazardMat) {
       const h = this.M.hazard.color;
