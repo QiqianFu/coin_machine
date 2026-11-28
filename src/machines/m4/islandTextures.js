@@ -238,40 +238,6 @@ export function waveNormalTexture() {
   return texture(c, { repeat: true, srgb: false });
 }
 
-// 棕榈叶（带透明，一片羽状叶）
-export function frondTexture() {
-  const W = 128;
-  const H = 512;
-  const [c, x] = canvas(W, H);
-  x.clearRect(0, 0, W, H);
-  // 叶脉
-  x.strokeStyle = '#3f6b1e';
-  x.lineWidth = 6;
-  x.beginPath();
-  x.moveTo(W / 2, H);
-  x.lineTo(W / 2, 0);
-  x.stroke();
-  // 两边一条条小叶
-  for (let i = 0; i < 26; i++) {
-    const y = H - 20 - i * 18.5;
-    const len = (W / 2 - 4) * Math.sin(((i + 2) / 30) * Math.PI);
-    for (const s of [-1, 1]) {
-      const g = x.createLinearGradient(W / 2, y, W / 2 + s * len, y - 30);
-      g.addColorStop(0, '#2f7a24');
-      g.addColorStop(1, '#7fc23a');
-      x.fillStyle = g;
-      x.beginPath();
-      x.moveTo(W / 2, y);
-      x.quadraticCurveTo(W / 2 + s * len * 0.6, y - 4, W / 2 + s * len, y - 34);
-      x.quadraticCurveTo(W / 2 + s * len * 0.5, y - 14, W / 2, y - 12);
-      x.closePath();
-      x.fill();
-    }
-  }
-  const t = texture(c);
-  return t;
-}
-
 // 船帆（显示屏的底布）：米黄色的帆布 + 补丁 + 缝线 + 一个罗盘星的徽记
 export function sailTexture() {
   const W = 512;
