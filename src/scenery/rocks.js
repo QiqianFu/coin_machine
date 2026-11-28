@@ -9,7 +9,7 @@
 //     items: [{ x, z, size: 0.8 }, { x, z, y: 1.2, size: 1.4, squash: 0.6, sink: 0.3, rot: 0.5 }, ...],
 //     ground: (x, z) => y,     // y 没写就贴地（再往下埋 sink × size）
 //     kind: 'granite',         // 'granite' 灰白花岗岩 | 'basalt' 黑玄武岩（棱角多）| 'reef' 礁石（水下发绿、有藤壶）
-//                              // | 'snow' 顶上积雪的岩石 | 'lava' 黑石、缝里透红光
+//                              // | 'snow' 顶上积雪的岩石 | 'lava' 黑石、缝里透红光 | 'redrock' 红砂岩（第六关，顶上落一层浅色的沙）
 //     waterY: -2,              // 有水时：水线附近湿、以下长海藻（reef / granite 都用得上）
 //     seed: 9, quality: 'high',
 //   });
@@ -33,6 +33,7 @@ const KIND = {
   basalt: { base: 0x5a5450, dark: 0x24211f, flat: true, top: 0x5a5148, topAmt: 0.2, cuts: 9, cutK: 1, bump: 0.12, squash: 0.8, vertical: true },
   reef: { base: 0x948774, dark: 0x3a332c, top: 0xcfc4a4, topAmt: 0.35, cuts: 4, cutK: 0.7, bump: 0.3, squash: 0.6 },
   snow: { base: 0x5d6878, dark: 0x2b3240, top: 0xf2f6ff, topAmt: 0.9, cuts: 6, cutK: 0.9, bump: 0.2, squash: 0.75 },
+  redrock: { base: 0xb8603e, dark: 0x4e2014, flat: true, top: 0xdca06a, topAmt: 0.4, cuts: 7, cutK: 0.95, bump: 0.16, squash: 0.72 },
   lava: { base: 0x3a3330, dark: 0x141110, flat: true, top: 0x3d3532, topAmt: 0.1, cuts: 7, cutK: 1, bump: 0.25, squash: 0.7, glow: 0xff7a24 },
 };
 

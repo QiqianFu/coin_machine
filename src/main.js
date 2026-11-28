@@ -352,6 +352,11 @@ class Game {
             sfx.payoutBig();
           }
           break;
+        case 'extScore':
+          // 关卡机关直接给的积分（第六关打倒靶子）：在那里飘字
+          sfx.win(3);
+          this._float(e.label || `+${e.n}分`, e.x, e.y + 0.5, e.z, 'gold');
+          break;
         case 'score':
           // 加了积分（前沿掉币、抽奖、特殊状态）：HUD 的积分数字弹一下；飘字由各自的事件负责
           ui.popScore();

@@ -1,7 +1,7 @@
 // 共用零件的「换皮」：金库 / 飘台 / 老虎机按关卡主题换配色和表面花纹（第三期，用户嫌霓虹机柜硬贴在主题场景里）。
 // 关卡在 levelN.js 的 finale 段写 skin: { ... }（纯数据，Node 里的物理也会读这份配置，所以不能放 three 的对象）：
 //   body     机身 / 底座 / 台身的颜色（0xRRGGBB）
-//   pattern  机身表面花纹：'stone'（岩石 + 发光裂缝）| 'tile'（瓷砖）；不写 = 原来的纯色金属
+//   pattern  机身表面花纹：'stone'（岩石 + 发光裂缝）| 'tile'（瓷砖）| 'wood'（木板，第六关）；不写 = 原来的纯色金属
 //   glow     花纹里发光的颜色（stone 的裂缝），默认 neon
 //   neon     灯带 / 霓虹 / 飘台边圈的颜色
 //   panel    数字屏 / 招牌 / 跑马字的底色 [上, 下]（CSS 颜色）；hot 是开闸时的底色
@@ -62,6 +62,34 @@ function patternTexture(kind, glow) {
       g.fillRect(i * w - 1, 0, 2, S);
       g.fillRect(0, i * w - 1, S, 2);
     }
+  } else if (kind === 'wood') {
+    // 木板（第六关）：竖着的板条，每条明暗不一，木纹 + 板缝 + 铜钉；不发光（emissiveMap 留空）
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 0, S, S);
+    const n = 6;
+    const w = S / n;
+    for (let i = 0; i < n; i++) {
+      const k = 0.78 + rnd() * 0.22;
+      g.fillStyle = `rgb(${255 * k},${236 * k},${210 * k})`;
+      g.fillRect(i * w, 0, w, S);
+      for (let j = 0; j < 9; j++) {
+        g.strokeStyle = `rgba(90,60,30,${0.15 + rnd() * 0.2})`;
+        g.lineWidth = 1 + rnd();
+        const x0 = i * w + 3 + rnd() * (w - 6);
+        g.beginPath();
+        g.moveTo(x0, 0);
+        for (let y = 0; y <= S; y += 16) g.lineTo(x0 + Math.sin(y * 0.05 + j) * 1.6, y);
+        g.stroke();
+      }
+      g.fillStyle = 'rgba(40,20,6,0.7)';
+      g.fillRect(i * w, 0, 2, S);
+      g.fillStyle = 'rgba(200,150,70,0.9)';
+      for (const y of [S * 0.12, S * 0.88]) {
+        g.beginPath();
+        g.arc(i * w + w / 2, y, 2.2, 0, 7);
+        g.fill();
+      }
+    }
   } else {
     // 岩石：明暗斑块 + 几道发光的裂缝（裂缝同时画进自发光贴图）
     g.fillStyle = '#ffffff';
@@ -98,7 +126,7 @@ function patternTexture(kind, glow) {
   const map = new THREE.CanvasTexture(c);
   map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  const emissiveMap = kind === 'tile' ? null : new THREE.CanvasTexture(em);
+  const emissiveMap = kind === 'tile' || kind === 'wood' ? null : new THREE.CanvasTexture(em);
   if (emissiveMap) {
     emissiveMap.colorSpace = THREE.SRGBColorSpace;
     emissiveMap.wrapS = emissiveMap.wrapT = THREE.RepeatWrapping;
@@ -123,6 +151,9 @@ export function skinBodyMaterial(skin, fallback) {
     if (skin.pattern === 'tile') {
       o.roughness = 0.25;
       o.metalness = 0.05;
+    } else if (skin.pattern === 'wood') {
+      o.roughness = 0.75;
+      o.metalness = 0.0;
     }
   }
   return new THREE.MeshStandardMaterial(o);

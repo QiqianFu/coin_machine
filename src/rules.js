@@ -489,6 +489,10 @@ export class Rules {
           this.events.push({ type: 'win', coin: e.coin, value: v, mult: m, x: e.x, y: e.y, z: e.z });
           this._addScore(m, m > 1 ? 'vault' : 'win', e); // 前沿每掉下来一枚 +1 分（金库时间 ×mult）
         }
+      } else if (e.type === 'score') {
+        // 关卡机关直接给的积分（第六关打倒靶子）：{ type: 'score', n, source, label, x, y, z }，表现层飘 label
+        this._addScore(e.n, e.source || 'ext', e);
+        this.events.push({ type: 'extScore', n: e.n, source: e.source || 'ext', label: e.label, x: e.x, y: e.y, z: e.z });
       } else if (e.type === 'lost') {
         this.stats.lost++;
         // vault = 这枚被金库的提升管收走了（金库满了就是 false，照旧掉下去）

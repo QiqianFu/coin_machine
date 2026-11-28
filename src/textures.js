@@ -404,6 +404,35 @@ export const SCREEN_SKINS = {
     reelInk: '#0a4a7e',
     title: ['SPLASH', 'SPIN'],
   },
+  // 第六关淘金峡谷：木板广告牌（横木板 + 木纹 + 钉子、刻花木框、四角警长星、油灯的暖光）。
+  // noWheel：这一关的屏幕不画转盘（screen: 'plain'），底图上不画转盘的光环 / 指向出口的箭头，正中画一块招牌
+  western: {
+    name: 'western',
+    noWheel: true,
+    tint: { normal: 0xffb347, super: 0xffd060, red: 0xff5030, blue: 0x6ac8ff },
+    bg: {
+      normal: ['#6a4022', '#4a2a14', '#33190a'],
+      super: ['#8a5a14', '#5a3608', '#3a2004'],
+      red: ['#7a2412', '#4a1208', '#2a0804'],
+      blue: ['#24405a', '#162a3e', '#0c1826'],
+    },
+    glow: { normal: '#ffb347', super: '#ffd84a', red: '#ff6a3a', blue: '#7ad0ff' },
+    band: '#2a170a',
+    seg: (i, mode) => (mode === 'super' ? (i % 2 ? ['#d8901c', '#6a3a06'] : ['#f0c040', '#7a4a08']) : i % 2 ? ['#8a5a2a', '#3a2010'] : ['#b8402a', '#4a140a']),
+    outer: { normal: '#2a170a', super: '#4a2a06' },
+    rim: { normal: ['#ffb347', '#ffe0a0'], super: ['#ffd84a', '#ff9a2a'] },
+    line: { normal: 'rgba(255, 210, 150, 0.8)', super: 'rgba(255, 235, 160, 0.9)' },
+    pin: { normal: '#ffe8c0', super: '#fff2c0' },
+    hub: ['#8a5a2a', '#2a170a', '#ffb347'],
+    banner: {
+      normal: ['rgba(110, 66, 30, 0.96)', 'rgba(52, 28, 12, 0.96)', '#ffc860', '#fff0d0'],
+      super: ['rgba(150, 96, 20, 0.96)', 'rgba(80, 46, 6, 0.96)', '#ffe070', '#fff6d8'],
+    },
+    plate: ['rgba(96, 58, 26, 0.96)', 'rgba(44, 24, 10, 0.96)', '#ffc860'],
+    reel: [['#f2e2c0', '#fff6e0'], ['#e6d2a8', '#f8ecd0']],
+    reelInk: '#4a2a10',
+    title: ['GOLD', 'RUSH'],
+  },
 };
 
 // 主题底图：渐变 + 纹理（岩石斑块和熔岩裂缝 / 水下光斑和气泡）+ 一圈主题边框（刻纹石框 / 白瓷砖）
@@ -490,6 +519,70 @@ function skinBackground(x, W, H, sk, variant) {
       x.fill();
       x.shadowBlur = 0;
     }
+  } else if (sk.name === 'western') {
+    // 横木板：每块板一道深色的缝、几条木纹、两头一颗钉子
+    const bh = 42;
+    for (let y = 0; y < H; y += bh) {
+      const k = 0.85 + rnd() * 0.3;
+      x.fillStyle = `rgba(${40 * k}, ${22 * k}, ${8 * k}, 0.35)`;
+      x.fillRect(0, y, W, bh);
+      for (let j = 0; j < 7; j++) {
+        x.strokeStyle = `rgba(30, 14, 4, ${0.12 + rnd() * 0.18})`;
+        x.lineWidth = 1 + rnd() * 1.5;
+        x.beginPath();
+        const yy = y + 4 + rnd() * (bh - 8);
+        x.moveTo(0, yy);
+        for (let px = 0; px <= W; px += 32) x.lineTo(px, yy + Math.sin(px * 0.02 + j) * 2.5);
+        x.stroke();
+      }
+      x.fillStyle = 'rgba(16, 8, 2, 0.75)';
+      x.fillRect(0, y + bh - 3, W, 3);
+      for (const nx of [m + 14, W - m - 14]) {
+        x.fillStyle = 'rgba(40, 30, 24, 0.9)';
+        x.beginPath();
+        x.arc(nx, y + bh / 2, 3.5, 0, Math.PI * 2);
+        x.fill();
+        x.fillStyle = 'rgba(200, 180, 150, 0.5)';
+        x.beginPath();
+        x.arc(nx - 1, y + bh / 2 - 1, 1.4, 0, Math.PI * 2);
+        x.fill();
+      }
+    }
+    // 油灯照出来的暖光（中间亮、四周暗）
+    const lg = x.createRadialGradient(W / 2, H * 0.35, 20, W / 2, H * 0.45, H * 0.75);
+    lg.addColorStop(0, 'rgba(255, 190, 110, 0.22)');
+    lg.addColorStop(1, 'rgba(0, 0, 0, 0.35)');
+    x.fillStyle = lg;
+    x.fillRect(0, 0, W, H);
+    // 刻花木框：深色框 + 一道金色细线 + 四角的警长星
+    x.save();
+    x.beginPath();
+    x.rect(0, 0, W, H);
+    x.rect(m, m, W - 2 * m, H - 2 * m);
+    x.clip('evenodd');
+    x.fillStyle = sk.band;
+    x.fillRect(0, 0, W, H);
+    for (let i = 0; i < 300; i++) {
+      x.fillStyle = `rgba(${90 + rnd() * 60}, ${54 + rnd() * 30}, ${20 + rnd() * 20}, 0.25)`;
+      x.fillRect(rnd() * W, rnd() * H, 6 + rnd() * 20, 1.5);
+    }
+    x.restore();
+    x.lineWidth = 3;
+    x.strokeStyle = glow;
+    x.globalAlpha = 0.75;
+    x.strokeRect(m - 5, m - 5, W - 2 * m + 10, H - 2 * m + 10);
+    x.globalAlpha = 1;
+    x.strokeStyle = 'rgba(0, 0, 0, 0.6)';
+    x.strokeRect(m - 1, m - 1, W - 2 * m + 2, H - 2 * m + 2);
+    const c = m / 2;
+    for (const [cx, cy] of [[c, c], [W - c, c], [c, H - c], [W - c, H - c]]) {
+      x.fillStyle = glow;
+      x.shadowColor = glow;
+      x.shadowBlur = 6;
+      star(x, cx, cy, 9, 0.45, 5);
+      x.fill();
+      x.shadowBlur = 0;
+    }
   } else {
     // 水下的光斑网（焦散）+ 气泡
     x.save();
@@ -557,6 +650,41 @@ function skinScreenTexture(mode, geom, sk) {
   const variant = sup ? 'super' : 'normal';
   skinBackground(x, W, H, sk, variant);
   const glow = sk.glow[variant];
+  if (sk.noWheel) {
+    // 不画转盘的屏幕（第六关）：正中一块招牌（标题 + 一颗大星 + 一行小星），结果横幅 / 计数牌压在上面
+    x.save();
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    x.lineJoin = 'round';
+    x.font = `900 64px ${FONT_EN}`;
+    x.lineWidth = 9;
+    x.strokeStyle = '#1a0a02';
+    x.shadowColor = glow;
+    x.shadowBlur = 18;
+    const [t1, t2] = sup ? ['SUPER', 'BALLOONS'] : sk.title;
+    x.strokeText(t1, W / 2, H * 0.2);
+    x.fillStyle = '#ffe8c0';
+    x.fillText(t1, W / 2, H * 0.2);
+    x.font = `900 ${sup ? 46 : 64}px ${FONT_EN}`;
+    x.strokeText(t2, W / 2, H * 0.2 + 70);
+    x.fillStyle = glow;
+    x.fillText(t2, W / 2, H * 0.2 + 70);
+    x.shadowBlur = 24;
+    x.fillStyle = glow;
+    star(x, W / 2, H * 0.55, 58, 0.45, 5);
+    x.fill();
+    x.shadowBlur = 0;
+    x.fillStyle = '#2a1404';
+    star(x, W / 2, H * 0.55, 30, 0.45, 5);
+    x.fill();
+    for (let i = -2; i <= 2; i++) {
+      x.fillStyle = glow;
+      star(x, W / 2 + i * 46, H * 0.74, 12, 0.45, 5);
+      x.fill();
+    }
+    x.restore();
+    return tex(c);
+  }
   // 放射光带（很淡）
   x.save();
   x.translate(cx, cy);
