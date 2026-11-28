@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>景物预览</title>
+    <!-- 景物工具（src/scenery/）的独立预览页：开发服务器里打开 /scenery.html，不进正式游戏的打包（vite 只打 index.html） -->
+    <style>
+      html, body { margin: 0; height: 100%; background: #9cc6e0; overflow: hidden; font: 13px/1.5 -apple-system, 'PingFang SC', sans-serif; }
+      canvas { display: block; width: 100%; height: 100%; }
+      #bar { position: fixed; left: 10px; top: 10px; display: flex; flex-wrap: wrap; gap: 6px; max-width: 70vw; }
+      #bar button { border: 0; border-radius: 6px; padding: 5px 10px; background: rgba(10, 20, 40, 0.72); color: #fff; cursor: pointer; }
+      #bar button.on { background: #e0a020; color: #111; }
+      #info { position: fixed; right: 10px; top: 10px; padding: 6px 10px; border-radius: 6px; background: rgba(10, 20, 40, 0.72); color: #dfe; white-space: pre; font: 12px/1.45 ui-monospace, Menlo, monospace; }
+      body.shot #bar, body.shot #info { display: none; }
+    </style>
+  </head>
+  <body>
+    <canvas id="c"></canvas>
+    <div id="bar"></div>
+    <div id="info"></div>
+    <script type="module" src="/src/scenery/preview.js"></script>
+  </body>
+</html>
