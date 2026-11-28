@@ -219,7 +219,7 @@ export function buildCabinet({ cfg, sim, disc, parts, bulbs }) {
 
     // 冰湖：一圈平的冰面（碗沿外面），湖岸是一圈雪；湖下面是一座冰岩台一直落到地上
     P.frame(new THREE.Matrix4().makeTranslation(DL.center.x, 0, DL.center.z));
-    P.add('ice', lathe([[Rc - 0.02, lakeY], [lakeR, lakeY], [lakeR + 0.02, lakeY - 0.02], [lakeR + 0.02, lakeY - 0.3]], 64));
+    // 冰面本身在 iceLake.js（自己的材质：结霜的岸、透亮的冰、冰下的深水和气泡、裂纹），view.js 挂上
     // 湖岸的雪（一圈起伏的雪堆）
     const bank = [];
     const SEG = 72;
@@ -316,7 +316,7 @@ export function buildCabinet({ cfg, sim, disc, parts, bulbs }) {
   fp(ML, X1 + 0.3, -0.5, WING.baseFront + 0.1);
   framePoints.push(V(DL.center.x + lakeR + 1.2, lakeY, DL.center.z), V(DL.center.x, lakeY - 1.0, DL.center.z + lakeR + 1.0), V(DL.center.x, T0.wallTopY + 0.6, DL.center.z));
 
-  return { ML, MR, MRi, Rc, dLocal, framePoints, V, lakeY, lakeR };
+  return { ML, MR, MRi, Rc, dLocal, framePoints, V, lakeY, lakeR, lakeCenter: DL.center };
 }
 
 function rodMatrix(a, b) {

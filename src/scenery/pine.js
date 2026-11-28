@@ -13,9 +13,11 @@
 //   });
 //   scene.add(pines.mesh);
 //   pines.tops            每棵树的树梢（Vector3），挂星星 / 灯串用
-//   pines.surface(i, t)   第 i 棵树在高度比例 t（0 底 .. 1 顶）处的枝裙外沿半径，绕灯串用
+//   pines.surface(i, t)   第 i 棵树在高度比例 t（0 底 .. 1 顶）处的枝裙外轮廓半径（下垂的枝也算进去），绕灯串用
+//   pines.garland(i, { turns, t0, t1, out })   直接给一串绕树的螺旋点（世界坐标），喂给灯泡链
 //
-// 每棵树的三角形：high 约 2000（8 层 × 9 枝），mid 约 900，low 约 350。没有远近细节（棵数少，三角形便宜，切 LOD 反而多一次绘制）。
+// 每棵树的三角形（枝裙 = 层数 × 一圈的段数 × 圈数 × 上下两面 × 2）：high 约 7000（8 层），mid 约 2600（6 层），low 约 700（4 层）。没有远近细节（棵数少，三角形便宜，切 LOD 反而多一次绘制）。
+// 没有风：积雪的雪松本来就是硬的，第五关也不需要（棕榈的风在 palm.js）。
 import * as THREE from 'three';
 import { rng, tier, TAU, lin, mixc, GeoBuilder } from './util.js';
 import { noiseTexture } from './textures.js';
@@ -60,6 +62,9 @@ function buildPine(T, q, B, C, r) {
   const nT = q.tiers;
   const branches = 7 + Math.floor(r() * 4);
   const rot0 = r() * TAU;
+  // 外轮廓表：高度比例 t（0..1，ENV 格）处枝裙上表面能伸到的最大半径（按瓣尖和瓣间的平均算，枝垂下来的部分也算进去）
+  const ENV = 48;
+  const env = new Float32Array(ENV + 1);
   for (let k = 0; k < nT; k++) {
     const f = k / nT; // 0 最下层
     const t0 = 0.16 + 0.78 * Math.pow(f, 0.92); // 这层枝从树干上哪里长出来
@@ -68,6 +73,12 @@ function buildPine(T, q, B, C, r) {
     const lift = 0.06 * h; // 根部比外沿高
     const thick = 0.05 * h * (1 - 0.5 * f); // 枝裙厚度（下表面比上表面低）
     const c0 = axis(t0);
+    for (let g = 0; g <= 12; g++) {
+      const s = g / 12;
+      const ty = (lift * (1 - s) - droop * Math.pow(s, 1.6)) / h + t0;
+      const e = Math.round(Math.min(1, Math.max(0, ty)) * ENV);
+      env[e] = Math.max(env[e], R * 0.86 * s);
+    }
     const rot = rot0 + k * 0.9;
     const nb = Math.max(5, branches - Math.floor(f * 3));
     const M = q.seg;
@@ -126,7 +137,15 @@ function buildPine(T, q, B, C, r) {
     const ti = B.v(tip, [0, 1, 0], [0, 1], { color: C.tip, aSnow: 0.6 });
     for (let j = 0; j < n; j++) B.tri(first + j, ti, first + ((j + 1) % n));
   }
-  return { top: new THREE.Vector3(...axis(1.04)), radAt };
+  // 取样是离散的：每格取附近 ±2 格的最大值把空隙补上
+  const envS = new Float32Array(ENV + 1);
+  for (let e = 0; e <= ENV; e++) for (let d = -2; d <= 2; d++) envS[e] = Math.max(envS[e], env[Math.min(ENV, Math.max(0, e + d))]);
+  const envAt = (t) => {
+    const f = Math.min(1, Math.max(0, t)) * ENV;
+    const i = Math.min(ENV - 1, Math.floor(f));
+    return envS[i] + (envS[i + 1] - envS[i]) * (f - i);
+  };
+  return { top: new THREE.Vector3(...axis(1.04)), radAt, envAt, axis };
 }
 
 export function createPines(opts = {}) {
@@ -144,7 +163,7 @@ export function createPines(opts = {}) {
     const tr = rng(t.seed ?? Math.floor(r() * 1e9));
     const res = buildPine(T, q, B, C, tr);
     tops.push(res.top);
-    info.push({ T, radAt: res.radAt });
+    info.push({ T, radAt: res.radAt, envAt: res.envAt, axis: res.axis });
   }
   const geo = B.build();
   const u = { uSnow: { value: opts.snow ?? 0 }, uScNoise: { value: noiseTexture(7, 256) } };
@@ -178,7 +197,20 @@ export function createPines(opts = {}) {
     mesh,
     tops,
     triangles: geo.index.count / 3,
-    surface: (i, t) => info[i].radAt(t),
+    // 高度比例 t 处枝裙的外轮廓半径（枝垂下来的外沿也算，按瓣尖和瓣间的平均）：灯串绕在这个半径上正好贴着枝梢
+    surface: (i, t) => info[i].envAt(t),
+    // 一圈圈往上绕的灯串（世界坐标的点列）：turns 圈，从 t0 绕到 t1，离枝梢 out 远
+    garland(i, { turns = 2.2, t0 = 0.18, t1 = 0.86, out = 0.04, phase = 0, step = 0.02 } = {}) {
+      const it = info[i];
+      const pts = [];
+      for (let t = t0; t <= t1 + 1e-6; t += step) {
+        const a = phase + ((t - t0) / (t1 - t0)) * TAU * turns;
+        const c = it.axis(t);
+        const rr = it.envAt(t) + out;
+        pts.push(new THREE.Vector3(c[0] + rr * Math.cos(a), c[1], c[2] + rr * Math.sin(a)));
+      }
+      return pts;
+    },
     setSnow(v) {
       u.uSnow.value = v;
     },
