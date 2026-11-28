@@ -149,15 +149,58 @@ export function bullseyeTexture() {
     g.arc(cx + (r() - 0.5) * 180, cy + (r() - 0.5) * 180, 2 + r() * 3, 0, 7);
     g.fill();
   }
-  // 背面：锈铁
-  g.fillStyle = '#7a5a44';
-  g.fillRect(256, 0, 256, 256);
-  for (let i = 0; i < 400; i++) {
-    g.fillStyle = `rgba(${120 + r() * 60},${60 + r() * 30},${30},${0.3})`;
-    g.fillRect(256 + r() * 256, r() * 256, 2 + r() * 6, 2 + r() * 6);
+  // 背面：也画靶心（第二轮：镜头看到的是靶子背对炮台的那一面，要一眼认得出是靶子），带一点锈
+  g.drawImage(c, 0, 0, 256, 256, 256, 0, 256, 256);
+  for (let i = 0; i < 160; i++) {
+    g.fillStyle = `rgba(${120 + r() * 60},${60 + r() * 30},${30},${0.22})`;
+    g.fillRect(256 + r() * 256, r() * 256, 2 + r() * 5, 2 + r() * 5);
   }
   _bull = tex(c);
   return _bull;
+}
+
+// 淘金盘靶：铜色浅盘，盘底有金砂，正中画一个红色小靶心（两面一样；左右两半同圆靶的 UV 约定）
+let _pan = null;
+export function panTexture() {
+  if (_pan) return _pan;
+  const [c, g] = cv(512, 256);
+  const r = rnd(13);
+  const cx = 128;
+  const cy = 128;
+  const gr = g.createRadialGradient(cx - 30, cy - 30, 10, cx, cy, 128);
+  gr.addColorStop(0, '#e0a868');
+  gr.addColorStop(0.6, '#b87038');
+  gr.addColorStop(0.86, '#7a4220');
+  gr.addColorStop(1, '#4a2410');
+  g.fillStyle = gr;
+  g.beginPath();
+  g.arc(cx, cy, 128, 0, 7);
+  g.fill();
+  // 盘沿一圈亮边
+  g.strokeStyle = '#f0c080';
+  g.lineWidth = 6;
+  g.beginPath();
+  g.arc(cx, cy, 118, 0, 7);
+  g.stroke();
+  // 金砂
+  for (let i = 0; i < 260; i++) {
+    const a = r() * Math.PI * 2;
+    const d = Math.sqrt(r()) * 96;
+    g.fillStyle = r() < 0.6 ? '#ffd84a' : '#fff0a0';
+    g.beginPath();
+    g.arc(cx + Math.cos(a) * d, cy + Math.sin(a) * d, 1 + r() * 3.2, 0, 7);
+    g.fill();
+  }
+  // 正中的红靶心
+  for (const [rr, col] of [[44, '#f6efe2'], [34, '#d8202a'], [22, '#f6efe2'], [12, '#d8202a']]) {
+    g.fillStyle = col;
+    g.beginPath();
+    g.arc(cx, cy, rr, 0, 7);
+    g.fill();
+  }
+  g.drawImage(c, 0, 0, 256, 256, 256, 0, 256, 256);
+  _pan = tex(c);
+  return _pan;
 }
 
 // 铁罐的标签（绕一圈）
@@ -440,7 +483,9 @@ export function shopSign(text, { w = 512, h = 128, ink = '#ffd87a', bg = '#2a160
 }
 
 // 打靶的计分灯牌：「SHOOTING GALLERY」字样（灯由点精灵画）
-export function galleryTexture() {
+// 灯座的横坐标（贴图像素，0 ~ 512）：n 盏均匀排在 81 ~ 431 之间（画面上的灯按同一个式子摆）
+export const galleryLampU = (i, n) => 81 + (i * 350) / Math.max(1, n - 1);
+export function galleryTexture(n = 6) {
   const [c, g] = cv(512, 160);
   g.fillStyle = '#3a1e0c';
   g.fillRect(0, 0, 512, 160);
@@ -456,10 +501,10 @@ export function galleryTexture() {
   g.fillText('SHOOTING GALLERY', 256, 52);
   g.shadowBlur = 0;
   // 灯座（深色圆）
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < n; i++) {
     g.fillStyle = '#140a04';
     g.beginPath();
-    g.arc(81 + i * 70, 112, 22, 0, 7);
+    g.arc(galleryLampU(i, n), 112, 22, 0, 7);
     g.fill();
   }
   return tex(c);

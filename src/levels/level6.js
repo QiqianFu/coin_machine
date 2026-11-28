@@ -2,12 +2,13 @@
 //   左边一座高的平顶山（矿洞口、风车、水塔），右边一座矮一些的平顶山（火箭发射架、银行小楼），
 //   中间一道下凹的峡谷沟一路斜下来，沟口落在第一层（推板）上。两层台面是在谷底的岩石上凿出来的。
 // 推币机本体沿用第一关（两层台面、推板前后伸缩、梯形台面、两腰漏币、正面出币），没有钉板：
-//   投币    峡谷顶上矿洞口平台上的淘金炮（machines/m6/cannon.js）。玩家用 ← → 转方向、↑ ↓ 抬高 / 压低，
+//   投币    峡谷顶上矿洞口平台上的淘金炮（machines/m6/cannon.js）。炮自己左右扫、俯角分档换，玩家只管什么时候开炮（空格 / 点击），
 //           硬币是真刚体，从炮口打出去，在空中受重力和阵风，落进峡谷、顺着谷底滑到第一层。
 //           奖励的硬币、红 / 蓝 / 金小球也都从这门炮打出来
-//   打靶    峡谷两壁和谷中木桩上立着一组铁皮靶（targets.js）：被硬币打中、冲量够大就往后倒，过几秒自己立起来。
-//           打倒一个 +积分；一组全部打倒过一轮 =「全中」，奖一个小球从炮口打出来
-//   筐      横跨峡谷的栈桥上跑着矿山小火车（train.js）：车头拖着敞口矿斗车。硬币落进矿斗并留在里面 = 进筐，排一次抽奖；
+//   打靶    峡谷里吊着一组大铁皮靶（targets.js：崖顶伸下来的吊臂靶 + 钢索上来回走的滑轮靶）：被硬币打中就荡起来、转成侧面「灭掉」，
+//           不会自己立起来；一组全部打倒 =「全中」，奖积分 + 一个小球从炮口打出来，然后一起立起来开始下一轮
+//   筐      横跨峡谷的栈桥上跑着矿山小火车（train.js）：不停车，每趟车速、编组都不一样（敞口矿斗 / 带顶的水罐车 / 金矿斗）。
+//           币落进敞口矿斗 = 进筐（每节每趟只算第一枚），排一次抽奖；金矿斗 = 金火箭（多发一枚）；
 //           车钻进右山隧道后，斗里的币被收走、运进金库（sim.vault.take）
 //   风      峡谷里的阵风（wind.js）：方向和强度每隔一段时间平滑地变，作用在空中的硬币和抽奖的火箭上
 //   抽奖    右山发射架点燃一枚烟花火箭（rocket.js，真刚体：一小段推力 + 抛体，受重力和风），撞上峡谷上空
@@ -40,6 +41,10 @@ export default {
   },
 
   // 核心画的背板和两根高立柱不要（碰撞体还在，后挡板的碰撞体由 canyon.js 换成只到沟口的崖壁），核心招牌也不要
+  // 默认取景（第二轮）：长焦（视角 fov 度，核心默认 34）+ 俯角 pitch。场景又高又深，长焦让远处的峡谷（炮、栈桥、靶子）
+  // 相对近处的推币机放大（m6/view.js 在建画面时改 camera.fov，核心的 frame() 按它取景）
+  camera: { pitch: 22, fov: 20 },
+
   look: {
     hide: ['backWall', 'channelSideL', 'channelSideR'],
     marquee: false,
@@ -96,73 +101,74 @@ export default {
 
   // ---------- 淘金炮（machines/m6/cannon.js） ----------
   // 转轴在沟头往下 back、离谷底 height 的地方；炮管长 barrel，硬币在炮口变成真硬币，以 speed 打出去。
-  // pitch 是俯角（度，往下为正）：↑ / W 抬高 = pitch 变小 = 打得远；↓ / S 压低 = 打得近。yaw 往右（+x）为正，← → / A D。
-  // 硬币先在矿洞里的暗管走 feedLen（看不见，速度 feedSpeed，相邻两枚至少隔 gap）
+  // pitch 是俯角（度，往下为正：越小打得越远），yaw 往右（+x）为正。
+  // 炮自己动（auto，玩家只管什么时候开炮）：方向在 ±auto.yaw 之间匀速来回扫，auto.period 秒一个来回；
+  //   俯角按 auto.tiers 分三档：0 远（越过栈桥，打下坡那边的靶子）、1 中（滑轮靶和近处的吊臂靶）、2 矿斗（落进栈桥上的车厢），
+  //   每扫到一头换下一档（auto.order 的顺序循环，矿斗那档隔一趟来一次），ease 秒平滑过去。
+  // 硬币先在矿洞里的暗管走 feedLen（看不见，速度 feedSpeed，相邻两枚至少隔 gap）：按下到出炮口只有 0.05 秒，按的时机就是出炮的时机
   cannon: {
     back: 0.9,
-    height: 5.3, // 炮台是矿洞口一座木头塔台，炮口比栈桥高一截（压低打桥下的挂靶，抬高越过火车）
+    height: 5.3, // 炮台是矿洞口一座木头塔台，炮口比栈桥高一截
     barrel: 1.1,
     pitch: 8,
     pitchRange: [-20, 55],
     yaw: 0,
     yawRange: [-36, 36],
-    turnSpeed: 26,
+    auto: { yaw: 34, period: 5.6, tiers: [-14, 6, 26], order: [0, 2, 1, 2], ease: 0.5 },
     speed: 8.8,
     jitter: 0.03,
-    feedLen: 1.2,
+    feedLen: 0.3,
     feedSpeed: 6,
-    gap: 0.95,
+    gap: 0.3,
   },
 
   // ---------- 阵风（machines/m6/wind.js）：横向加速度，正 = 往右吹 ----------
   // 每隔 gust 秒换一个目标，ease 秒平滑过去；calmChance 的概率是几乎无风（< calm），否则大小在 [min, max]。
-  // 空中的硬币受 w，贴着坡面的受 w × groundK，火箭受 w × rocketK
-  wind: { gust: [5, 9], ease: 2.2, calmChance: 0.2, calm: 0.6, min: 1.5, max: 5.5, groundK: 0.06, rocketK: 1.0 },
+  // 空中的硬币受 w × coinK（第二轮：炮自己动，玩家只能挑时机，风吹偏太多就没法「看准了打」，打七折），贴着坡面的受 w × groundK，火箭受 w × rocketK
+  wind: { gust: [5, 9], ease: 2.2, calmChance: 0.2, calm: 0.6, min: 1.5, max: 5.5, coinK: 0.7, groundK: 0.06, rocketK: 1.0 },
 
   // ---------- 铁皮靶（machines/m6/targets.js） ----------
-  // 每个靶子：kind（disc 圆靶 / can 铁罐 / cactus 仙人掌）、在峡谷里的位置（x，s = 离后挡板往山里量）、turn（牌面在「朝着炮台」的基础上再偏几度）。
-  //   hang: true      挂在栈桥上坡那根板梁下面（只要 x）
-  //   gallows: true   吊臂靶：从崖顶斜伸下来一根木吊臂，靶牌挂在头上、牌底离坡面 clear，坡上没有桩
-  //   post: 高        立在坡上的桩靶（代码还在，没在用：正对着桩滑下来的币会停在桩的上坡那一点，见 NOTES 22.6）；tilt 后仰几度
-  // 位置让瞄准有意义：两个近的挂在栈桥下面（炮口压得很低、从桥下打过去），另外四个在栈桥下坡那边，
-  // 要抬高炮口越过栈桥和火车才够得着，最远的两个（x ±3.4）要抬到头、往两边转到头。
-  // hitDv：撞的那一步硬币速度矢量变了这么多才倒（擦边、慢慢滑过来的不算）。
-  // 倒下 downAngle 度（比水平再往下一点，牌上的币会滑下去），downTime 秒后用 riseTime 秒立起来
+  // 每个靶子：kind（disc 圆靶 / pan 淘金盘 / cactus 仙人掌）、在峡谷里的位置（x，s = 离后挡板往山里量）、points 打倒给几分。
+  //   gallows（默认）  吊臂靶：从崖顶斜伸下来一根木吊臂，靶牌挂在头上，牌底离坡面 clear，坡上没有桩
+  //   trolley          滑轮靶：钢索横跨峡谷（高 cableY），滑轮带着靶牌在 x0 ~ x1 之间来回（period 秒一个来回），吊杆长 drop
+  // 位置：全在栈桥下坡那一边、默认视角里正对着镜头的那一段峡谷（挂在栈桥底下的那种看不见，第二轮拿掉了）。
+  // 打中：撞的那一步硬币速度矢量变了 hitDv 以上 → 往后荡 kickAngle 度（fallTime 秒），再荡回来转成侧面（edgeTime 秒）=「灭掉」。
+  // 倒下的不会自己立起来；全部打倒 = 全中（+points.sweep 分 + 一个小球），resetDelay 秒后一起转回来（riseTime 秒）
   targets: {
     items: [
-      { kind: 'disc', hang: true, x: -1.05 },
-      { kind: 'disc', hang: true, x: 1.05 },
-      { kind: 'cactus', x: -1.9, s: 6.45, gallows: true, clear: 1.0 },
-      { kind: 'can', x: 1.95, s: 6.35, gallows: true, clear: 1.0 },
-      { kind: 'disc', x: -3.35, s: 5.85, gallows: true, clear: 0.9 },
-      { kind: 'can', x: 3.4, s: 5.75, gallows: true, clear: 0.9 },
+      { kind: 'disc', x: -2.3, s: 6.5, clear: 1.0, points: 3 },
+      { kind: 'disc', x: 2.7, s: 6.55, clear: 1.0, points: 3 },
+      { kind: 'cactus', x: -1.9, s: 5.4, clear: 1.0, points: 4 },
+      { kind: 'pan', x: 1.9, s: 5.4, clear: 1.0, points: 4 },
+      { kind: 'disc', s: 5.9, trolley: { x0: -0.6, x1: 0.6, period: 6.4, cableY: 9.1, drop: 1.6 }, kick: 15, points: 6 },
     ],
+    tilt: 30, // 牌面往上仰几度（对着从高处落下来的弹道，见 targets.js）
+    hitK: 0.9, // 硬币中心在牌面上离靶心 r × hitK 以内才算打中（擦到边只弹开）
     hitDv: 3.0,
-    fallTime: 0.28,
-    downAngle: 100,
-    hangAngle: 72, // 挂靶往后荡起来的角度
-    downTime: 3.5,
+    fallTime: 0.25,
+    kickAngle: 35,
+    edgeTime: 0.45,
+    resetDelay: 1.6,
     riseTime: 0.7,
     points: { knock: 3, sweep: 15 },
   },
 
   // ---------- 栈桥 + 矿山小火车（machines/m6/train.js） ----------
   // 栈桥的位置 / 高度在上面 canyon.bridge。gauge 轨距，girderH 钢轨下板梁的高，tiePitch 枕木间距（比硬币直径宽，币会从缝里掉下去）。
-  // 列车：车头 + cars 节矿斗，车厢间隔 gap。speed 最高车速，brake 进站减速度，accel 出站加速度，dwell 在栈桥正中（stopX）停几秒，
-  // interval 两趟车之间在山里等几秒（随机）。settle：硬币在矿斗里待够这么久才算进筐
+  // 列车：车头 + 每趟 cars[0] ~ cars[1] 节车厢（间隔 gap），车速在 speed 里抽，不停车一路开过去。
+  //   每节是水罐车（带顶，挡币）的概率 tankChance（第一节不会是）；goldChance 的概率把其中一节普通矿斗换成金矿斗。
+  // interval 两趟车之间在山里等几秒（随机），firstDelay 开局第一趟。settle：硬币在矿斗里待够这么久才算落进去了
   train: {
     gauge: 1.0,
     girderH: 0.42,
     fascia: null, // 下坡那一侧的护板（{ h, off }）：试过，挡住了越过栈桥去打远处靶子的弹道，改用沟口前的兜底限速（canyon.capS / capV）
     tiePitch: 1.35,
-    cars: 3,
+    cars: [3, 5],
     gap: 0.3,
-    speed: 3.4,
-    brake: 2.2,
-    accel: 2.0,
-    dwell: 1.8,
-    stopX: 0,
-    interval: [2.5, 5],
+    speed: [2.4, 4.2],
+    tankChance: 0.3,
+    goldChance: 0.6,
+    interval: [2.2, 4.6],
     firstDelay: 1.5,
     settle: 0.35,
   },

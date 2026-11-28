@@ -207,7 +207,7 @@ export class RocketRange {
       this.balloonPos(best, tmp);
       g.popped[best] = 1e-3;
       this.stats.hits++;
-      this.events.push({ type: 'pop', id: rk.id, slot: best, super: rk.super, timeout, x: tmp.x, y: tmp.y, z: g.z, nx: nose.x, ny: nose.y, flight: rk.flight });
+      this.events.push({ type: 'pop', id: rk.id, slot: best, super: rk.super, gold: !!rk.gold, timeout, x: tmp.x, y: tmp.y, z: g.z, nx: nose.x, ny: nose.y, flight: rk.flight });
       this.world.removeRigidBody(rk.body);
       this.rockets.splice(k, 1);
     }

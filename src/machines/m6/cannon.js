@@ -1,14 +1,16 @@
-// 第六关的淘金炮：峡谷顶上矿洞口平台上的一门硬币炮，玩家瞄准、投币打靶。不依赖 three。
+// 第六关的淘金炮：峡谷顶上矿洞口平台上的一门硬币炮，自己转、玩家只管什么时候开炮。不依赖 three。
 //
 // 硬币先在矿洞里的暗管里「摆」一段（看不见，同第五关雪炮的做法：feedLen / feedSpeed / gap），到炮口变成真硬币，
 // 平躺着（轴对着预计落点处坡面的法线）沿炮管方向以 speed 打出去，在空中受重力和风，落到峡谷里顺着谷底滑到第一层。
 // 奖励的小球（红 / 蓝 / 金）、靶子「全中」奖的小球也从这门炮打出来（m6/sim.js 接管 sim.spawnBall(color, 'shelf')）。
 //
-// 瞄准（玩家）：← → / A D 转方向（yaw，往右为正），↑ ↓ / W S 抬高 / 压低（pitch 是俯角，往下为正：
-//   ↑ = pitch 变小 = 炮口抬高、打得远；↓ = 压低、打得近）。按住连续转，turnSpeed 度 / 秒。
-//   触屏：指针（手指）在画面上的左右位置直接定方向（aimTouch），俯仰不变。
-// 脚本 / 控制台：cannon.setAim(俯仰, 朝向)。
-// predict(out)：不计风时这一发的弹道（画面上画瞄准虚线，玩家自己按风向袋修正），返回落点。
+// 炮自己动（第二轮：用户试玩后说手动瞄准可以「调好一个角度一直打同一个靶」，所以玩家不能调炮）：
+//   方向（yaw，往右为正）在 ±auto.yaw 之间匀速来回扫（三角波，auto.period 秒一个来回）；
+//   俯角（pitch，往下为正）分几档（auto.tiers），每扫到一头换下一档（按 auto.order 的顺序循环），用 auto.ease 秒平滑过去。
+//   所以一趟扫过去俯角是固定的：玩家看着金色瞄准线扫过靶子 / 矿斗的那一下按空格。
+// 脚本 / 控制台：cannon.setAim(俯仰, 朝向) 固定角度并停止自动（测试用）；cannon.auto = true 恢复。
+//   cannon.autoAt(t) 返回 t 秒（自动的时钟）时的 { pitch, yaw }（测试里「看准了再按」的脚本用它往前看）。
+// predict(out, dt, wind)：这一发的弹道（画面上的瞄准虚线不计风；脚本可以给风的加速度），返回落点。
 
 const DEG = Math.PI / 180;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -38,11 +40,12 @@ export class GoldCannon {
     this.yaw = opt.yaw;
     this.pitchRange = opt.pitchRange;
     this.yawRange = opt.yawRange;
-    this.turnSpeed = opt.turnSpeed ?? 25;
     this.gravity = sim.gravity;
     this.riders = [];
     this.serial = 0;
-    this.steering = 0;
+    this.auto = !!opt.auto; // 自动扫（游戏里一直开着；setAim 会关掉）
+    this.autoT = 0; // 自动扫的时钟（秒）
+    this.tier = 0; // 当前这一趟的俯角档（auto.order 里的第几个）
     this.kick = 0; // 刚打出去一枚：1，之后衰减（画面上炮口闪一下、炮身往后坐）
     this.ver = 0;
     this.shots = 0;
@@ -78,7 +81,37 @@ export class GoldCannon {
 
   setAim(pitch, yaw) {
     if (!Number.isFinite(pitch) || !Number.isFinite(yaw)) return false;
+    this.auto = false;
     return this._set(pitch, yaw);
+  }
+
+  // 自动扫：时钟 t 秒时的角度。yaw 是三角波（从 −A 出发往右扫，半个周期扫到 +A，再扫回来）；
+  // 第 k 趟（每半个周期一趟）的俯角是 tiers[order[k % order.length]]，每趟开头 ease 秒从上一档平滑地变过来
+  autoAt(t, out = { pitch: 0, yaw: 0, pass: 0 }) {
+    const a = this.cfg.auto;
+    const half = a.period / 2;
+    const k = Math.floor(t / half);
+    const u = t / half - k; // 这一趟走了多少（0 ~ 1）
+    const A = a.yaw;
+    out.yaw = k % 2 === 0 ? -A + 2 * A * u : A - 2 * A * u;
+    const n = a.order.length;
+    const p1 = a.tiers[a.order[((k % n) + n) % n]];
+    const p0 = a.tiers[a.order[(((k - 1) % n) + n) % n]];
+    const e = Math.min(1, (u * half) / a.ease);
+    const s = e * e * (3 - 2 * e);
+    out.pitch = p0 + (p1 - p0) * s;
+    out.pass = k;
+    out.tier = a.order[((k % n) + n) % n];
+    return out;
+  }
+
+  // 每步：推进自动扫
+  move(dt) {
+    if (!this.auto) return;
+    this.autoT += dt;
+    const r = this.autoAt(this.autoT, this._auto || (this._auto = {}));
+    this.tier = r.tier;
+    this._set(r.pitch, r.yaw);
   }
 
   _set(pitch, yaw) {
@@ -91,26 +124,9 @@ export class GoldCannon {
     return true;
   }
 
-  // 每步（beforeStep）：dp > 0 = 压低，dy > 0 = 往右
-  steer(dp, dy, dt) {
-    if (!dp && !dy) return;
-    const w = this.turnSpeed * dt;
-    this.steering = 1;
-    this._set(this.pitch + dp * w, this.yaw + dy * w);
-  }
-
-  // 触屏：u 是指针在画面上的横向位置（−1 左 ~ 1 右），炮口朝向跟过去（每秒最多转 turnSpeed × 2）
-  aimTouch(u, dt) {
-    const t = this.yawRange[0] + ((clamp(u, -0.8, 0.8) + 0.8) / 1.6) * (this.yawRange[1] - this.yawRange[0]);
-    const d = clamp(t - this.yaw, -this.turnSpeed * 2 * dt, this.turnSpeed * 2 * dt);
-    if (Math.abs(d) > 1e-4) {
-      this.steering = 1;
-      this._set(this.pitch, this.yaw + d);
-    }
-  }
-
-  // 不计风的弹道：从炮口沿炮管方向、速度 speed，每 dt 一个点，直到落到坡面以下。out 是 [{x,y,z}] 的缓冲（可以不给）
-  predict(out = null, dt = 0.02) {
+  // 弹道：从炮口沿炮管方向、速度 speed，每 dt 一个点，直到落到坡面以下。out 是 [{x,y,z,t}] 的缓冲（可以不给）。
+  // wind 是横向的风加速度（画面上的瞄准虚线不计风，给 0）
+  predict(out = null, dt = 0.02, wind = 0) {
     const L = this.canyon.L;
     const e = this.exitPos();
     const d = this._dir;
@@ -119,14 +135,20 @@ export class GoldCannon {
     let y = e.y;
     let z = e.z;
     let vy = d.y * v;
+    let vx = d.x * v;
     let n = 0;
     for (let i = 0; i < 200; i++) {
       if (out) {
-        if (!out[n]) out[n] = { x: 0, y: 0, z: 0 };
-        Object.assign(out[n], { x, y, z });
+        if (!out[n]) out[n] = { x: 0, y: 0, z: 0, t: 0 };
+        const q = out[n];
+        q.x = x;
+        q.y = y;
+        q.z = z;
+        q.t = i * dt;
         n++;
       }
-      x += d.x * v * dt;
+      vx += wind * dt;
+      x += vx * dt;
       z += d.z * v * dt;
       vy -= this.gravity * dt;
       y += vy * dt;
@@ -168,7 +190,6 @@ export class GoldCannon {
     const sim = this.sim;
     const o = this.cfg;
     this.kick = Math.max(0, this.kick - dt * 4);
-    this.steering = Math.max(0, this.steering - dt * 4);
     let limit = Infinity;
     for (const r of this.riders) {
       r.s = Math.min(r.s + o.feedSpeed * dt, limit, o.feedLen);

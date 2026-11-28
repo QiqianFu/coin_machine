@@ -3,19 +3,20 @@
 // 由这几块组成（各自的说明见对应文件）：
 //   canyon    背板后面的峡谷沟（canyon.js）：从矿洞口一路下到推板顶上，硬币真的在上面滑
 //   cannon    矿洞口平台上的淘金炮（cannon.js）：dropCoin() 往矿洞里的暗管放一枚，到炮口变成真硬币打出去。
-//             玩家 ← → 转方向、↑ ↓ 抬高 / 压低（beforeStep 里读 input）；触屏按手指的左右位置定方向。
+//             炮自己左右扫、俯角分档换（玩家只管什么时候开炮，没有方向键）。
 //             奖励小球（规则层的 sim.spawnBall(color, 'shelf')）、靶子全中奖的小球也从这里打出来（ballQueue）
 //   wind      阵风（wind.js）：每步给空中的硬币 / 小球一个横向的力（贴着坡面的只给一点点），火箭另算
-//   targets   铁皮靶（targets.js）：打倒一个 → sim.events 里放 { type: 'score', n: points.knock }（规则层加分、飘字）；
-//             一轮全倒过 =「全中」→ 加 points.sweep 分 + 一个小球（红 / 蓝随机）排进淘金炮
-//   train     栈桥 + 小火车（train.js）：币落进矿斗留住 → 'basket'（进筐，排一次抽奖）；车钻进隧道 → 斗里的币运进金库
+//   targets   铁皮靶（targets.js）：打倒一个 → sim.events 里放 { type: 'score', n: 这个靶的分 }（规则层加分、飘字）；
+//             倒下的靶不会自己立起来，一组全打倒 =「全中」→ 加 points.sweep 分 + 一个小球（红 / 蓝随机）排进淘金炮，过一会儿一起立起来
+//   train     栈桥 + 小火车（train.js）：每节敞口矿斗每趟第一枚落进去留住的币 → 'basket'（进筐，排一次抽奖）；
+//             金矿斗的那次 = 金火箭（lottery.js 多发一枚，basketTags 告诉抽奖机）；车钻进隧道 → 斗里的币运进金库
 //   range     火箭 + 奖品气球（rocket.js，独立的 Rapier world），抽奖机是 lottery.js 的 RocketLottery
 // 金库倒币：finale.pour 的终点在右边崖壁上的矿洞口（矿槽），核心的金库在那里生成真硬币，直接落进峡谷滑下来，不用接管。
 //
 // ext.events（给画面 / 测试读，读完自己清空；没人读时不会无限长）：
-//   { type: 'knock', i, x, y, z } / { type: 'sweep' }   靶子
-//   { type: 'hopper', car, ... } / { type: 'cart', vaulted }   进筐 / 进隧道收走
-//   { type: 'trainOut' | 'trainStop' | 'trainGo' }      火车出隧道 / 进站 / 开车
+//   { type: 'knock', i, points, x, y, z } / { type: 'sweep' } / { type: 'reset' }   靶子：打倒 / 全中 / 一起立起来
+//   { type: 'hopper', car, kind, gold, scored, ... } / { type: 'cart', vaulted }   币落进矿斗（scored = 这节这趟第一枚 = 进筐）/ 进隧道收走
+//   { type: 'trainOut', kinds, speed }                   火车出隧道（这一趟的编组和车速）
 //   { type: 'launch' | 'ignite' | 'pop', ... }           火箭（pop 的结算在 lottery.js）
 import { Canyon } from './canyon.js';
 import { GoldCannon } from './cannon.js';
@@ -55,8 +56,9 @@ export function createM6(sim) {
     range,
     ballQueue,
     events: [],
-    input: null,
-    touchAim: false, // 画面在触屏设备上设成 true：指针的左右位置定炮口方向
+    // 这一步的进筐各是哪种矿斗（{ gold }），顺序和 sim.events 里的 'basket' 一致；规则层每处理一个 'basket' 调一次
+    // lottery.enqueue()，抽奖机从这里取一个（红色狂热期间不抽奖、不取，下一步开头清空）
+    basketTags: [],
     stats: { knocks: 0, sweeps: 0, sweepBalls: 0 },
 
     dropCoin() {
@@ -69,20 +71,10 @@ export function createM6(sim) {
       return p;
     },
 
-    setInput(input) {
-      ext.input = input;
-    },
-
     beforeStep(dt) {
       range.events.length = 0;
-      const inp = ext.input;
-      if (inp) {
-        // ↑ / W 抬高（俯角变小），↓ / S 压低；← / A 往左，→ / D 往右（Q / E 也认，和第五关一样）
-        const dp = (inp.down ? 1 : 0) - (inp.up ? 1 : 0);
-        const dy = (inp.right || inp.turnR ? 1 : 0) - (inp.left || inp.turnL ? 1 : 0);
-        cannon.steer(dp, dy, dt);
-        if (ext.touchAim && inp.active && !dy) cannon.aimTouch(inp.x, dt);
-      }
+      ext.basketTags.length = 0;
+      cannon.move(dt);
       while (ballQueue.length && cannon.drop('ball', ballQueue[0])) ballQueue.shift();
       cannon.step(dt);
       train.beforeStep(dt);
@@ -92,9 +84,10 @@ export function createM6(sim) {
       const w = wind.w;
       if (w !== 0) {
         const gk = cfg.wind.groundK;
+        const ck = cfg.wind.coinK ?? 1;
         for (const c of sim.coins) {
           if (c.state !== 'live' || !c.feed || c.hopper) continue;
-          const k = c.ground ? gk : 1;
+          const k = c.ground ? gk : ck;
           const m = c.mass;
           c.body.applyImpulse({ x: w * k * m * dt, y: 0, z: 0 }, true);
         }
@@ -107,7 +100,7 @@ export function createM6(sim) {
         ext.events.push(e);
         if (e.type === 'knock') {
           ext.stats.knocks++;
-          sim.events.push({ type: 'score', n: cfg.targets.points.knock, source: 'target', label: `打中！+${cfg.targets.points.knock}分`, x: e.x, y: e.y, z: e.z });
+          sim.events.push({ type: 'score', n: e.points, source: 'target', label: `打中！+${e.points}分`, x: e.x, y: e.y, z: e.z });
         } else if (e.type === 'sweep') {
           ext.stats.sweeps++;
           const color = rng() < 0.5 ? 'red' : 'blue';
@@ -119,7 +112,10 @@ export function createM6(sim) {
       }
       targets.events.length = 0;
       train.afterStep(dt);
-      for (const e of train.events) ext.events.push(e);
+      for (const e of train.events) {
+        ext.events.push(e);
+        if (e.type === 'hopper' && e.scored) ext.basketTags.push({ gold: !!e.gold });
+      }
       train.events.length = 0;
       // 矿斗里的、搭在车上的（车停站时）不算「坡上卡住」
       canyon.afterStep(dt, (c) => !!c.hopper || train.onTrain(c.body.translation()));

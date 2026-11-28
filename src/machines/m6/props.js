@@ -5,7 +5,6 @@
 import * as THREE from 'three';
 import { box, cyl, rod, ring, ball, quad, TAU, DEG } from '../m5/kit.js';
 import { HOPPER } from './train.js';
-import { HANG_OUT, HANG_DROP } from './targets.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -72,15 +71,6 @@ export function buildBridge({ parts, bulbs, sim, cfg }) {
     // 护板和板梁之间的托架（在板梁下面，不挡币）
     for (let x = -P + 0.5; x <= P - 0.5; x += 1.35) parts.add('iron', box(x - 0.03, x + 0.03, F.y0, F.y0 + 0.08, z + half, F.z));
     chain(bulbs, [V(-P + 0.2, F.y1 + 0.06, F.z + 0.06), V(P - 0.2, F.y1 + 0.06, F.z + 0.06)], 0.42, 1);
-  }
-  // 挂靶的吊臂：从上坡那根板梁下沿往炮台那边伸出去
-  for (const t of sim.ext.targets.list) {
-    if (!t.hang || t.gallows) continue;
-    const zg = z - half;
-    const gy0 = y - 0.24 - B.girderH;
-    parts.add('iron', box(t.hinge.x - 0.04, t.hinge.x + 0.04, gy0 - 0.06, gy0, t.hinge.z - 0.05, zg));
-    parts.add('iron', box(t.hinge.x - 0.03, t.hinge.x + 0.03, t.hinge.y, gy0 - 0.04, t.hinge.z - 0.03, t.hinge.z + 0.03));
-    parts.add('brass', rod(V(t.hinge.x - 0.26, t.hinge.y, t.hinge.z), V(t.hinge.x + 0.26, t.hinge.y, t.hinge.z), 0.03, 8));
   }
   // 两头：石砌桥台（从崖脚外沿的窄台到隧道口）+ 隧道口的拱门 + 隧道里面（黑的，看不穿）
   const land = sim.ext.canyon.L;
@@ -159,29 +149,34 @@ export function buildCannonBase({ parts, bulbs, sim, land }) {
 }
 
 // ---------------- 靶子的桩、计分灯牌 ----------------
-export function buildTargetBases({ parts, sim }) {
+export function buildTargetBases({ parts, bulbs, sim, land }) {
   const T = sim.ext.targets;
   for (const t of T.list) {
-    if (t.gallows && t.arm) {
+    if (t.arm) {
       // 吊臂：一根方木从崖顶斜伸下来（物理是同样粗的胶囊），崖顶那头压一块石头 + 铁箍，头上一根横着的铁轴挂靶牌
       const a = V(t.arm.a.x, t.arm.a.y, t.arm.a.z);
       const b = V(t.arm.b.x, t.arm.b.y, t.arm.b.z);
       parts.add('woodDark', rod(a, b.clone().addScaledVector(b.clone().sub(a).normalize(), 0.5), 0.075, 6));
       parts.add('iron', ring(0.085, 0.02, a.clone().lerp(b, 0.15), b.clone().sub(a).normalize(), 10, 4));
       parts.add('stone', box(b.x - 0.35, b.x + 0.35, b.y - 1.6, b.y + 0.25, b.z - 0.35, b.z + 0.35));
-      const ax = V(Math.cos(t.yaw), 0, -Math.sin(t.yaw)).multiplyScalar(0.24);
-      parts.add('iron', rod(V(t.hinge.x - ax.x, t.hinge.y, t.hinge.z - ax.z), V(t.hinge.x + ax.x, t.hinge.y, t.hinge.z + ax.z), 0.03, 8));
-      parts.add('iron', rod(V(t.hinge.x, t.hinge.y, t.hinge.z), a, 0.025, 6));
-      continue;
+      const ax = V(Math.cos(t.yaw), 0, -Math.sin(t.yaw)).multiplyScalar(0.3);
+      parts.add('iron', rod(V(t.hinge.x - ax.x, t.hinge.y, t.hinge.z - ax.z), V(t.hinge.x + ax.x, t.hinge.y, t.hinge.z + ax.z), 0.035, 8));
+      // 吊臂上一串小灯（招引眼睛）
+      if (bulbs) chain(bulbs, [a.clone().lerp(b, 0.12).setY(a.y + (b.y - a.y) * 0.12 + 0.1), a.clone().lerp(b, 0.85).setY(a.y + (b.y - a.y) * 0.85 + 0.1)], 0.42, 3);
     }
-    if (t.hang) continue;
-    const r = t.it.postR ?? 0.09;
-    const g = cyl(r, r * 1.15, t.hinge.y - t.it.post - 0.3, t.hinge.y - 0.04, 10);
-    g.translate(t.hinge.x, 0, t.hinge.z);
-    parts.add('woodDark', g);
-    // 铰链座：一小截横着的铁轴
-    const a = V(Math.cos(t.yaw), 0, -Math.sin(t.yaw)).multiplyScalar(0.18);
-    parts.add('iron', rod(V(t.hinge.x - a.x, t.hinge.y, t.hinge.z - a.z), V(t.hinge.x + a.x, t.hinge.y, t.hinge.z + a.z), 0.035, 8));
+  }
+  // 滑轮靶的钢索：两头锚在崖顶外沿（崖顶比钢索低的那头立一根木桩撑着），钢索上挂一串小灯
+  for (const cb of T.cables) {
+    const a = V(cb.x0, cb.y, cb.z);
+    const b = V(cb.x1, cb.y, cb.z);
+    parts.add('iron', rod(a, b, 0.035, 6));
+    for (const e of [a, b]) {
+      const g = land ? land.H(e.x, e.z) : sim.ext.canyon.L.heightAt(e.x, e.z);
+      const top = Math.max(g, e.y) + 0.35;
+      parts.add('woodDark', box(e.x - 0.14, e.x + 0.14, g - 0.4, top, e.z - 0.14, e.z + 0.14));
+      parts.add('iron', ring(0.17, 0.03, V(e.x, e.y, e.z), V(0, 1, 0), 10, 4));
+    }
+    if (bulbs) chain(bulbs, [a.clone().setY(cb.y + 0.12), b.clone().setY(cb.y + 0.12)], 0.45, 3);
   }
 }
 
@@ -392,4 +387,4 @@ export function buildStage({ parts, bulbs, x, z, y, r, h, sides = 8, group = 9 }
   chain(bulbs, pts, 0.34, group);
 }
 
-export { V, HOPPER, HANG_OUT, HANG_DROP, quad, DEG };
+export { V, HOPPER, quad, DEG };
