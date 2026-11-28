@@ -5,7 +5,7 @@
 //
 // 熄灯的时机：
 //   终极大奖 intro / spin / result   压暗 0.9，聚光老虎机 + 飘台
-//   终极大奖 pour                    压暗 0.6，聚光金库（连同出币管）+ 老虎机
+//   终极大奖 pour                    压暗 0.4（台面要看得见硬币落下来），聚光金库（连同出币管）+ 老虎机
 //   终极大奖 outro                   灯光恢复
 //   各关自己的超级阶段（rules.superBlend > 0.5）  压暗 0.45，聚光这一关的抽奖装置（画面扩展的 spotFocus，
 //                                    第一关是显示器、第二关是转盘塔）；没有给 spotFocus 的关卡不压暗
@@ -93,7 +93,7 @@ export class FinaleView {
     if (ph === 'intro' || ph === 'spin' || ph === 'result') {
       view.setSpotlight(0.9, this.deck ? [this.slot.group, this.deck.group] : [this.slot.group]);
     } else if (ph === 'pour') {
-      view.setSpotlight(0.6, [this.vault.group, this.slot.group]);
+      view.setSpotlight(0.4, [this.vault.group, this.slot.group]);
     } else if (ph === 'outro') {
       view.setSpotlight(0);
     } else if (rules && rules.superBlend > 0.5 && this._lottery().length) {

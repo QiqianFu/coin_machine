@@ -126,7 +126,7 @@ export function buildFinaleSlot({ scene, cfg, rulesCfg, view }) {
 
   const W = 4.4;
   const H = 3.4;
-  const D = 1.1;
+  const D = 1.8;
   const bodyMat = new THREE.MeshStandardMaterial({ color: 0x40145e, roughness: 0.35, metalness: 0.65 });
   const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), bodyMat);
   body.castShadow = true;
@@ -151,9 +151,9 @@ export function buildFinaleSlot({ scene, cfg, rulesCfg, view }) {
   // 转轴
   const reelTex = reelTexture(c);
   const reelMat = new THREE.MeshBasicMaterial({ map: reelTex, toneMapped: false });
-  const RR = 0.62;
+  const RR = 0.86;
   const RY = 0.2;
-  const RZ = F - 0.36;
+  const RZ = F - 0.62; // 转轴埋在机身里，只露出正面一小段弧（大约一格半）
   const reelGeo = new THREE.CylinderGeometry(RR, RR, 1.0, 48, 1, true);
   reelGeo.rotateZ(Math.PI / 2); // 轴沿 x；正面「往上」= 贴图的 +u
   const reels = [-1.3, 0, 1.3].map((x) => {
@@ -162,7 +162,7 @@ export function buildFinaleSlot({ scene, cfg, rulesCfg, view }) {
     root.add(m);
     // 窗框
     const hw = 0.56;
-    const hh = 0.52;
+    const hh = 0.44;
     for (const [w, h, dx, dy] of [[1.2, 0.08, 0, hh], [1.2, 0.08, 0, -hh], [0.08, 2 * hh, -hw, 0], [0.08, 2 * hh, hw, 0]]) {
       const f = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.1), mats.gold);
       f.position.set(x + dx, RY + dy, F + 0.04);

@@ -106,9 +106,14 @@ function finalePages({ cfg, wheel }) {
   if (!fin || !fin.vault) return [];
   const skin = wheel.ballSkin || {};
   const blue = (skin.blue && skin.blue.name) || '蓝球';
-  const v = fin.vault;
-  const top = v.y + 0.6 + (v.h ?? 3);
-  const vaultBox = () => [P(v.x - 1.6, top + 0.5, v.z), P(v.x + 1.6, top + 0.5, v.z), P(v.x - 1.6, v.y - 1, v.z), P(v.x + 1.6, v.y - 1, v.z)];
+  // 金库的八个角（几何读物理那边的 sim.vault.geo，和画面是同一份）
+  const vaultBox = (g) => {
+    const v = g.sim.vault && g.sim.vault.geo;
+    if (!v) return [];
+    const out = [];
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (const y of [v.gateY - 0.4, v.top + 0.2]) out.push(P(v.x + (sx * v.w) / 2, y, v.z + (sz * v.d) / 2));
+    return out;
+  };
   return [
     {
       icon: 'goldball',
