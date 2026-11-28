@@ -25,7 +25,7 @@ import { CoinRailView } from '../common/coinRailView.js';
 import { buildHoopBasket } from '../common/hoopBasketView.js';
 import { Display } from './display.js';
 import { pocketRingTexture, blackBallTextures } from './textures.js';
-import { buildIsland } from './island.js';
+import { buildIsland, caveBox } from './island.js';
 import { heightAt } from './mountain.js';
 import { plankTexture, stoneTexture, rockTexture, friezeTexture, sailTexture, signTexture, SIGN_W, SIGN_H, compassRingTexture, chartTexture } from './islandTextures.js';
 
@@ -52,6 +52,11 @@ const B_SILVER = new THREE.Color(0.85, 0.9, 1.0);
 const B_FIRE = new THREE.Color(1.0, 0.55, 0.15);
 
 // ---------- 小工具 ----------
+
+const smooth01 = (x) => {
+  const t = Math.min(1, Math.max(0, x));
+  return t * t * (3 - 2 * t);
+};
 
 function plain(g) {
   const out = g.index ? g.toNonIndexed() : g;
@@ -197,6 +202,7 @@ export class M4View {
     this._buildChutes();
     this._buildBasket();
     this._buildTerrace();
+    this._buildFinaleProps();
     this._finishStatic();
     this._buildBulbs();
     this._buildBalls();
@@ -257,6 +263,7 @@ export class M4View {
       cloth: std({ map: sailTexture(), roughness: 0.9, side: THREE.DoubleSide }),
       redPaint: std({ color: 0xb8242a, roughness: 0.6, metalness: 0.1 }),
       blackPaint: std({ color: 0x1d1c22, roughness: 0.5, metalness: 0.2 }),
+      chute: std({ map: plankWarm, color: 0xd8b080, roughness: 0.75, metalness: 0.02, side: THREE.DoubleSide }),
       chrome: std({ color: 0xeef2f6, roughness: 0.14, metalness: 1.0, envMapIntensity: 1.3 }),
       gold: std({ color: 0xffc94a, roughness: 0.2, metalness: 1.0, envMapIntensity: 1.3 }),
       brass: std({ color: 0xd8a040, roughness: 0.3, metalness: 0.9 }),
@@ -269,7 +276,7 @@ export class M4View {
       flame: new THREE.MeshBasicMaterial({ color: 0xffa030, toneMapped: false, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false }),
     };
     this.neonBase = { neonA: new THREE.Color(0x35e6ff), neonB: new THREE.Color(0xff3fb4), neonC: new THREE.Color(0xffc23a) };
-    this.shadowKeys = new Set(['wood', 'woodDark', 'bamboo', 'iron', 'cloth', 'redPaint', 'blackPaint', 'chrome', 'gold', 'brass', 'rope', 'straw']);
+    this.shadowKeys = new Set(['chute', 'rock', 'wood', 'woodDark', 'bamboo', 'iron', 'cloth', 'redPaint', 'blackPaint', 'chrome', 'gold', 'brass', 'rope', 'straw']);
     // 火苗：一个上尖下圆的小水滴
     const fg = new THREE.LatheGeometry([0, 0.1, 0.13, 0.12, 0.08, 0.0].map((r, i) => new THREE.Vector2(r, i * 0.09)), 8);
     this.flameGeo = fg;
@@ -846,28 +853,73 @@ export class M4View {
     const ax = new THREE.CylinderGeometry(0.3, 0.3, 0.16, 18);
     ax.translate(hub.x, hub.y, hub.z);
     this.addW('brass', ax);
-    // 洞口：俯视的镜头看头墙是侧着的，所以洞口画成贴在坡面上的一个黑洞（顺着地面的法线）+ 一圈岩石拱 + 洞里透出来的火光
-    const cz = sp.pivot.z - 0.55;
-    const cy = heightAt(m, sp.pivot.x, cz) + 0.03;
-    const nrm = new THREE.Vector3(0, 0.2, heightAt(m, 0, cz - 0.1) - heightAt(m, 0, cz + 0.1)).normalize(); // 坡面法线（只看 z 方向的坡）
-    const lay = (geo) => {
-      geo.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(AXIS_Z, nrm));
-      geo.translate(sp.pivot.x, cy, cz);
-      return geo;
-    };
-    const holeGeo = new THREE.CircleGeometry(1.0, 32);
-    holeGeo.scale(1.75, 1.0, 1);
-    this.scene.add(new THREE.Mesh(lay(holeGeo), this.mat.dark));
-    const glowGeo = new THREE.CircleGeometry(1.0, 24);
-    glowGeo.scale(1.2, 0.6, 1);
-    glowGeo.translate(0, 0, 0.01);
-    this.caveGlowMat = new THREE.MeshBasicMaterial({ color: 0xff9a30, transparent: true, opacity: 0.25, toneMapped: false, depthWrite: false, blending: THREE.AdditiveBlending });
-    this.scene.add(new THREE.Mesh(lay(glowGeo), this.caveGlowMat));
+    // 洞口（第三期改成真的洞）：地面在沟头的岩壁上往里凿了一截（island.js 的 caveCut，洞底接着沟底的坡），
+    // 上面盖一个石拱（马蹄形截面往山里挤出去，两条腿埋进两边的岩壁），拱的里面贴一层暗色的内衬，
+    // 洞的尽头一面暗墙 + 一点火光。木滑槽的后半截就在洞里，硬币从洞里的暗处滚出来
+    const cb = caveBox(m);
+    const cz = cb.zf;
+    const cy = heightAt(m, sp.pivot.x, cz);
+    {
+      const yc = cy + 0.02;
+      const RXo = 1.9;
+      const RYo = 1.75;
+      const RXi = 1.5;
+      const RYi = 1.38;
+      const leg = 1.2; // 拱脚往下埋多深
+      const sh = new THREE.Shape();
+      sh.moveTo(-RXo, -leg);
+      sh.lineTo(-RXo, 0);
+      sh.absellipse(0, 0, RXo, RYo, Math.PI, 0, true);
+      sh.lineTo(RXo, -leg);
+      sh.lineTo(RXi, -leg);
+      sh.lineTo(RXi, 0);
+      sh.absellipse(0, 0, RXi, RYi, 0, Math.PI, false);
+      sh.lineTo(-RXi, -leg);
+      sh.closePath();
+      const depth = cb.zf - cb.zb + 0.6;
+      const arch = new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: false, curveSegments: 20 });
+      // 往拱的外表面加一点起伏（像岩石，不是车出来的）
+      {
+        const p = arch.attributes.position;
+        for (let i = 0; i < p.count; i++) {
+          const ax = p.getX(i);
+          const ay = p.getY(i);
+          const az = p.getZ(i);
+          const r = Math.hypot(ax / RXo, Math.max(0, ay) / RYo);
+          if (r > 0.95) {
+            const n = 0.12 * Math.sin(ax * 3.1 + az * 2.3) + 0.08 * Math.sin(az * 5.7 - ax * 1.9);
+            const k = 1 + n / Math.max(RXo, RYo);
+            p.setXYZ(i, ax * k, ay >= 0 ? ay * k : ay, az);
+          }
+        }
+        arch.computeVertexNormals();
+      }
+      arch.translate(sp.pivot.x, yc, cb.zb - 0.6);
+      this.addW('rock', arch);
+      // 内衬：拱里面一层暗色（双面，比内壁小一点）
+      const lin = new THREE.CylinderGeometry(1, 1, depth, 20, 1, true, -Math.PI / 2, Math.PI);
+      lin.rotateX(Math.PI / 2);
+      lin.scale(RXi - 0.02, RYi - 0.02, 1);
+      lin.translate(sp.pivot.x, yc, cb.zb - 0.6 + depth / 2);
+      this.addW('dark', lin);
+      // 洞的尽头：一面暗墙 + 墙前一团火光（加法混合，跟着火把闪）
+      const back = new THREE.CircleGeometry(1, 20, 0, Math.PI);
+      back.scale(RXi, RYi + 0.4, 1);
+      back.translate(sp.pivot.x, yc - 0.4, cb.zb + 0.05);
+      this.addW('dark', back);
+      const glowGeo = new THREE.CircleGeometry(1.0, 24);
+      glowGeo.scale(1.1, 0.7, 1);
+      glowGeo.translate(sp.pivot.x, yc + 0.3, cb.zb + 0.12);
+      this.caveGlowMat = new THREE.MeshBasicMaterial({ color: 0xff9a30, transparent: true, opacity: 0.25, toneMapped: false, depthWrite: false, blending: THREE.AdditiveBlending });
+      this.scene.add(new THREE.Mesh(glowGeo, this.caveGlowMat));
+      this.caveArch = { yc, RXo, RYo, zf: cb.zf };
+    }
     // 洞口两边和后面堆几块大石头（俯视看得出是个洞口）
     {
       let sd = 5;
       const rnd = () => ((sd = (sd * 1664525 + 1013904223) >>> 0) / 4294967296);
-      for (const [dx, dz, r] of [[-2.1, 0.1, 0.55], [2.1, 0.0, 0.6], [-1.3, -0.8, 0.45], [1.2, -0.85, 0.5]]) {
+      // 都在石拱外面（原来有两块在洞口正后面，现在那里凿成了洞）
+      for (const [dx, dz, r] of [[-2.25, 0.25, 0.55], [2.25, 0.15, 0.6], [-2.4, -1.0, 0.5], [2.4, -1.1, 0.5]]) {
         const g = new THREE.DodecahedronGeometry(r, 0);
         g.scale(1, 0.8 + rnd() * 0.4, 1);
         g.rotateY(rnd() * TAU);
@@ -884,12 +936,13 @@ export class M4View {
       this.bulb(top.clone().add(new THREE.Vector3(0, 0.2, 0)), 'cave', s < 0 ? 0 : 1, 2, 1.0);
     }
     this.cavePos = new THREE.Vector3(sp.pivot.x, cy + 0.5, cz + 0.5);
-    // 石拱上一圈小灯
-    for (let i = 0; i <= 8; i++) {
-      const a = (i / 8) * Math.PI;
-      const q = new THREE.Vector3(Math.cos(a) * 2.0, Math.sin(a) * 1.4 + 0.42, 0.25);
-      q.applyAxisAngle(new THREE.Vector3(1, 0, 0), -0.25);
-      this.bulb(q.add(new THREE.Vector3(sp.pivot.x, cy - 0.3, cz - 0.55)), 'cave', i, 9, 0.8);
+    // 石拱正面一圈小灯（贴着拱的外沿）
+    {
+      const A = this.caveArch;
+      for (let i = 0; i <= 8; i++) {
+        const a = 0.12 + (i / 8) * (Math.PI - 0.24);
+        this.bulb(new THREE.Vector3(sp.pivot.x + Math.cos(a) * (A.RXo - 0.18), A.yc + Math.sin(a) * (A.RYo - 0.18), A.zf + 0.08), 'cave', i, 9, 0.8);
+      }
     }
     // 木滑槽底下再垫一条宽一点的木槽（俯视时看得清楚是一段槽），跟着 railView.frame 转
     {
@@ -1044,6 +1097,147 @@ export class M4View {
     this.addW('woodDark', box(cx + 0.4, cx + 1.6, gy - 0.3, gy + 0.55, cz - 1.5, cz - 0.6));
     this.addW('iron', box(cx + 0.38, cx + 1.62, gy + 0.1, gy + 0.2, cz - 1.52, cz - 0.58));
     void BACK;
+  }
+
+  // ---------- 金库和飘台的「底座」（第三期）----------
+  // 金库：坐在主峰顶上一根岩柱上（原来底座后面两条腿伸到地下、四角悬空在陡坡上）；岩柱朝沟的那一面开一个木框洞口，
+  //       出币时硬币从洞口出来，顺一段很短的木滑槽滑到槽口、掉进沟里（出币管不画了，pour.tube = false）；
+  //       柜顶一个木头进料斗，漏掉的币从斗里掉进金库（提升管不画了，lift.hidden）。
+  // 飘台：远侧海里一根礁石柱，柱顶一个木头的罗经台座（八角木柱 + 铜箍），飘台就是罗经台顶上那只罗盘碗。
+  _buildFinaleProps() {
+    const fin = this.cfg.finale;
+    const vault = this.sim.vault;
+    this.mat.islandRock = this.island.rockMat;
+    this.shadowKeys.add('islandRock');
+    if (vault) {
+      const g = vault.geo;
+      const t = g.wallT;
+      const by0 = g.gateY - 0.45; // 底座的下沿（vaultView.js 里的 by0）
+      // 岩柱：顶面正好托住底座（四边各宽出一点），往下张开、埋进山里；朝沟那一面（+x）几乎是直的，不伸到沟里
+      const W = g.w + 2 * t + 0.16;
+      const D = g.d + 2 * t + 0.16;
+      const top = { x0: g.x - W / 2 - 0.12, x1: g.x + W / 2 + 0.06, z0: g.z - D / 2 - 0.14, z1: g.z + D / 2 + 0.14 };
+      const bot = { x0: top.x0 - 1.6, x1: top.x1 + 0.15, z0: top.z0 - 1.6, z1: top.z1 + 1.6 };
+      this.addW('islandRock', this._rockPillar(top, bot, 0.5, by0 - 0.05, 3, { xp: 0.25 }));
+      // 出币口：岩柱 +x 面上的一个木框洞口（深色的洞 + 两根门柱、门槛、门楣）
+      const P = vault.pourPts;
+      const face = top.x1 + 0.02;
+      let k0 = 0;
+      while (k0 < P.length - 1 && P[k0].x < face - 0.15) k0++;
+      const hole = P[k0];
+      const R = this.cfg.coin.radius;
+      const hy0 = hole.y - R - 0.12;
+      const hy1 = Math.min(by0 - 0.1, hole.y + R + 0.1);
+      const hz0 = hole.z - 0.55;
+      const hz1 = hole.z + 0.55;
+      this.addW('dark', box(face - 0.5, face + 0.03, hy0, hy1, hz0, hz1));
+      this.addW(
+        'woodDark',
+        box(face - 0.04, face + 0.16, hy0 - 0.1, hy1 + 0.02, hz0 - 0.16, hz0),
+        box(face - 0.04, face + 0.16, hy0 - 0.1, hy1 + 0.02, hz1, hz1 + 0.16),
+        box(face - 0.04, face + 0.18, hy0 - 0.12, hy0, hz0 - 0.16, hz1 + 0.16),
+        box(face - 0.04, face + 0.16, hy1 - 0.08, hy1 + 0.02, hz0 - 0.16, hz1 + 0.16),
+      );
+      // 木滑槽：沿出币路径（物理那边的 pourPts）从洞口到槽口，开口朝上的半圆槽，槽底在硬币下沿下面一点
+      const pts = P.slice(Math.max(0, k0 - 1)).map((p) => new THREE.Vector3(p.x, p.y, p.z));
+      pts[0].lerp(pts[1], 0.5);
+      const curve = new THREE.CatmullRomCurve3(pts);
+      this.addW('chute', halfPipe(curve, R + 0.08, 24, 0.2));
+      for (const u of [0.25, 0.7]) this.addW('iron', ring(R + 0.1, 0.025, curve.getPointAt(u), curve.getTangentAt(u), 18, 5));
+      this.addW('brass', ring(R + 0.1, 0.04, curve.getPointAt(1), curve.getTangentAt(1), 24, 6));
+      // 一根斜撑从槽底撑回岩柱
+      const mid = curve.getPointAt(0.62).add(new THREE.Vector3(0, -R - 0.1, 0));
+      this.addW('woodDark', rod(mid, new THREE.Vector3(face - 0.15, hy0 - 1.1, mid.z), 0.07, 6));
+      this.pourMouth = curve.getPointAt(1);
+      // 柜顶的进料斗：方口的木头漏斗坐在顶盖上，罩住顶盖的入口（硬币在斗里出现、往下掉进柜子）+ 一块盖板
+      const lh = g.lidHole;
+      if (lh) {
+        const y0 = g.top + t + 0.01;
+        const hgt = 0.8;
+        const fun = new THREE.CylinderGeometry(1.12, 0.86, hgt, 4, 1, true);
+        fun.rotateY(Math.PI / 4);
+        fun.translate(lh.x, y0 + hgt / 2, lh.z);
+        this.addW('chute', fun);
+        this.addW('woodDark', box(lh.x - 0.84, lh.x + 0.84, y0 + hgt, y0 + hgt + 0.08, lh.z - 0.84, lh.z + 0.84));
+        this.addW('iron', box(lh.x - 0.86, lh.x + 0.86, y0 + hgt - 0.12, y0 + hgt - 0.04, lh.z - 0.86, lh.z + 0.86));
+        this.addW('brass', rod(new THREE.Vector3(lh.x - 0.3, y0 + hgt + 0.16, lh.z), new THREE.Vector3(lh.x + 0.3, y0 + hgt + 0.16, lh.z), 0.04, 6));
+        for (const s of [-1, 1]) this.addW('brass', rod(new THREE.Vector3(lh.x + s * 0.3, y0 + hgt + 0.08, lh.z), new THREE.Vector3(lh.x + s * 0.3, y0 + hgt + 0.18, lh.z), 0.035, 6));
+      }
+    }
+    // 飘台的礁石柱 + 罗经台座
+    const dk = fin && fin.deck;
+    if (dk) {
+      const s = dk.scale ?? 1;
+      const plateBot = dk.y - 0.14 * s; // 飘台台身的下沿
+      const colTop = plateBot - 0.02;
+      const stackTop = colTop - 1.05;
+      const sea = this.cfg.island.seaY;
+      this.addW('islandRock', this._rockPillar({ x0: dk.x - 0.95, x1: dk.x + 0.95, z0: dk.z - 0.9, z1: dk.z + 0.95 }, { x0: dk.x - 1.8, x1: dk.x + 1.9, z0: dk.z - 1.9, z1: dk.z + 1.7 }, sea - 2.6, stackTop, 17, {}));
+      // 木台面 + 八角木柱 + 上下两道铜箍 + 顶上托着罗盘碗的铜圈
+      const disc = new THREE.CylinderGeometry(1.0, 1.05, 0.14, 16);
+      disc.translate(dk.x, stackTop + 0.07, dk.z);
+      const col = new THREE.CylinderGeometry(0.42, 0.55, colTop - stackTop - 0.16, 8);
+      col.translate(dk.x, (stackTop + 0.14 + colTop - 0.02) / 2, dk.z);
+      this.addW('woodDark', disc, col);
+      const collar = new THREE.CylinderGeometry(0.9 * s, 0.5, 0.16, 24);
+      collar.translate(dk.x, colTop - 0.08, dk.z);
+      this.addW('brass', collar, ring(0.5, 0.05, new THREE.Vector3(dk.x, stackTop + 0.3, dk.z), UP, 20, 6));
+      // 礁石柱脚下几块碎石（半埋在海里）
+      let sd = 3;
+      const rnd = () => ((sd = (sd * 1664525 + 1013904223) >>> 0) / 4294967296);
+      for (const [dx, dz, r] of [[1.9, 1.4, 0.55], [-1.7, 1.9, 0.45], [2.2, -1.2, 0.4]]) {
+        const b = new THREE.DodecahedronGeometry(r, 0);
+        b.scale(1, 0.7, 1);
+        b.rotateY(rnd() * TAU);
+        b.translate(dk.x + dx, sea - 0.05, dk.z + dz);
+        this.addW('islandRock', b);
+      }
+    }
+  }
+
+  // 一根岩柱：顶面 top、底面 bot（各是 { x0, x1, z0, z1 } 的矩形），y0 → y1 线性过渡；侧面按位置的噪声往外鼓 / 往里凹，
+  // 顶面保持平的（托东西）。opt.xp：+x 那一面的起伏幅度倍数（朝沟的那一面要直一点）
+  _rockPillar(top, bot, y0, y1, seed, opt = {}) {
+    const geo = new THREE.BoxGeometry(1, 1, 1, 8, 12, 6);
+    const p = geo.attributes.position;
+    const nz = (x, y, z) =>
+      0.55 * Math.sin(x * 2.1 + y * 1.3 + seed) * Math.cos(z * 1.7 - y * 0.9) +
+      0.3 * Math.sin(x * 4.3 - z * 3.1 + y * 2.7 + seed * 2.3) +
+      0.15 * Math.sin(y * 7.1 + x * 5.3 + seed);
+    for (let i = 0; i < p.count; i++) {
+      const u = p.getX(i);
+      const v = p.getY(i) + 0.5;
+      const w = p.getZ(i);
+      const lerp = (a, b) => a + (b - a) * v;
+      const xa = lerp(bot.x0, top.x0);
+      const xb = lerp(bot.x1, top.x1);
+      const za = lerp(bot.z0, top.z0);
+      const zb = lerp(bot.z1, top.z1);
+      let x = xa + (xb - xa) * (u + 0.5);
+      const y = y0 + (y1 - y0) * v;
+      let z = za + (zb - za) * (w + 0.5);
+      const ox = Math.abs(u) > 0.499 ? Math.sign(u) : 0;
+      const oz = Math.abs(w) > 0.499 ? Math.sign(w) : 0;
+      if ((ox || oz) && v < 0.999) {
+        const amp = 0.22 * (1 - smooth01((v - 0.86) / 0.14)) * (ox > 0 ? opt.xp ?? 1 : 1);
+        const d = nz(x, y, z) * amp;
+        const l = Math.hypot(ox, oz);
+        x += (ox / l) * d;
+        z += (oz / l) * d;
+      }
+      p.setXYZ(i, x, y, z);
+    }
+    geo.computeVertexNormals();
+    // 贴图坐标按世界尺寸（岩石贴图不被拉长）
+    const uv = geo.attributes.uv;
+    const nor = geo.attributes.normal;
+    for (let i = 0; i < p.count; i++) {
+      const ax = Math.abs(nor.getX(i));
+      const ay = Math.abs(nor.getY(i));
+      if (ay > 0.7) uv.setXY(i, p.getX(i) * 0.35, p.getZ(i) * 0.35);
+      else uv.setXY(i, (ax > 0.5 ? p.getZ(i) : p.getX(i)) * 0.35, p.getY(i) * 0.35);
+    }
+    return geo;
   }
 
   // ---------- 合并不动的零件 ----------
@@ -1216,7 +1410,23 @@ export class M4View {
         else if (c && c.r < 0.35 && c.g < 0.3 && c.b < 0.45 && !m.map) o.material = wood;
       });
     swap(fin.vault.group);
-    if (fin.deck) swap(fin.deck.group);
+    // 底座正面的数字屏（紫底霓虹字）→ 一块羊皮纸铭牌，墨水写「VAULT」和柜里的硬币数（数变了才重画，见 _drawVaultPlate）
+    fin.vault.group.traverse((o) => {
+      if (o.isMesh && o.material && o.material.isMeshBasicMaterial && o.material.map && o.geometry.type === 'PlaneGeometry') {
+        const c = document.createElement('canvas');
+        c.width = 512;
+        c.height = 256;
+        const tex = new THREE.CanvasTexture(c);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = 4;
+        o.material = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, color: 0xe8e8e8 });
+        this.vaultPlate = { c, tex, key: '' };
+      }
+    });
+    if (fin.deck) {
+      swap(fin.deck.group);
+      this._reskinDeck(fin.deck);
+    }
     // 藏宝箱顶上的四道铁皮箍（沿玻璃柜的立面竖着包下来）
     const g = this.sim.vault.geo;
     const y0 = g.funnelTop;
@@ -1231,6 +1441,140 @@ export class M4View {
     const sm = new THREE.Mesh(strap, brass);
     sm.castShadow = true;
     fin.vault.group.add(sm);
+  }
+
+  _drawVaultPlate() {
+    const vp = this.vaultPlate;
+    const v = this.sim.vault;
+    if (!vp || !v) return;
+    const hot = v.gateOpen > 0;
+    const key = `${v.value}/${hot ? 1 : 0}`;
+    if (key === vp.key) return;
+    vp.key = key;
+    const x = vp.c.getContext('2d');
+    const W = 512;
+    const H = 256;
+    const g = x.createRadialGradient(W / 2, H / 2, 20, W / 2, H / 2, 300);
+    g.addColorStop(0, hot ? '#fff0c0' : '#f2e2bc');
+    g.addColorStop(1, '#b98d55');
+    x.fillStyle = g;
+    x.fillRect(0, 0, W, H);
+    x.strokeStyle = '#5a3a1a';
+    x.lineWidth = 6;
+    x.strokeRect(14, 14, W - 28, H - 28);
+    x.lineWidth = 2;
+    x.strokeRect(24, 24, W - 48, H - 48);
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    x.fillStyle = '#3a2210';
+    x.font = '700 38px Georgia, "Times New Roman", serif';
+    x.fillText('— VAULT —', W / 2, 62);
+    x.fillStyle = hot ? '#9a1a12' : '#3a2210';
+    x.font = '800 112px Georgia, "Times New Roman", serif';
+    x.fillText(String(v.value), W / 2, 150);
+    x.font = '700 26px Georgia, "Songti SC", serif';
+    x.fillStyle = 'rgba(58,34,16,0.8)';
+    x.fillText(v.value >= v.c.capacity ? '满了！' : `枚 / ${v.c.capacity}`, W / 2, 214);
+    vp.tex.needsUpdate = true;
+  }
+
+  // 飘台 → 罗经台顶上的罗盘碗：侧面的霓虹跑马字换成黄铜铭牌上的刻字，中间的金色尖锥换成一张罗盘卡 + 指针，
+  // 不再上下浮动（它立在礁石柱的木台座上；三盏全亮时照样跳一下、转快）
+  _reskinDeck(deck) {
+    const grp = deck.group;
+    const spin = grp.children.find((o) => o.isGroup);
+    let bandMesh = null;
+    let spire = null;
+    if (spin) {
+      for (const o of spin.children) {
+        if (!o.isMesh) continue;
+        const gp = o.geometry && o.geometry.parameters;
+        if (o.geometry.type === 'ConeGeometry') spire = o;
+        else if (o.geometry.type === 'CylinderGeometry' && gp && gp.openEnded) bandMesh = o;
+      }
+    }
+    // 铭牌：黄铜底 + 刻出来的深色字
+    const c = document.createElement('canvas');
+    c.width = 1024;
+    c.height = 64;
+    const x = c.getContext('2d');
+    const gr = x.createLinearGradient(0, 0, 0, 64);
+    gr.addColorStop(0, '#f2cf78');
+    gr.addColorStop(0.5, '#c8902c');
+    gr.addColorStop(1, '#8a5a14');
+    x.fillStyle = gr;
+    x.fillRect(0, 0, 1024, 64);
+    x.font = '700 38px Georgia, "Times New Roman", serif';
+    x.textBaseline = 'middle';
+    const text = '★ VAULT JACKPOT ';
+    const tw = x.measureText(text).width;
+    for (let px = 8; px < 1024; px += tw + 18) {
+      x.fillStyle = 'rgba(255,240,200,0.5)';
+      x.fillText(text, px + 1, 35);
+      x.fillStyle = '#3a2208';
+      x.fillText(text, px, 34);
+    }
+    const bandTex = new THREE.CanvasTexture(c);
+    bandTex.colorSpace = THREE.SRGBColorSpace;
+    bandTex.wrapS = THREE.RepeatWrapping;
+    if (bandMesh) bandMesh.material = new THREE.MeshStandardMaterial({ map: bandTex, roughness: 0.35, metalness: 0.6 });
+    // 罗盘卡 + 指针（替换尖锥）
+    if (spire) {
+      spire.visible = false;
+      const cc = document.createElement('canvas');
+      cc.width = cc.height = 256;
+      const y = cc.getContext('2d');
+      y.fillStyle = '#efe0bc';
+      y.beginPath();
+      y.arc(128, 128, 126, 0, TAU);
+      y.fill();
+      y.strokeStyle = '#5a3a1a';
+      y.lineWidth = 4;
+      y.stroke();
+      for (let k = 0; k < 32; k++) {
+        const a = (k / 32) * TAU;
+        y.beginPath();
+        y.moveTo(128 + Math.cos(a) * 118, 128 + Math.sin(a) * 118);
+        y.lineTo(128 + Math.cos(a) * (k % 4 ? 108 : 96), 128 + Math.sin(a) * (k % 4 ? 108 : 96));
+        y.stroke();
+      }
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * TAU - Math.PI / 2;
+        const r = k % 2 ? 56 : 92;
+        y.fillStyle = k % 2 ? '#8a6a3a' : '#3a2410';
+        y.beginPath();
+        y.moveTo(128, 128);
+        y.lineTo(128 + Math.cos(a - 0.2) * 22, 128 + Math.sin(a - 0.2) * 22);
+        y.lineTo(128 + Math.cos(a) * r, 128 + Math.sin(a) * r);
+        y.lineTo(128 + Math.cos(a + 0.2) * 22, 128 + Math.sin(a + 0.2) * 22);
+        y.closePath();
+        y.fill();
+      }
+      const ct = new THREE.CanvasTexture(cc);
+      ct.colorSpace = THREE.SRGBColorSpace;
+      const card = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.04, 32), [
+        this.mat.brass,
+        new THREE.MeshStandardMaterial({ map: ct, roughness: 0.8 }),
+        this.mat.brass,
+      ]);
+      card.position.y = 0.16;
+      spin.add(card);
+      const needle = new THREE.Mesh(new THREE.OctahedronGeometry(0.1, 0), new THREE.MeshStandardMaterial({ color: 0xb8242a, roughness: 0.4, metalness: 0.3 }));
+      needle.scale.set(0.35, 0.3, 3.4);
+      needle.position.y = 0.21;
+      spin.add(needle);
+      const pin = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), this.mat.brass);
+      pin.position.y = 0.23;
+      spin.add(pin);
+    }
+    // 不浮动：飘台自己的 update 每帧加了 0.08·sin(1.6t) 的浮动，这里减回去；铭牌跟着慢慢转
+    const y0 = this.cfg.finale.deck.y;
+    const orig = deck.update;
+    deck.update = (dt, time, lamps, celebrating) => {
+      orig(dt, time, lamps, celebrating);
+      grp.position.y = Math.max(y0, grp.position.y - 0.08 * Math.sin(time * 1.6));
+      bandTex.offset.x = (time * 0.03) % 1;
+    };
   }
 
   // ---------- 事件 ----------
@@ -1290,6 +1634,7 @@ export class M4View {
     const sb = lot.superBlend || 0;
     const M = this.mat;
     if (!this._finaleDone) this._reskinFinale();
+    this._drawVaultPlate();
 
     const theme = rules.theme;
     const tb = theme === 'red' || theme === 'blue' ? 1 : 0;

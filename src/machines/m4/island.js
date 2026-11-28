@@ -55,7 +55,25 @@ export function groundAt(cfg, x, z) {
   }
   const inland = 1 - smoothstep(-isl.beach - 1.5, -isl.beach + 0.3, d);
   const hm = heightAt(m, x, z);
-  return smax(y, hm - (1 - inland) * 12, 0.9);
+  return caveCut(m, x, z, smax(y, hm - (1 - inland) * 12, 2.2));
+}
+
+// 山顶的洞（只是画面）：沟头那堵岩壁上往山里凿进去一截，洞底接着沟底的坡往里走（不带沟头翘起来的那一项），
+// 两边和尽头是陡壁；上面盖一个石拱（m4/view.js 的 _buildSpout）。硬币不会到这里（都在木滑槽里），物理的山不动
+export function caveBox(m) {
+  const p = m.spout.pivot;
+  return { cx: p.x, hw: 1.35, zf: m.headZ + 0.15, zb: p.z - 1.8 };
+}
+function caveCut(m, x, z, y) {
+  if (!m.spout) return y;
+  const c = caveBox(m);
+  if (z > c.zf + 0.05 || z < c.zb - 0.4 || Math.abs(x - c.cx) > c.hw + 0.3) return y;
+  const u = m.lip.z - z;
+  const w = m.wTop;
+  const ax = Math.abs(x - c.cx);
+  const floor = m.lip.y + m.slope0 * u + m.curve * u * u + m.dish * Math.min(1, (ax / w) * (ax / w)) - 0.04;
+  const k = smoothstep(c.hw + 0.25, c.hw - 0.05, ax) * smoothstep(c.zb - 0.35, c.zb, z);
+  return Math.min(y, y + (floor - y) * k);
 }
 
 // 推币机（核心画的机身）占的俯视轮廓：这块地挖掉。悬崖面（z = cliffZ）往后是山。
@@ -252,11 +270,14 @@ function buildGround(cfg, sim, uniforms) {
     const n1 = 0.5 + 0.5 * Math.sin(x * 1.7 + z * 0.9) * Math.cos(z * 1.3 - x * 0.5);
     if (y < sea - 0.35) c.copy(seabed).lerp(wet, smoothstep(sea - 1.4, sea - 0.35, y));
     else if (y < sea + 0.18) c.copy(wet);
-    else if (y < isl.top + 0.35) {
+    else if (y < isl.top + 0.35 && ny > 0.8) {
       c.copy(sand);
       // 内陆一块块的草
       const g = smoothstep(-isl.beach - 0.6, -isl.beach - 2.2, d) * smoothstep(0.35, 0.6, n1);
       c.lerp(n1 > 0.75 ? grass2 : grass, g);
+    } else if (y < heightAt(m, x, z) - 0.08) {
+      // 山顶的洞（caveCut 凿下去的地方）：越往里越暗
+      c.setRGB(0.24, 0.17, 0.12).multiplyScalar(0.5 + 0.5 * smoothstep(-10.2, -8.6, z));
     } else {
       // 山：陡的地方是岩石，缓的地方长苔藓；沟底是压实的红褐色土石
       const steep = smoothstep(0.9, 0.7, ny);
@@ -272,7 +293,8 @@ function buildGround(cfg, sim, uniforms) {
       // 一层层的岩层（按高度的明暗条纹）
       c.multiplyScalar(0.88 + 0.12 * Math.sin(y * 3.3 + Math.sin(x * 0.7) * 1.5));
       // 山脚和沙地接得软一点
-      c.lerp(sand, smoothstep(isl.top + 0.8, isl.top + 0.35, y) * 0.7);
+      // 只在缓坡上：陡壁的一个三角形从山脚跨到半山腰，顶点色从沙子插值到岩石，低角度看是一排锯齿
+      c.lerp(sand, smoothstep(isl.top + 0.8, isl.top + 0.35, y) * 0.7 * smoothstep(0.6, 0.85, ny));
     }
     c.convertSRGBToLinear(); // 上面的颜色是按 sRGB 写的，顶点色要线性的
     col[i * 3] = c.r;
@@ -482,8 +504,8 @@ function buildCliff(cfg, sim, mountain, rockMat) {
 function buildSea(cfg, sim, uniforms) {
   const isl = cfg.island;
   const depth = depthTexture(cfg, sim);
-  const S = 320;
-  const geo = new THREE.PlaneGeometry(S, S, 96, 96);
+  const S = 460; // 远处的海边一直伸到相机的远裁剪面外面（低角度看也看不到海的边），远处被雾吃掉
+  const geo = new THREE.PlaneGeometry(S, S, 128, 128);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
   const col = new Float32Array(pos.count * 3);
@@ -717,7 +739,7 @@ function buildGulls() {
     [-3, 13, -2, 5.5, 0.32, 0],
     [-1, 14.5, 4, 6.5, -0.26, 2],
     [6, 12, -9, 4.2, 0.4, 4],
-    [-9, 11.5, -6, 3.6, -0.35, 1],
+    [-10, 16.5, -3, 3.6, -0.35, 1], // 原来在 y 11.5 绕圈，会从金库的玻璃柜里穿过去
   ];
   for (const [cx, cy, cz, r, w, ph] of specs) {
     const b = new THREE.Mesh(g, mat);
@@ -739,6 +761,33 @@ function buildGulls() {
   };
 }
 
+// 天空 + 远处的海雾（第三期）：以前背景是页面的黑底，把镜头压低就能看到海的边缘和一片黑。
+// 天空是一个跟着相机走的大球（半径小于相机的远裁剪面），地平线的颜色 = 雾的颜色，远处的海被雾吃掉、和天空接上
+const HAZE = 0xbfe3ef;
+function buildSky(scene) {
+  scene.fog = new THREE.Fog(HAZE, 80, 175);
+  const hz = new THREE.Color(HAZE);
+  const sky = new THREE.Mesh(
+    new THREE.SphereGeometry(180, 32, 16),
+    new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      uniforms: { uHaze: { value: new THREE.Vector3(hz.r, hz.g, hz.b) } },
+      vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+      fragmentShader:
+        'uniform vec3 uHaze; varying vec3 vP; void main(){ float h = vP.y; vec3 top = vec3(0.10,0.36,0.72); vec3 c = mix(uHaze, top, smoothstep(0.0, 0.55, h)); c = mix(c, uHaze, smoothstep(0.0, -0.08, h)); gl_FragColor = vec4(c, 1.0);\n#include <colorspace_fragment>\n}',
+    }),
+  );
+  sky.renderOrder = -100;
+  sky.frustumCulled = false;
+  sky.onBeforeRender = (r, s, cam) => {
+    sky.position.copy(cam.position);
+    sky.updateMatrixWorld();
+  };
+  return sky;
+}
+
 export function buildIsland({ scene, sim, cfg }) {
   const uniforms = { uTime: { value: 0 } };
   const rockMap = rockTexture(23, [112, 98, 84]);
@@ -751,7 +800,8 @@ export function buildIsland({ scene, sim, cfg }) {
   const palms = buildPalms(cfg, uniforms);
   const rocks = buildRocks(cfg, rockMat);
   const gulls = buildGulls();
-  scene.add(ground, floor, sea, cliff, lipTop, ...palms.meshes, rocks, gulls.group);
+  const sky = buildSky(scene);
+  scene.add(ground, floor, sea, cliff, lipTop, ...palms.meshes, rocks, gulls.group, sky);
   return {
     ground,
     sea,
