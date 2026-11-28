@@ -71,6 +71,7 @@ export default {
     slowFrom: 1.8,
     drag: 8,
     lipDrag: 3.5,
+    turb: 3.0, // 翻涌：贴着坡面的币每步受的左右摆的加速度（见 canyon.js）
     // 兜底限速：沟口前 capS 以内，比 capV 快的币（被桥 / 靶子擦飞、平着飞下来的）把超出的那部分速度按 capK 衰减，
     // 不会冲过推板直接上第二层（canyon.stats.capped 计数）
     capS: 4.0,
@@ -123,7 +124,8 @@ export default {
   // post（桩高：铰链离地面多高）、turn（牌面在「朝着炮台」的基础上再偏几度）。
   // 位置让瞄准有意义：两个近的挂在栈桥下面（炮口压得很低、从桥下打过去），另外四个在栈桥下坡那边的两侧坡上，
   // 要抬高炮口越过栈桥和火车才够得着，最远的两个要抬到头、往两边转到头。
-  // 桩都立在两边的坡上（离谷底边沿 0.8 以上）：坡是横着斜的，顺坡滑下来的币碰到桩会从旁边溜走（立在平的谷底上会被桩兜住）。
+  // 桩都立在两边的坡上（离谷底边沿 0.5 以上）：坡是横着斜的，顺坡滑下来的币碰到桩会从旁边溜走（立在平的谷底上会被桩兜住）。
+  // 桩高 0.95：靶牌倒下后离地面也有将近一个硬币直径，币不会被压在下面。
   // tilt：牌面往后仰几度（从高处落下来的弹道很陡，仰着的牌更像是迎着它）。
   // hitDv：撞的那一步硬币速度矢量变了这么多才倒（擦边、慢慢滑过来的不算）。
   // 倒下 downAngle 度（比水平再往下一点，牌上的币会滑下去），downTime 秒后用 riseTime 秒立起来
@@ -131,10 +133,10 @@ export default {
     items: [
       { kind: 'disc', hang: true, x: -1.05 },
       { kind: 'disc', hang: true, x: 1.05 },
-      { kind: 'cactus', x: -2.55, s: 6.3, post: 0.45, tilt: 25 },
-      { kind: 'can', x: 2.6, s: 6.2, post: 0.45 },
-      { kind: 'disc', x: -3.65, s: 5.8, post: 0.45, tilt: 35 },
-      { kind: 'can', x: 3.7, s: 5.7, post: 0.4 },
+      { kind: 'cactus', x: -2.55, s: 6.3, post: 0.95, tilt: 25 },
+      { kind: 'can', x: 2.6, s: 6.2, post: 0.95 },
+      { kind: 'disc', x: -3.65, s: 5.8, post: 0.95, tilt: 35 },
+      { kind: 'can', x: 3.7, s: 5.7, post: 0.95 },
     ],
     hitDv: 3.0,
     fallTime: 0.28,
@@ -201,4 +203,41 @@ export default {
   },
 
   simExt: (sim) => createM6(sim),
+
+  // ---------- 终极大奖（见 level1.js 的 finale 段和 NOTES 第 17 节）----------
+  // 金库 = 右边平顶山上「银行」小楼里的玻璃金库（小楼在 m6/props.js 的 buildBank，前面敞开、正对镜头）。
+  // 进金库：两侧漏掉的币，和火车运进右边隧道的币（train.js 调 sim.vault.take）。提升管不画（lift.hidden）：
+  //   藏在右山里一路上去，从银行后墙伸出来的一截矿槽进柜顶的木头进料斗（riser 最后一个点在斗里），从斗底掉进柜子。
+  // 开闸：出币管不画（pour.hidden + tube: false），闸门下面在山里往左下走，从右边崖壁上的矿槽口（m6/props.js 的 buildChuteAdit）出来，
+  //   落进峡谷、顺谷底滑到第一层（落点在栈桥下坡那边、两侧靶子的上坡，碰不到靶子的桩）。
+  // 飘台：左边平顶山上的木台；老虎机：从天上降到右边台地的木台上（m6/view.js 画台子）。皮肤：木板 + 油灯的暖黄
+  finale: {
+    vault: { x: 8.9, y: 13.75, z: -9.6, w: 2.6, d: 1.3, h: 3.3, capacity: 90, prefill: 40, legs: false },
+    lift: {
+      speed: 10,
+      hidden: true,
+      riser: [
+        { x: 9.6, y: -4.4, z: -11.3 },
+        { x: 9.6, y: 18.6, z: -11.3 },
+        { x: 9.3, y: 18.7, z: -10.6 },
+        { x: 8.95, y: 18.2, z: -9.65 },
+      ],
+    },
+    pour: {
+      hidden: true,
+      tube: false,
+      route: [
+        { x: 8.4, y: 12.0, z: -9.2 },
+        { x: 7.2, y: 11.0, z: -8.6 },
+        { x: 6.3, y: 10.3, z: -8.25 },
+        { x: 5.55, y: 9.75, z: -8.2 },
+      ],
+      exitSpeed: 2.5,
+      spread: 0.5,
+      gap: 1.0,
+    },
+    skin: { body: 0x7a4a26, pattern: 'wood', glow: 0xffa040, neon: 0xffb347, panel: ['#4a2a12', '#1e0e04'], hot: ['#7a4a0a', '#2e1802'], ink: '#ffe0a8', accent: '#ffb347' },
+    deck: { x: -9.8, y: 17.1, z: -12.2, scale: 1.05, beam: false },
+    slot: { x: 9.9, y: 10.35, z: -4.4, ry: -0.5, scale: 1.25, from: { x: 0, y: 13, z: 0 } },
+  },
 };

@@ -48,6 +48,16 @@ export class GoldCannon {
     this.shots = 0;
     this._dir = { x: 0, y: 0, z: 0 };
     this._aim();
+    // 炮台的木平台（矿洞口伸出来的一块，炮管压到最低时炮口也在平台前沿以外、平台面以上）：一块实心的碰撞体，和画面一致
+    const R = sim.R;
+    if (R && sim.world) {
+      const z0 = L.wallZ - L.len - 0.25;
+      const z1 = this.pivot.z + 0.3;
+      const y1 = this.pivot.y - 1.2;
+      this.deck = { x0: -1.35, x1: 1.35, z0, z1, y0: y1 - 0.3, y1 };
+      const body = sim.world.createRigidBody(R.RigidBodyDesc.fixed());
+      sim.world.createCollider(R.ColliderDesc.cuboid(1.35, 0.15, (z1 - z0) / 2).setTranslation(0, y1 - 0.15, (z0 + z1) / 2).setFriction(0.3).setRestitution(0.1), body);
+    }
   }
 
   _aim() {

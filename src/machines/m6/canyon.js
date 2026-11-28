@@ -188,9 +188,13 @@ export class Canyon {
     const L = (this.L = buildCanyon(cfg));
     const c = this.cfg;
 
-    // ---- 拿掉核心的后挡板，换成只到 lipY 的崖壁 ----
-    const lay = sim.layout.boxes.find((b) => b.id === 'backWall');
-    if (lay) {
+    // ---- 拿掉核心的后挡板（换成只到 lipY 的崖壁）和弹珠板两侧的高墙 ----
+    // 两侧高墙（channelSideL / R，x 在 halfW ~ halfW + sideT、从 sideH 到 topY、往后伸到后挡板后面 1.2）会和峡谷的崖脚
+    // 夹出一道比硬币还窄的缝（沟口两边的币会卡在里面），这一关的两侧由峡谷的崖脚和看不见的围墙管
+    this.removed = 0;
+    for (const id of ['backWall', 'channelSideL', 'channelSideR']) {
+      const lay = sim.layout.boxes.find((b) => b.id === id);
+      if (!lay) continue;
       const victims = [];
       sim.world.forEachCollider((col) => {
         const t = col.translation();
@@ -199,7 +203,7 @@ export class Canyon {
         if (h && Math.abs(h.x - lay.h[0]) + Math.abs(h.y - lay.h[1]) + Math.abs(h.z - lay.h[2]) < 1e-3) victims.push(col);
       });
       for (const v of victims) sim.world.removeCollider(v, false);
-      this.removedBackWall = victims.length;
+      this.removed += victims.length;
     }
     const fixed = (this.body = sim.world.createRigidBody(R.RigidBodyDesc.fixed()));
     const W = g.halfW + g.sideT;
@@ -298,6 +302,13 @@ export class Canyon {
       const v = coin.body.linvel();
       const gap = p.y - L.heightAt(p.x, p.z);
       coin.ground = gap < 0.5; // 贴着坡面（风只吹得动一点点）
+      // 翻涌（同第一、二关的地形，NOTES 21.3）：贴着坡面的币每步受一点左右摆的力（每枚相位不同），
+      // 顶在靶子桩正上坡那个点（不稳定平衡）的币不会一直停在那里
+      if (coin.ground && c.turb) {
+        const ph = (coin.id * 2.399) % 6.283;
+        const m = coin.body.mass();
+        coin.body.applyImpulse({ x: c.turb * Math.sin(sim.time * 7.3 + ph) * m * dt, y: 0, z: 0 }, true);
+      }
       if (s > 0 && gap < 0.5) {
         const a = L.angleAt(s);
         const tz = Math.cos(a);
@@ -324,7 +335,20 @@ export class Canyon {
         if (coin.slopeT > 0.8) {
           coin.slopeT = 0;
           this.nudges++;
-          if (globalThis.M6DEBUG) console.log(`[坡上卡住] t=${sim.time.toFixed(2)} (${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)})`);
+          if (globalThis.M6DEBUG) {
+            const cs = [];
+            sim.world.contactPairsWith(coin.collider, (o) => {
+              sim.world.contactPair(coin.collider, o, (m) => {
+                if (m.numContacts() > 0) {
+                  const t = o.translation();
+                  const n = m.normal();
+                  cs.push(`${o.shape.type}@${t.x.toFixed(2)},${t.y.toFixed(2)},${t.z.toFixed(2)} n=${n.x.toFixed(2)},${n.y.toFixed(2)},${n.z.toFixed(2)}`);
+                }
+              });
+            });
+            const q = coin.body.rotation();
+            console.log(`[坡上卡住] t=${sim.time.toFixed(2)} (${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)}) 轴y=${(1 - 2 * (q.x * q.x + q.z * q.z)).toFixed(2)} 接触 ${cs.join(' | ')}`);
+          }
           const m = coin.body.mass();
           coin.body.applyImpulse({ x: -Math.sign(p.x) * 0.5 * m, y: 0.6 * m, z: 2.0 * m }, true);
         }

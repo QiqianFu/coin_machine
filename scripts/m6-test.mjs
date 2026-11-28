@@ -324,17 +324,21 @@ if (MODE === 'train' || MODE === 'all') {
   const tr = ext.train;
   const v = sim.vault;
   const v0 = { count: v.count, taken: v.stats.taken, refused: v.stats.refused };
-  // 炮口瞄着栈桥正中（俯角 0 左右正好落进斗里），左右扫一点
+  // 炮口瞄着栈桥正中（俯角 13 ~ 20 正好落进斗里），左右扫一点
   let next = 0;
   let dropped = 0;
   let through = 0; // 斗里的币掉到车底板以下（穿模）
-  let flung = 0; // 斗里的币速度相对车厢太大（被甩）
+  let flung = 0; // 进过筐的币越过四壁出了斗（被车甩出去）：只算那节车厢 0.5 秒里没有新币砸进来的时候（被别的币砸飞是正常的碰撞）
+  let knocked = 0; // 被后来砸进来的币撞出斗的
   const inHop = new Set();
+  const lastIn = new Map(); // 车厢 → 最近一次有新币进来的时刻
+  const wasIn = new Map(); // 币 → 上一步在哪节车厢
+  const spill = new Set();
   const n = Math.round(sec / sim.dt);
   let auditBad = 0;
   for (let i = 0; i < n; i++) {
     if (sim.time >= next) {
-      ext.cannon.setAim(-2 + 6 * rng(), -6 + 12 * rng());
+      ext.cannon.setAim(13 + 7 * rng(), -10 + 20 * rng());
       if (sim.dropCoin()) dropped++;
       next = sim.time + 0.4;
     }
@@ -342,13 +346,28 @@ if (MODE === 'train' || MODE === 'all') {
     sim.events.length = 0;
     for (const c of sim.coins) {
       if (c.state !== 'live') continue;
+      const prev = wasIn.get(c);
       if (c.hopper) {
+        if (!prev) lastIn.set(c.hopper, sim.time);
         inHop.add(c);
         const p = c.body.translation();
         const vv = c.body.linvel();
-        if (c.hopT > 0.5 && Math.hypot(vv.x - tr.v, vv.y, vv.z) > 4) flung++;
+        const quiet = sim.time - (lastIn.get(c.hopper) ?? -9) > 0.5;
+        void quiet;
+        void vv;
         if (p.y < tr.deckY + 0.2) through++;
+      } else if (prev && c.basketed && (Math.abs(c.body.translation().x - prev.x) > 0.75 || Math.abs(c.body.translation().z - tr.z) > 0.6)) {
+        // 进过筐的币从矿斗的四壁那边出去了（叠高了冒出斗口不算）
+        // 进过筐的币离开了矿斗（不是进隧道被收走）
+        if (sim.time - (lastIn.get(prev) ?? -9) < 0.5) knocked++;
+        else {
+          flung++;
+          const p = c.body.translation();
+          if (process.env.DEBUG) console.log(`    [出斗] t=${sim.time.toFixed(2)} ${tr.phase} v=${tr.v.toFixed(2)} p=(${p.x.toFixed(2)},${(p.y - tr.deckY).toFixed(2)},${(p.z - tr.z).toFixed(2)}) 车 x=${prev.x.toFixed(2)}`);
+        }
       }
+      else if (prev && c.basketed) spill.add(c); // 叠得太高、从斗口冒出来了（之后可能从斗边滑下去）
+      wasIn.set(c, c.hopper || null);
     }
     if (!v.audit().ok) auditBad++;
   }
@@ -356,9 +375,10 @@ if (MODE === 'train' || MODE === 'all') {
   const st = tr.stats;
   const settled = [...inHop].filter((c) => c.basketed).length;
   check(st.basket > 0, `投 ${dropped} 枚，进筐（落进矿斗并留住）${st.basket} 枚，出过 ${st.trains} 趟车`);
-  check(through === 0 && flung === 0, `斗里的币穿模到车底以下 ${through} 次、被甩飞 ${flung} 次`);
+  check(through === 0 && flung === 0, `斗里的币穿模到车底以下 ${through} 次、被车甩飞 / 甩出斗 ${flung} 次（被后来砸进斗的币撞出去的 ${knocked} 枚，算正常碰撞）`);
   const left = [...inHop].filter((c) => c.basketed && c.state === 'live').length;
-  check(left === 0, `进筐的币都跟着车进了隧道被收走（还留在峡谷里的 ${left} 枚；进过筐 ${settled}）`);
+  const spilled = [...spill].filter((c) => c.state === 'live').length;
+  check(left <= knocked + spilled, `进筐的币都跟着车进了隧道被收走（还留在峡谷里的 ${left} 枚：被砸出斗的 ${knocked}、斗装太满从斗口溢出来的 ${spilled}；进过筐 ${settled}）`);
   check(st.collected === st.vaulted + st.dropped, `进隧道收走 ${st.collected} 枚 = 进金库 ${st.vaulted} + 金库满了没收 ${st.dropped}`);
   check(v.stats.taken - v0.taken >= st.vaulted && auditBad === 0, `金库数量守恒（每步核对，不对 ${auditBad} 次）：柜里 ${v0.count} → ${v.count}（管里 ${v.lift.length}）`);
   let stuck = 0;
