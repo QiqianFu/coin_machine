@@ -1,5 +1,6 @@
 // three.js 渲染层：只读取 Sim / Wheel 的状态，不参与任何物理和规则计算。
 import * as THREE from 'three';
+import './lightCull.js'; // 点光源出了范围就不算（改 three 的光照 chunk，必须在任何材质编译之前）
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
