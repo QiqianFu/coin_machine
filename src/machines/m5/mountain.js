@@ -10,7 +10,7 @@
 //   · 金库那里挖一个平台（金库立在上面）
 // 顶点色：缓坡是雪（白），陡坡是冰（蓝），很陡的地方是岩石（深蓝灰），再加一点噪声。
 import * as THREE from 'three';
-import { fbm, ridged, iceSlopeTexture, neonSign, flakeTexture, auroraTexture } from './snowArt.js';
+import { fbm, ridged, snowSlopeTexture, neonSign, flakeTexture, auroraTexture } from './snowArt.js';
 import { box, cyl, lathe, rod, ring, ball, merge, TAU, DEG } from './kit.js';
 import { createPines } from '../../scenery/pine.js';
 import { createRocks } from '../../scenery/rocks.js';
@@ -80,18 +80,8 @@ export function buildMountain({ scene, view, sim, cfg, M, parts, bulbs, root }) 
   // ================= 材质 =================
   const mats = {
     terrain: std({ vertexColors: true, roughness: 0.78, metalness: 0.0, envMapIntensity: 0.35 }),
-    slope: new THREE.MeshPhysicalMaterial({
-      map: iceSlopeTexture(),
-      color: 0xc4d6ea, // 压一点亮度：贴图 × 顶点色本来就接近白，雪包的明暗会被冲掉
-      vertexColors: true,
-      roughness: 0.1,
-      metalness: 0.05,
-      clearcoat: 1,
-      clearcoatRoughness: 0.05,
-      emissive: 0x1a6cb0,
-      emissiveIntensity: 0.08,
-      envMapIntensity: 0.9,
-    }),
+    // 冰沟：雪和冰两种表面混在一张网格上，按顶点的 aIce 切粗糙度和清漆（见下面「冰沟」一段）
+    slope: slopeMaterial(snowSlopeTexture({ halfW: L.halfW, len: L.len, tracks: (sc.bumps && sc.bumps.tracks) || [] }), (sc.bumps && sc.bumps.rocks) || [], L.wallZ),
     ice: new THREE.MeshPhysicalMaterial({ color: 0x6fb8e8, roughness: 0.12, metalness: 0.0, clearcoat: 1, clearcoatRoughness: 0.1, emissive: 0x0c3a68, emissiveIntensity: 0.4, envMapIntensity: 1.1 }),
     crystal: new THREE.MeshPhysicalMaterial({ color: 0xc8f4ff, transparent: true, opacity: 0.72, roughness: 0.05, metalness: 0.0, emissive: 0x2ab4ff, emissiveIntensity: 0.6, depthWrite: true }),
     snow: std({ color: 0xd6e6f8, roughness: 0.85, metalness: 0, emissive: 0x16243a, emissiveIntensity: 0.3 }),
@@ -144,9 +134,13 @@ export function buildMountain({ scene, view, sim, cfg, M, parts, bulbs, root }) 
       return Math.max(h, L.topY + 1 - back * 0.3);
     }
     // V 形的谷：谷里就是冰沟（被冰沟的网格盖住）；谷外从沟沿往两边按 2.3 的坡度抬起来，和山取较低的那个。
-    // 沟里有雪包，山体网格（0.42 一格）插值出来的面在雪包之间的凹处会顶出冰沟的面，所以沟沿以内整体再往下压 0.5
+    // 沟里有雪包，山体网格（0.42 一格）插值出来的面在雪包之间的凹处会顶出冰沟的面，所以沟沿以内用往下压的包络（L.lowAt）
     if (s > -0.01 && s < L.len + 0.4) {
-      if (ax < 5.2) return L.heightAt(x, z) - 0.06 - 0.5 * (1 - smooth01(4.75, 5.05, ax));
+      // 沟沿以内用冰沟的「往下压的包络」（每点取周围 0.85 以内的最低点），山体的插值面一定在冰沟表面以下
+      if (ax < 5.2) {
+        const k = smooth01(4.75, 5.05, ax);
+        return (L.lowAt(x, z) - 0.12) * (1 - k) + (L.heightAt(x, z) - 0.06) * k;
+      }
       const v = L.heightAt(Math.sign(x) * 5.2, z) + (ax - 5.2) * (2.3 + 0.5 * fbm(x * 0.7, z * 0.7, 2));
       h = Math.min(h, v);
     }
@@ -278,42 +272,102 @@ export function buildMountain({ scene, view, sim, cfg, M, parts, bulbs, root }) 
   }
 
   // ================= 冰沟（物理那张网格）=================
+  // 白雪上的起伏光靠光照看不出来，顶点色把它「画」出来（都按物理网格的高度算，看到的就是算的）：
+  //   · 背光面（法线背着主光）和凹处（比周围低：雪包之间、台阶脚下）压成偏蓝的阴影色，越深越蓝
+  //   · 包顶、台阶边缘（比周围高）提亮成白雪
+  //   · 露头的岩石（masks.rock）是深色岩石，冰棱、浅槽底、被风刮得很陡的坎（masks.ice + 坡度）是透亮的蓝冰
+  //   · 沟口那一段光冰区整体偏冰蓝
+  // 材质按每个顶点的「冰面程度」（aIce）在雪（粗糙、无清漆）和冰（光滑、清漆）之间切（onBeforeCompile 打补丁）
   {
     const v = L.mesh.vertices;
+    const nxS = L.nx;
+    const nsS = L.ns;
+    const Yg = L.Y;
+    const st = L.step;
     const uv = [];
     const col = [];
-    for (let k = 0; k < v.length; k += 3) {
-      const s = wallZ - v[k + 2];
-      uv.push((v[k] + 5.2) / 10.4, s / 4.3);
-      // 粉雪区白一点，光冰区透蓝
-      const w = Math.min(1, Math.max(0, (s - sc.snowFrom + 0.6) / 1.2));
-      const bank = Math.min(1, Math.abs(v[k]) / 5.2);
-      // 起伏：雪包顶上发白（积雪），浅槽、雪包之间的凹处偏蓝（露出冰）
-      const rl = Math.max(-1, Math.min(1, L.reliefAt(v[k], v[k + 2]) / 0.3));
-      const up = Math.max(0, rl);
-      const dn = Math.max(0, -rl);
-      // 冰面材质很亮（清漆 + 自发光），光照出来的明暗不够看出雪包，这里再烘一层「左前上方来的光」：
-      // 朝左、朝镜头（往沟口）的那一面亮，背面暗
-      const e = 0.1;
-      const x0 = v[k];
-      const z0 = v[k + 2];
-      const gx = (L.reliefAt(x0 + e, z0) - L.reliefAt(x0 - e, z0)) / (2 * e);
-      const gs = (L.reliefAt(x0, z0 - e) - L.reliefAt(x0, z0 + e)) / (2 * e); // 往山里（s 增大）的坡
-      const sh = 0.82 * Math.max(0.4, Math.min(1.2, 1 + 1.5 * gs - 0.9 * gx));
-      col.push(
-        Math.min(1, (0.42 + 0.4 * w + 0.15 * bank + 0.35 * up - 0.3 * dn) * sh),
-        Math.min(1, (0.66 + 0.22 * w + 0.1 * bank + 0.2 * up - 0.16 * dn) * sh),
-        Math.min(1, 0.95 * (0.6 + 0.4 * sh)),
-      );
+    const iceA = [];
+    // 主光（核心 view.js 的 keyLight，从右前上方来）
+    const kl = view.keyLight;
+    const ld = kl ? kl.position.clone().sub(kl.target.position).normalize() : V(0.25, 0.8, 0.55).normalize();
+    const relief = (i, j) => Yg[j * nxS + i] - L.S[j] - L.bankY(L.xs[i]);
+    const at = (i, j) => Yg[Math.min(nsS - 1, Math.max(0, j)) * nxS + Math.min(nxS - 1, Math.max(0, i))];
+    const cSnow = new THREE.Color(0.9, 0.93, 0.98);
+    const cShade = new THREE.Color(0.44, 0.55, 0.84);
+    const cDeep = new THREE.Color(0.27, 0.37, 0.72);
+    const cIce = new THREE.Color(0.34, 0.66, 0.96);
+    const cRock = new THREE.Color(0.35, 0.42, 0.6);
+    const cTrack = new THREE.Color(0.72, 0.8, 0.95);
+    const c = new THREE.Color();
+    const n = new THREE.Vector3();
+    const n0 = new THREE.Vector3();
+    for (let j = 0; j < nsS; j++) {
+      for (let i = 0; i < nxS; i++) {
+        const k = j * nxS + i;
+        const x = L.xs[i];
+        const s = L.sN[j];
+        uv.push((x + L.halfW) / (2 * L.halfW), s / L.len);
+        // 法线（网格上的中心差分）和不带起伏的法线
+        const gx = (at(i + 1, j) - at(i - 1, j)) / ((Math.min(nxS - 1, i + 1) - Math.max(0, i - 1)) * st);
+        const gs = (at(i, j + 1) - at(i, j - 1)) / ((Math.min(nsS - 1, j + 1) - Math.max(0, j - 1)) * st); // 往山里（−z）的坡
+        n.set(-gx, 1, gs).normalize();
+        const bx = (L.bankY(x + 0.05) - L.bankY(x - 0.05)) / 0.1;
+        const bs = Math.tan(L.angleAt(s));
+        n0.set(-bx, 1, bs).normalize();
+        // 背光：相对于平坡的受光比例
+        const lit0 = Math.max(0.2, n0.dot(ld));
+        const lit = Math.max(0, n.dot(ld)) / lit0;
+        // 凹凸：比周围（半径约 0.6）的平均低多少（扣掉平坡本身的高度）
+        let sum = 0;
+        let cnt = 0;
+        for (let dj = -3; dj <= 3; dj++) {
+          for (let di = -3; di <= 3; di++) {
+            const ii = i + di;
+            const jj = j + dj;
+            if (ii < 0 || jj < 0 || ii >= nxS || jj >= nsS) continue;
+            sum += relief(ii, jj);
+            cnt++;
+          }
+        }
+        const cav = sum / cnt - relief(i, j); // > 0：凹处
+        // 起伏有多陡（扣掉平坡）：陡坎被风刮成冰
+        const steep = Math.hypot(gx - bx, gs - bs);
+        const rock = L.masks.rock[k];
+        const iceM = Math.min(1, Math.max(L.masks.ice[k], smooth01(0.95, 1.5, steep) * 0.8));
+        const lower = 1 - smooth01(sc.snowFrom - 0.6, sc.snowFrom + 0.6, s); // 沟口的光冰区
+        const bank = smooth01(3.4, 5.2, Math.abs(x)); // 沟两边的冰坡
+        // 底色：雪
+        c.copy(cSnow);
+        // 背光面、凹处 → 偏蓝的阴影
+        const shade = Math.min(1, Math.max(0, (1 - lit) * 2.4) + Math.max(0, cav) * 6);
+        c.lerp(cShade, Math.min(1, shade));
+        c.lerp(cDeep, Math.min(1, Math.max(0, cav - 0.12) * 4) * 0.8);
+        // 包顶、边缘提亮
+        if (cav < 0) c.lerp(cSnow, Math.min(1, -cav * 6));
+        // 受光面再亮一点（不超过 1）
+        if (lit > 1) c.multiplyScalar(Math.min(1.06, lit));
+        // 雪道痕迹（贴图里有线，这里把整条压出来的道染灰蓝一点）
+        c.lerp(cTrack, L.masks.track[k] * 0.25);
+        // 冰：冰棱、槽底、陡坎、沟口光冰区、两边冰坡
+        const ice = Math.min(1, Math.max(iceM, lower * 0.75, bank * 0.6));
+        c.lerp(cIce, ice * 0.7);
+        // 岩石：深色，带一点明暗（受光面亮）
+        // 岩石本身在材质里按形状函数画（边缘清楚），顶点色只把岩石一带压暗一点（远处看、贴图过滤之后不会发白）
+        if (rock > 0) c.lerp(cRock, Math.min(1, rock) * 0.25);
+        col.push(Math.min(1, c.r), Math.min(1, c.g), Math.min(1, c.b));
+        iceA.push(rock > 0.4 ? 0 : ice);
+      }
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    geo.setAttribute('aIce', new THREE.Float32BufferAttribute(iceA, 1));
     geo.setIndex(L.mesh.indices);
     geo.computeVertexNormals();
     const m = new THREE.Mesh(geo, mats.slope);
     m.receiveShadow = true;
+    m.castShadow = true; // 雪包、台阶的影子落在坡上自己身上（起伏靠它读出来一部分）
     root.add(m);
     // 沟两边沿着沟沿的灯带（冰坡和山体交界那条线），一路从山顶到沟口
     const rim = [[], []];
@@ -755,6 +809,94 @@ export function buildMountain({ scene, view, sim, cfg, M, parts, bulbs, root }) 
       summitLamp.intensity = 26 + 30 * cannon.kick + 20 * sb;
     },
   };
+}
+
+// 冰沟的材质：雪（粗糙 0.75、没有清漆）和冰（粗糙 0.08、清漆）按顶点属性 aIce 混。
+// 以前整条沟都是光冰（清漆 + 自发光），环境反射把雪包的明暗全冲掉了。
+// 露头的岩石在片元里按和物理完全相同的形状函数（snow.js 的 bumps.rocks：带棱角的半径）算遮罩，边缘是清楚的，
+// 不会像顶点色那样糊成一团；岩石上用面法线（按屏幕导数算的平面法线）显出碎面的棱角，再加一点明暗噪声
+const MAX_ROCKS = 24;
+function slopeMaterial(map, rocks, wallZ) {
+  const mat = new THREE.MeshPhysicalMaterial({
+    map,
+    color: 0xffffff,
+    vertexColors: true,
+    roughness: 0.75,
+    metalness: 0.0,
+    clearcoat: 1,
+    clearcoatRoughness: 0.06,
+    emissive: 0x0a2a50,
+    emissiveIntensity: 0.12,
+    envMapIntensity: 0.55,
+  });
+  const list = rocks.slice(0, MAX_ROCKS).map(([x, s, r, , seed = 0]) => new THREE.Vector4(x, s, r, seed));
+  while (list.length < MAX_ROCKS) list.push(new THREE.Vector4(0, -100, 0.001, 0));
+  const uniforms = { uRocks: { value: list }, uWallZ: { value: wallZ } };
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, uniforms);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aIce;\nvarying float vIce;\nvarying vec3 vWPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvIce = aIce;\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying float vIce;
+varying vec3 vWPos;
+uniform vec4 uRocks[${MAX_ROCKS}];
+uniform float uWallZ;
+float m5Hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float m5Noise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(m5Hash(i), m5Hash(i + vec2(1.0, 0.0)), u.x), mix(m5Hash(i + vec2(0.0, 1.0)), m5Hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+float rockM = 0.0;
+{
+  vec2 q = vec2(vWPos.x, uWallZ - vWPos.z);
+  float t = 0.0;
+  for (int k = 0; k < ${MAX_ROCKS}; k++) {
+    vec4 r = uRocks[k];
+    vec2 d = q - r.xy;
+    if (dot(d, d) > r.z * r.z * 2.6) continue;
+    // 和 snow.js 的 rockT 一模一样：六条边的多边形范数
+    float m = 0.0;
+    for (int i = 0; i < 6; i++) {
+      float fi = float(i);
+      float a = r.w * 1.7 + fi * 1.0471976 + 0.35 * sin(r.w * 3.1 + fi * 2.3);
+      float ri = r.z * (0.8 + 0.35 * (0.5 + 0.5 * sin(r.w * 5.3 + fi * 1.9)));
+      m = max(m, dot(d, vec2(cos(a), sin(a))) / ri);
+    }
+    t = max(t, 1.0 - m);
+  }
+  // 岩石露出来的部分（离边缘一小段以内是雪盖住的岩脚）
+  rockM = smoothstep(0.1, 0.2, t);
+  float n = m5Noise(vWPos.xz * 7.0) * 0.6 + m5Noise(vWPos.xz * 19.0) * 0.4;
+  vec3 rockC = vec3(0.085, 0.1, 0.14) * (0.6 + 0.7 * n);
+  // 岩脚一圈被风刮出来的蓝色阴影
+  float foot = smoothstep(0.0, 0.1, t) * (1.0 - rockM);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.72, 0.8, 0.95), foot);
+  diffuseColor.rgb = mix(diffuseColor.rgb, rockC, rockM);
+}`,
+      )
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(mix(roughnessFactor, 0.08, vIce), 0.9, rockM);')
+      .replace(
+        '#include <normal_fragment_begin>',
+        `#include <normal_fragment_begin>
+{
+  vec3 fn = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
+  normal = normalize(mix(normal, fn, rockM * 0.85));
+}`,
+      )
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat *= vIce * (1.0 - rockM);\n#endif');
+  };
+  mat.customProgramCacheKey = () => 'm5-slope';
+  return mat;
 }
 
 // 雪炮风扇罩的红白斜条纹
