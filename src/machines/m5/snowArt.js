@@ -62,79 +62,78 @@ function tex(c, repeat) {
   return t;
 }
 
-// 冰沟的表面：顺着沟往下的冰纹 + 一排排往下指的霓虹箭头 + 闪点。u 横向（沟的 x），v 顺着沟（0 = 沟口）
-export function iceSlopeTexture() {
-  const [c, g] = canvas(512, 1024);
-  const grd = g.createLinearGradient(0, 0, 512, 0);
-  grd.addColorStop(0, '#7fd4ff');
-  grd.addColorStop(0.3, '#c9f1ff');
-  grd.addColorStop(0.5, '#e8fbff');
-  grd.addColorStop(0.7, '#c9f1ff');
-  grd.addColorStop(1, '#7fd4ff');
-  g.fillStyle = grd;
-  g.fillRect(0, 0, 512, 1024);
-  // 冰纹：细的竖线（顺着沟）
-  for (let i = 0; i < 140; i++) {
-    const x = Math.random() * 512;
-    g.strokeStyle = `rgba(${Math.random() < 0.5 ? '255,255,255' : '90,170,230'},${0.12 + Math.random() * 0.25})`;
-    g.lineWidth = 0.6 + Math.random() * 1.6;
-    g.beginPath();
-    g.moveTo(x, 0);
-    let y = 0;
-    let xx = x;
-    while (y < 1024) {
-      y += 30 + Math.random() * 60;
-      xx += (Math.random() - 0.5) * 8;
-      g.lineTo(xx, y);
+// 冰沟（野雪坡）的表面：整条沟一张图（不重复），u = (x + halfW) / (2·halfW)，v = s / len（0 = 沟口）。
+// 颜色主要在顶点色里（雪包、凹处、岩石、冰面），这张图只管细节：雪粒、风吹的雪纹、被压出来的雪道痕迹、闪点。
+// tracks 和物理那边（snow.js 的 bumps.tracks）是同一份参数，画在压出来的浅沟上
+export function snowSlopeTexture({ halfW, len, tracks = [] }) {
+  const W = 1024;
+  const H = 1024;
+  const [c, g] = canvas(W, H);
+  g.fillStyle = '#f3f7ff';
+  g.fillRect(0, 0, W, H);
+  const px = (x) => ((x + halfW) / (2 * halfW)) * W;
+  const py = (s) => (s / len) * H; // 画布的 y 往下 = v 增大 = 往山里
+  // 雪粒：一层细碎的明暗点（蓝灰 / 白）
+  const img = g.getImageData(0, 0, W, H);
+  const d = img.data;
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const n = fbm(x * 0.045, y * 0.045, 3) * 0.6 + fbm(x * 0.3 + 40, y * 0.3, 2) * 0.4;
+      const k = (y * W + x) * 4;
+      const v = 1 + n * 0.16;
+      d[k] = Math.min(255, d[k] * v * (n < -0.15 ? 0.95 : 1));
+      d[k + 1] = Math.min(255, d[k + 1] * v);
+      d[k + 2] = Math.min(255, d[k + 2] * (1 + n * 0.06));
     }
-    g.stroke();
   }
-  // 裂纹
-  g.strokeStyle = 'rgba(60,140,210,0.35)';
-  for (let i = 0; i < 16; i++) {
-    let x = Math.random() * 512;
-    let y = Math.random() * 1024;
-    g.lineWidth = 1;
-    g.beginPath();
-    g.moveTo(x, y);
-    for (let k = 0; k < 6; k++) {
-      x += (Math.random() - 0.5) * 60;
-      y += (Math.random() - 0.5) * 60;
-      g.lineTo(x, y);
-    }
-    g.stroke();
-  }
-  // 往下指的箭头（v 小 = 沟口）：贴图在 v 方向重复，所以每一张画两个
-  for (const vy of [256, 768]) {
-    g.save();
-    g.translate(256, vy);
-    for (const [col, w] of [
-      ['rgba(80,220,255,0.35)', 18],
-      ['rgba(220,255,255,0.9)', 5],
+  g.putImageData(img, 0, 0);
+  // 风吹出来的雪纹：横着、微微弯的细线（亮一道、暗一道）
+  for (let i = 0; i < 90; i++) {
+    const y0 = Math.random() * H;
+    const x0 = Math.random() * W;
+    const L = 60 + Math.random() * 180;
+    const bend = (Math.random() - 0.5) * 30;
+    for (const [col, dy] of [
+      ['rgba(150,175,215,0.22)', 1.5],
+      ['rgba(255,255,255,0.55)', 0],
     ]) {
       g.strokeStyle = col;
-      g.lineWidth = w;
-      g.lineCap = 'round';
-      g.lineJoin = 'round';
-      for (const dy of [-50, 10]) {
+      g.lineWidth = 1.2 + Math.random() * 1.4;
+      g.beginPath();
+      g.moveTo(x0, y0 + dy);
+      g.quadraticCurveTo(x0 + L / 2, y0 + bend + dy, x0 + L, y0 + dy + (Math.random() - 0.5) * 10);
+      g.stroke();
+    }
+  }
+  // 雪道痕迹：每条是一对板子压出来的两道浅沟（沟底偏蓝灰，两边被挤起来的雪发白）
+  for (const tr of tracks) {
+    const pts = [];
+    for (let s = tr.s0 + 0.15; s <= tr.s1 - 0.15; s += 0.03) pts.push([tr.x + tr.amp * Math.sin((2 * Math.PI * s) / tr.wave + tr.phase), s]);
+    for (const off of [-0.16, 0.16]) {
+      for (const [col, w, dx] of [
+        ['rgba(255,255,255,0.4)', 2.2 * tr.w, 0],
+        ['rgba(120,150,200,0.26)', 1.1 * tr.w, 0],
+        ['rgba(95,125,180,0.18)', 0.45 * tr.w, 0.01],
+      ]) {
+        g.strokeStyle = col;
+        g.lineWidth = (w / (2 * halfW)) * W;
+        g.lineCap = 'round';
+        g.lineJoin = 'round';
         g.beginPath();
-        g.moveTo(-70, -dy - 30);
-        g.lineTo(0, -dy + 20);
-        g.lineTo(70, -dy - 30);
+        pts.forEach(([x, s], k) => (k ? g.lineTo(px(x + off + dx), py(s)) : g.moveTo(px(x + off + dx), py(s))));
         g.stroke();
       }
     }
-    g.restore();
   }
-  // 闪点
-  for (let i = 0; i < 260; i++) {
-    g.fillStyle = `rgba(255,255,255,${0.4 + Math.random() * 0.6})`;
-    const r = Math.random() * 1.6 + 0.3;
+  // 闪点（冰晶反光）
+  for (let i = 0; i < 900; i++) {
+    g.fillStyle = `rgba(255,255,255,${0.5 + Math.random() * 0.5})`;
+    const r = Math.random() * 1.3 + 0.3;
     g.beginPath();
-    g.arc(Math.random() * 512, Math.random() * 1024, r, 0, Math.PI * 2);
+    g.arc(Math.random() * W, Math.random() * H, r, 0, Math.PI * 2);
     g.fill();
   }
-  return tex(c, true);
+  return tex(c, false);
 }
 
 // 冰瀑（左翼接币板的背板）：竖直的冰柱纹、蓝白渐变、裂纹和冻在里面的气泡
