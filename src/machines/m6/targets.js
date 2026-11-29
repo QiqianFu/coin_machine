@@ -96,6 +96,7 @@ export class Targets {
     this.resetT = 0; // 全中之后倒计时，到 0 一起立起来
     this.time = 0;
     this.warnings = [];
+    this.minClear = {};
     const fixed = sim.world.createRigidBody(R.RigidBodyDesc.fixed());
     const slick = (d) => d.setFriction(0.05).setFrictionCombineRule(R.CoefficientCombineRule.Min).setRestitution(0.2);
     // 两点之间一根胶囊体（静态）
@@ -112,7 +113,9 @@ export class Targets {
     const clearance = (x, y, z, need, what) => {
       if (Math.abs(x) > L.outerW - 0.05) return;
       const g = L.heightAt(x, z);
-      if (y - g < need) this.warnings.push(`${what} 在 x=${x.toFixed(2)} 离坡面只有 ${(y - g).toFixed(2)}`);
+      const key = what.split(' ')[0];
+      this.minClear[key] = Math.min(this.minClear[key] ?? 1e9, y - g); // 各类东西离坡面最近多少（m6-slope-probe 打印）
+      if (y - g < need)this.warnings.push(`${what} 在 x=${x.toFixed(2)} 离坡面只有 ${(y - g).toFixed(2)}`);
     };
     let gi = 0;
     cfg.tracks.forEach((tc, ti) => {

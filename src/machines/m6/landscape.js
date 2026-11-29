@@ -37,6 +37,13 @@ const fbm = (x, y) => vnoise(x, y) * 0.55 + vnoise(x * 2.1 + 7, y * 2.1 + 3) * 0
 const C = (hex) => new THREE.Color(hex).convertSRGBToLinear();
 const STRATA = [C(0x7a3020), C(0xa04a28), C(0xc0744a), C(0xd8aa80), C(0x8e3e24), C(0x5e2a20), C(0xb0603a), C(0xe0bc90)];
 const SAND = C(0xc09060);
+// 峡谷坡面（坡面打磨轮）：台面上的浅沙、冲沟里的深色、大卵石的外皮 / 磨亮的顶
+const SHELF_SAND = C(0xe2b07a);
+const GULLY = C(0x5a2a1c);
+const BOULDER = C(0x9a4a2c);
+const BOULDER_TOP = C(0xd89466);
+const RISER_A = C(0xf0be8a);
+const RISER_B = C(0xa65434);
 const SCRUB = C(0x8a7a4a);
 const tmpC = new THREE.Color();
 
@@ -82,6 +89,56 @@ export function triplanar(mat, scale = 0.33, key = 'm6tri') {
       );
   };
   mat.customProgramCacheKey = () => key;
+  return mat;
+}
+
+// 峡谷坡面的碎石（坡面打磨轮）：在三向投影之后再叠一层程序卵石（世界坐标 xz 上的 Voronoi 格子，每格一颗）：
+// 每颗随机明暗 / 偏色，格子边上一道暗缝，朝西北的一侧亮、另一侧暗（像个小圆包）。按顶点属性 aGravel 加权
+// （冲沟、台面多，坎面、大石头上没有）；远了（一颗不到两三个像素）淡掉，不闪。只改颜色，几何和碰撞不变（都在 0.05 以下的尺度）
+function gravelShader(mat) {
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (sh, r) => {
+    prev(sh, r);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aGravel;\nvarying float vGravel;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGravel = aGravel;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vGravel;\nvec2 gvH(vec2 p){ p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3))); return fract(sin(p) * 43758.5453); }').replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+        if (vGravel > 0.01) {
+          // 两层大小的卵石（每单位 4.2 格 / 9 格），一格最多一颗、按密度随机有没有；石头是格子特征点周围的一个小圆
+          for (int L = 0; L < 2; L++) {
+            float sc = L == 0 ? 4.2 : 9.0;
+            vec2 q = vTpW.xz * sc + (L == 0 ? vec2(0.0) : vec2(17.3, 5.1));
+            float fw = fwidth(q.x) + fwidth(q.y);
+            float vis = 1.0 - smoothstep(0.25, 0.6, fw);
+            if (vis <= 0.0) continue;
+            vec2 ip = floor(q);
+            vec2 fp = fract(q);
+            for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+              vec2 g = vec2(float(i), float(j));
+              vec2 h0 = gvH(ip + g);
+              vec2 h1 = gvH(ip + g + 31.0);
+              if (h1.x > vGravel * (L == 0 ? 0.55 : 0.8)) continue;
+              vec2 o = g + 0.2 + 0.6 * h0 - fp;
+              float r = 0.2 + 0.16 * h1.y;
+              vec2 e = o * vec2(1.0, 1.0 + 0.4 * (h0.x - 0.5));
+              float d = length(e) / r;
+              // 影子（往右下偏一点）
+              float sh = 1.0 - smoothstep(0.75, 1.25, length(e + vec2(-0.07, -0.09)) / r);
+              diffuseColor.rgb *= 1.0 - 0.35 * sh * vis * step(1.0, d);
+              if (d < 1.0) {
+                vec3 pc = mix(vec3(0.58, 0.4, 0.32), vec3(1.25, 1.1, 0.95), h1.y) * mix(vec3(1.0), vec3(1.12, 0.92, 0.82), h0.y);
+                float dome = clamp(dot(-e / r, normalize(vec2(-0.6, -0.8))), -1.0, 1.0);
+                vec3 pcol = pc * (0.8 + 0.28 * dome) * (1.0 - 0.3 * smoothstep(0.7, 1.0, d));
+                diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * pcol * 1.05, vis * (1.0 - smoothstep(0.88, 1.0, d)));
+              }
+            }
+          }
+        }`,
+    );
+  };
+  mat.customProgramCacheKey = () => 'm6tri-canyon-gravel';
   return mat;
 }
 
@@ -285,6 +342,8 @@ export function buildLandscape({ scene, sim, cfg, root }) {
   cg.computeVertexNormals();
   const ccol = new Float32Array(cv.length);
   const cuv = new Float32Array((cv.length / 3) * 2);
+  const cgrav = new Float32Array(cv.length / 3);
+  const tmpC2 = new THREE.Color();
   const cn = cg.attributes.normal;
   const FLOOR = C(0xc27a48);
   const FLOOR2 = C(0xe0a670);
@@ -304,19 +363,51 @@ export function buildLandscape({ scene, sim, cfg, root }) {
       strataColor(x, y, z, sc);
       tmpC.lerp(sc, steep);
     }
-    // 碎石包（起伏）发亮一点
-    const rel = L.reliefAt(x, z);
-    tmpC.multiplyScalar(1 + Math.max(0, rel) * 1.2);
+    const rp = L.reliefParts ? L.reliefParts(x, s) : null;
+    let grav = 0;
+    if (rp && rp.mask > 0) {
+      // 坡面打磨轮：让起伏在画面上读得出来
+      const nz = cn.getZ(k);
+      // 岩阶的坎面（朝下坡、朝镜头的陡面）：露出的新鲜砂岩，浅色、细密的层理
+      const riser = smooth(0.6, 0.85, nz) * rp.mask;
+      const band = 0.5 + 0.5 * Math.sin(y * 9 + 0.8 * Math.sin(x * 1.3));
+      tmpC.lerp(tmpC2.copy(RISER_A).lerp(RISER_B, smooth(0.35, 0.75, band)), riser * 0.8);
+      // 台面：积一层浅沙 + 碎石
+      const shelf = smooth(-0.06, -0.28, rp.step) * smooth(0.62, 0.45, nz) * rp.mask;
+      tmpC.lerp(SHELF_SAND, shelf * 0.35);
+      // 冲沟：深色（潮湿、碎石多）；石脊顶：亮
+      const gully = smooth(-0.04, -0.24, rp.ridge);
+      tmpC.lerp(GULLY, gully * 0.45);
+      tmpC.multiplyScalar(1 + 0.35 * smooth(0.06, 0.24, rp.ridge));
+      // 大卵石 / 岩包：暗红褐的「沙漠漆」外皮，朝上的一面被磨亮
+      const rk = smooth(0.03, 0.12, rp.rock);
+      if (rk > 0) {
+        tmpC.lerp(BOULDER, rk * 0.8);
+        tmpC.lerp(BOULDER_TOP, rk * smooth(0.12, 0.36, rp.rock) * 0.75); // 顶上被风沙磨亮
+      }
+      // 石头脚下一圈暗（接触阴影），石头读成「鼓出来的」而不是坑
+      tmpC.multiplyScalar(1 - 0.28 * smooth(0.0, 0.03, rp.rock) * (1 - smooth(0.03, 0.09, rp.rock)));
+      // 凹处更暗一点（像环境光遮蔽）
+      tmpC.multiplyScalar(Math.max(0.7, 1 + 0.35 * Math.min(0, rp.total + 0.05)));
+      // 碎石（着色器里画一颗颗的卵石，见下面 canyonMat）：谷底一层薄的，冲沟里、台面上多，坎面和大石头上没有
+      grav = rp.mask * Math.min(1, 0.4 + 0.6 * gully + 0.5 * shelf) * (1 - riser) * (1 - rk);
+    } else {
+      // 碎石包（起伏）发亮一点
+      const rel = L.reliefAt(x, z);
+      tmpC.multiplyScalar(1 + Math.max(0, rel) * 1.2);
+    }
     tmpC.multiplyScalar(0.85 + 0.15 * up0);
     ccol[k * 3] = tmpC.r;
     ccol[k * 3 + 1] = tmpC.g;
     ccol[k * 3 + 2] = tmpC.b;
+    cgrav[k] = grav;
     cuv[k * 2] = x / 3;
     cuv[k * 2 + 1] = s / 3 + y * 0.1;
   }
   cg.setAttribute('color', new THREE.BufferAttribute(ccol, 3));
   cg.setAttribute('uv', new THREE.BufferAttribute(cuv, 2));
-  const canyonMat = triplanar(new THREE.MeshStandardMaterial({ vertexColors: true, map: grain, roughness: 0.55, metalness: 0.05, envMapIntensity: 0.6 }), 0.42, 'm6tri-canyon');
+  cg.setAttribute('aGravel', new THREE.BufferAttribute(cgrav, 1));
+  const canyonMat = gravelShader(triplanar(new THREE.MeshStandardMaterial({ vertexColors: true, map: grain, roughness: 0.78, metalness: 0.03, envMapIntensity: 0.5 }), 0.42, 'm6tri-canyon'));
   const canyonMesh = new THREE.Mesh(cg, canyonMat);
   canyonMesh.receiveShadow = true;
   canyonMesh.castShadow = false;

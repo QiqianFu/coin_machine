@@ -7,7 +7,7 @@
 // 横截面：|x| < floorW(s) 是谷底（平），往外是越来越陡的砂岩坡（bank），到 x = ±XW 抬高 bankRise(s)；
 //   再往外一小段 70° 的崖脚（wall，到 XW + WALL_W），崖脚以上是画面上的平顶山（没有碰撞体，有一道看不见的围墙挡着）。
 //   谷底在沟口最宽（floorW0，和推板一样宽），往上收窄（floorW1）：像一道真的峡谷。
-// 高度 y(x, s) = S(s) + B(x, s) + 起伏（几个碎石包 + 细碎的风蚀纹），再逐列从沟口往上扫一遍，
+// 高度 y(x, s) = S(s) + B(x, s) + 起伏（坡面打磨轮：岩阶、冲沟 / 石脊、大卵石、细碎起伏，见 makeRelief），再逐列从沟口往上扫一遍，
 //   保证沿沟往下每一格都至少有 minAngle 的坡（同第五关的雪道：坡上没有任何能把币兜住的坑）。
 // 物理：表面一张三角网格（FIX_INTERNAL_EDGES）+ 每 2 × 2 格一块下沉 SINK 的实心凸包（防止快币穿过薄网格）。
 //   画面（m6/view 的 canyonView）直接用这张网格，看到的就是碰到的。
@@ -32,6 +32,91 @@ export const smooth = (a, b, x) => {
   return t * t * (3 - 2 * t);
 };
 const lerp = (a, b, t) => a + (b - a) * t;
+
+// 值噪声（确定性，Node / 浏览器一样）
+function hash2(i, j) {
+  let h = (i * 374761393 + j * 668265263) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+function vnoise(x, y) {
+  const i = Math.floor(x);
+  const j = Math.floor(y);
+  let u = x - i;
+  let v = y - j;
+  u = u * u * (3 - 2 * u);
+  v = v * v * (3 - 2 * v);
+  return lerp(lerp(hash2(i, j), hash2(i + 1, j), u), lerp(hash2(i, j + 1), hash2(i + 1, j + 1), u), v);
+}
+
+// 坡面打磨轮：干河床 / 碎石坡的起伏（level6.js 的 canyon.relief）。四层叠加，全是连续的高度场：
+//   step  岩阶 / 跌水坎：一道道斜着、弯弯曲曲的坎。每道坎只往下挖（≤ 0）：坎上面那一段台面挖得缓一点，
+//         到坎口一下子陡下去（坎面朝下坡，币从坎口飞下去，不会被兜住）
+//   ridge 冲沟和石脊：大致顺着坡往下、带一点斜的两组条纹（沟底圆、脊顶尖一点），幅度按低频噪声一片强一片弱
+//   rock  圆滑的大卵石 / 岩包：沿坡拉长的椭圆穹顶，顶上一点疙瘩
+//   fine  细碎的小起伏（两级值噪声）
+// mask：沟口、沟头、坡的上沿淡掉；low：这些 s 范围里只许往下挖（靶牌下面，离坡面要留 0.9 以上）。
+// 叠上去之后 buildCanyon 照旧逐列从沟口往上扫一遍，保证沿沟往下处处至少 minAngle（凹处都有下坡的出路）
+function makeRelief(rf, { XW, len, floorW }) {
+  const steps = (rf.steps || []).slice().sort((a, b) => a.s - b.s);
+  const lowK = (s) => {
+    let k = 1;
+    for (const [a, b] of rf.low || []) k *= 1 - smooth(a - 0.45, a, s) * (1 - smooth(b, b + 0.45, s));
+    return k;
+  };
+  const lip = rf.lip || [1.2, 2.2];
+  const R = rf.ridge;
+  const F = rf.fine;
+  return (x, s) => {
+    const ax = Math.abs(x);
+    const mask = (1 - smooth(XW - 1.1, XW - 0.25, ax)) * smooth(lip[0], lip[1], s) * (1 - smooth(len - 1.8, len - 1.0, s));
+    if (mask <= 0) return { step: 0, ridge: 0, rock: 0, fine: 0, total: 0, mask: 0 };
+    // 岩阶
+    let step = 0;
+    let prev = lip[0];
+    steps.forEach((st, i) => {
+      const L = st.s - prev;
+      prev = st.s;
+      const w = st.w ?? 0.4;
+      const sp = s - (st.skew ?? 0) * x - (st.wave ?? 0.1) * Math.sin(x * 1.4 + i * 2.3);
+      if (sp < st.s - L || sp > st.s + 0.01) return;
+      const hx = st.h * (0.75 + 0.5 * vnoise(x * 0.6 + i * 5.3, i * 1.7));
+      const lin = Math.min(1, Math.max(0, (sp - (st.s - L)) / (L - w)));
+      step += hx * (smooth(st.s - w, st.s, sp) - lin);
+    });
+    // 冲沟 / 石脊
+    let ridge = 0;
+    if (R) {
+      const env = R.h * (0.35 + 0.65 * vnoise(x * 0.45 + 2, s * 0.35 + 7));
+      const u1 = x + R.skew * s + 0.35 * Math.sin(0.6 * s + 1.1);
+      const u2 = x - R.skew2 * s + 0.25 * Math.sin(0.8 * s + 3.0);
+      const v1 = (Math.cos((2 * Math.PI * u1) / R.wave) + 1) / 2;
+      const v2 = (Math.cos((2 * Math.PI * u2) / R.wave2) + 1) / 2;
+      ridge = env * (2 * v1 ** 1.6 - 0.8 + R.mix * (2 * v2 ** 1.6 - 0.8));
+      // 谷底中间那条被水冲出来的主沟（缓缓左右摆）
+      if (R.main) {
+        const cx = R.main.x * Math.sin(s * R.main.k + 0.7);
+        const d = (x - cx) / (R.main.w * (0.8 + 0.4 * vnoise(s * 0.6, 3)));
+        ridge -= R.main.h * Math.exp(-d * d) * smooth(0, 1, floorW(s) - ax + 0.5);
+      }
+    }
+    // 大卵石 / 岩包
+    let rock = 0;
+    for (const [mx, ms, r, mh] of rf.rocks || []) {
+      // 圆顶 + 圆肩（顶上比较平、边上收得快，像半埋的卵石，不是尖包）；上坡那一侧拖长一点（像被冲刷出来的「石头 + 尾巴」），
+      // 这一侧本身就缓，扫「至少 minAngle」那一遍不会把它削成一道直的尖坡
+      const rs = s > ms ? r * 2.1 : r * 1.1;
+      const q = Math.sqrt(((x - mx) / r) ** 2 + ((s - ms) / rs) ** 2);
+      if (q < 1) rock += mh * smooth(1, 0.3, q) * (1 - 0.25 * q * q) * (0.9 + 0.2 * vnoise(x * 3 + ms * 7, s * 3));
+    }
+    // 细碎的小起伏
+    const fine = F ? F.h * ((vnoise(x * F.k, s * F.k) - 0.5) * 2 + 0.5 * (vnoise(x * F.k * 2 + 3, s * F.k * 2 + 1) - 0.5) * 2) : 0;
+    let up = ridge + rock + fine;
+    if (up > 0) up *= lowK(s);
+    const total = mask * (step + up);
+    return { step: step * mask, ridge: ridge * mask, rock: rock * mask, fine: fine * mask, total, mask };
+  };
+}
 
 // 峡谷的几何描述（物理和画面共用）
 export function buildCanyon(cfg) {
@@ -83,9 +168,13 @@ export function buildCanyon(cfg) {
     return w;
   };
 
-  // 起伏：碎石包（[x, s, 半径, 高]）+ 斜向的风蚀纹；靠沟沿、沟口、炮台附近淡掉
+  // 起伏（坡面打磨轮，c.relief）：四层叠加，见 reliefParts；没有 relief 时用老的 bumps（碎石包 + 风蚀纹）
+  const rf = c.relief;
+  const reliefParts = rf ? makeRelief(rf, { XW, len: c.len, floorW, angleAt }) : null;
+  // 老的起伏：碎石包（[x, s, 半径, 高]）+ 斜向的风蚀纹；靠沟沿、沟口、炮台附近淡掉
   const bp = c.bumps || {};
   const bump = (x, s) => {
+    if (reliefParts) return reliefParts(x, s).total;
     const fadeX = 1 - smooth(XW - 1.4, XW - 0.3, Math.abs(x));
     const m = fadeX * smooth(0.8, 1.8, s) * (1 - smooth(c.len - 2.2, c.len - 1.4, s));
     if (m <= 0) return 0;
@@ -172,6 +261,8 @@ export function buildCanyon(cfg) {
     heightAt,
     normalAt,
     reliefAt,
+    // 各层起伏（画面上色用；没有 relief 配置时是 null）：(x, s) → { step, ridge, rock, fine, total, mask }
+    reliefParts,
     sAt,
     topY: S[ns - 1],
     // 崖脚外沿那一圈的高度（画面上的平顶山从这里往上接）
@@ -272,6 +363,9 @@ export class Canyon {
     }
     this.nudges = 0;
     this.capped = 0; // 兜底限速生效的步数
+    this.hops = 0; // 坡上腾空次数（统计用）
+    this.turns = 0; // 坡上横向速度换方向的次数（统计用）
+    this.slopeSteps = 0; // 硬币在坡上的总步数（统计用）
     this.maxSpeed = 0;
   }
 
@@ -302,6 +396,19 @@ export class Canyon {
       const v = coin.body.linvel();
       const gap = p.y - L.heightAt(p.x, p.z);
       coin.ground = gap < 0.5; // 贴着坡面（风只吹得动一点点）
+      // 统计（m6-test cannon 打印）：落地以后在坡上又腾空了几次（「颠、跳」）、横向速度换了几次方向（「拐」）
+      if (s > 0.3 && s < L.len - 0.5) {
+        if (coin.slopeAir === undefined) coin.slopeAir = gap > 0.3 ? 1 : 0;
+        else if (coin.slopeAir && gap < 0.12) coin.slopeAir = 0;
+        else if (!coin.slopeAir && gap > 0.3) {
+          coin.slopeAir = 1;
+          this.hops++;
+        }
+        const sx = v.x > 0.6 ? 1 : v.x < -0.6 ? -1 : 0;
+        if (sx && coin.slopeSx && sx !== coin.slopeSx) this.turns++;
+        if (sx) coin.slopeSx = sx;
+        this.slopeSteps++;
+      }
       // 翻涌（同第一、二关的地形，NOTES 21.3）：贴着坡面的币每步受一点左右摆的力（每枚相位不同），
       // 顶在靶子桩正上坡那个点（不稳定平衡）的币不会一直停在那里
       if (coin.ground && c.turb) {

@@ -257,6 +257,11 @@ function cannonRun(pitch, yaw, w, sec, opts = {}) {
   const knocks0 = ext.targets.knocks;
   const tStart = sim.time; // 开局快照的时间不是 0
   const exitV = [];
+  const exitX = [];
+  const cy = ext.canyon;
+  const hops0 = cy.hops;
+  const turns0 = cy.turns;
+  const steps0 = cy.slopeSteps;
   for (let i = 0; i < n; i++) {
     if (sim.time < tStart + sec && sim.time >= next) {
       const r = sim.dropCoin();
@@ -286,6 +291,7 @@ function cannonRun(pitch, yaw, w, sec, opts = {}) {
         tr.landed = sim.time;
         const v = c.body.linvel();
         exitV.push(Math.hypot(v.x, v.y, v.z));
+        exitX.push(p.x);
       }
       if (tr.landed && sim.time - tr.landed > 0.7) {
         if (p.y > g.shelfTopY - 0.2 && p.z < sim.pusherZ + 0.2) shelf++;
@@ -307,7 +313,7 @@ function cannonRun(pitch, yaw, w, sec, opts = {}) {
   }
   exitV.sort((a, b) => a - b);
   const q = (k) => (exitV.length ? exitV[Math.min(exitV.length - 1, Math.floor(k * exitV.length))].toFixed(1) : '-');
-  return { exit: `${q(0.5)}/${q(0.9)}/${q(1)}`, dropped, shelf, bed, escaped, stuck, nudges: ext.canyon.nudges - nud0, knocks: ext.targets.knocks - knocks0, train: ext.train.stats, sim };
+  return { exit: `${q(0.5)}/${q(0.9)}/${q(1)}`, exitX, hops: cy.hops - hops0, turns: cy.turns - turns0, slopeT: (cy.slopeSteps - steps0) * sim.dt, dropped, shelf, bed, escaped, stuck, nudges: ext.canyon.nudges - nud0, knocks: ext.targets.knocks - knocks0, train: ext.train.stats, sim };
 }
 
 if (MODE === 'cannon' || MODE === 'all') {
@@ -315,9 +321,11 @@ if (MODE === 'cannon' || MODE === 'all') {
   const sec = ARG || 12;
   const au = level.cannon.auto;
   const W = process.env.WIND !== undefined ? [Number(process.env.WIND)] : [-level.wind.max, 0, level.wind.max];
-  const tot = { dropped: 0, shelf: 0, bed: 0, escaped: 0, stuck: 0, nudges: 0, knocks: 0, basket: 0 };
+  const tot = { dropped: 0, shelf: 0, bed: 0, escaped: 0, stuck: 0, nudges: 0, knocks: 0, basket: 0, hops: 0, turns: 0, slopeT: 0 };
+  const allX = [];
   const show = (label, r) => {
     for (const k of Object.keys(tot)) tot[k] += k === 'basket' ? r.train.basket : r[k];
+    allX.push(...r.exitX);
     const bad = r.bed + r.escaped + r.stuck + r.nudges;
     console.log(`  ${label}：投 ${r.dropped}，第一层 ${r.shelf}，直接第二层 ${r.bed}，跑出峡谷 ${r.escaped}，停投后还在峡谷 ${r.stuck}，坡上轻推 ${r.nudges}，打倒靶 ${r.knocks}，进筐 ${r.train.basket}，出沟口速度 p50/p90/max ${r.exit}${bad ? '  ←' : ''}`);
   };
@@ -339,6 +347,11 @@ if (MODE === 'cannon' || MODE === 'all') {
   check(tot.stuck === 0, `停投 8 秒后还在峡谷里（卡在坡上 / 桥上 / 靶子后面）的 ${tot.stuck} 枚`);
   check(tot.nudges === 0, `坡上卡住兜底轻推 ${tot.nudges} 次`);
   console.log(`  合计打倒靶子 ${tot.knocks} 次，进筐 ${tot.basket} 次`);
+  // 坡上的行为（坡面打磨轮加的统计）：每枚落地后又腾空几次、横向速度换几次方向、在坡上待多久；出沟口的 x 分布（落到第一层铺不铺得开）
+  allX.sort((a, b) => a - b);
+  const qx = (k) => (allX.length ? allX[Math.min(allX.length - 1, Math.floor(k * allX.length))].toFixed(2) : '-');
+  const n = Math.max(1, tot.dropped);
+  console.log(`  坡上：每枚腾空 ${(tot.hops / n).toFixed(2)} 次、横向换向 ${(tot.turns / n).toFixed(2)} 次、待 ${(tot.slopeT / n).toFixed(2)} 秒；出沟口 x 的 p10/p50/p90 ${qx(0.1)}/${qx(0.5)}/${qx(0.9)}`);
 }
 
 // ---------------- 靶子 ----------------
