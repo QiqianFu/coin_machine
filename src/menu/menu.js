@@ -39,7 +39,7 @@ const ICON = {
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
-function cardHtml(l, last) {
+function cardHtml(l) {
   const shot = SHOTS[l.id];
   const img = shot
     ? `<img src="${shot}" alt="" draggable="false" decoding="async" />`
@@ -47,21 +47,17 @@ function cardHtml(l, last) {
   return `
     <li class="mm-slot">
       <button type="button" class="mm-card" role="option" aria-selected="false" data-id="${l.id}"
-        style="--accent:${l.accent};--accent2:${l.accent2}" aria-label="第 ${l.id} 关 ${esc(l.name)}：${esc(l.tagline)}">
-        <span class="mm-thumb">${img}<span class="mm-theme">${esc(l.theme)}</span>${
-          l.id === last ? '<span class="mm-last">上次玩到</span>' : ''
-        }</span>
+        style="--accent:${l.accent};--accent2:${l.accent2}" aria-label="第 ${l.id} 关 ${esc(l.name)}">
+        <span class="mm-thumb">${img}</span>
         <span class="mm-info">
           <span class="mm-lv">LEVEL ${l.id}</span>
           <span class="mm-name">${esc(l.name)}</span>
-          <span class="mm-en">${esc(l.en)}</span>
-          <span class="mm-line">${esc(l.tagline)}</span>
         </span>
       </button>
     </li>`;
 }
 
-function template(last) {
+function template() {
   // 背景上飘几枚金币（纯装饰，减少动效时不动）
   const coins = Array.from({ length: 9 }, (_, i) => `<i class="coin" style="--i:${i}"></i>`).join('');
   return `
@@ -73,13 +69,12 @@ function template(last) {
     <header class="mm-title">
       <span class="mm-bulbs" aria-hidden="true"></span>
       <h1><span class="mm-logo">推币机</span><span class="mm-sub">COIN PUSHER</span></h1>
-      <p class="mm-tag">六台主题推币机 · 台面上每一枚硬币都是真物理</p>
     </header>
 
     <section class="mm-select" aria-label="选择关卡">
       <button type="button" class="mm-arrow prev" aria-label="上一关" title="上一关（←）">${ICON.prev}</button>
       <div class="mm-viewport">
-        <ol class="mm-track" role="listbox" aria-label="关卡">${MENU_LEVELS.map((l) => cardHtml(l, last)).join('')}</ol>
+        <ol class="mm-track" role="listbox" aria-label="关卡">${MENU_LEVELS.map((l) => cardHtml(l)).join('')}</ol>
       </div>
       <button type="button" class="mm-arrow next" aria-label="下一关" title="下一关（→）">${ICON.next}</button>
     </section>
@@ -88,12 +83,11 @@ function template(last) {
     <nav class="mm-actions" aria-label="主菜单">
       <button type="button" class="mm-round" id="mm-open-settings" aria-haspopup="dialog">${ICON.gear}<span>设置</span></button>
       <button type="button" class="mm-start" id="mm-start">
-        <span class="mm-start-ico">${ICON.play}</span>
-        <span class="mm-start-txt"><b>开始游戏</b><small id="mm-start-sub"></small></span>
+        <span class="mm-coin">${ICON.play}</span>
+        <span>开始游戏</span>
       </button>
       <button type="button" class="mm-round" id="mm-open-about" aria-haspopup="dialog">${ICON.info}<span>关于</span></button>
     </nav>
-    <p class="mm-keys" aria-hidden="true"><kbd>←</kbd><kbd>→</kbd> 选关　<kbd>Enter</kbd> 开始</p>
   </main>
 
   <div class="mm-modal" id="mm-settings" hidden>
@@ -143,7 +137,7 @@ export function showMenu() {
   const root = document.createElement('div');
   root.id = 'menu';
   root.className = 'mm';
-  root.innerHTML = template(last);
+  root.innerHTML = template();
   document.body.appendChild(root);
 
   const $ = (sel) => root.querySelector(sel);
@@ -207,7 +201,7 @@ export function showMenu() {
     $('.mm-arrow.next').disabled = i === cards.length - 1;
     root.style.setProperty('--accent', l.accent);
     root.style.setProperty('--accent2', l.accent2);
-    $('#mm-start-sub').textContent = `LEVEL ${l.id} · ${l.name}`;
+    $('#mm-start').setAttribute('aria-label', `开始游戏：第 ${l.id} 关 ${l.name}`);
     center(instant);
     if (changed || instant) setBg(l, instant);
   };

@@ -169,14 +169,6 @@
     0 0 22px var(--accent);
 }
 
-.mm-tag {
-  margin: 12px 0 0;
-  font-size: 13px;
-  letter-spacing: 0.12em;
-  color: rgba(246, 241, 255, 0.72);
-  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6);
-}
-
 /* ---------- 选关 ---------- */
 
 .mm-select {
@@ -317,32 +309,6 @@
   color: rgba(255, 255, 255, 0.7);
 }
 
-.mm-theme,
-.mm-last {
-  position: absolute;
-  top: 8px;
-  padding: 3px 8px 4px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  line-height: 1;
-}
-
-.mm-theme {
-  left: 8px;
-  color: #1a0c00;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--accent2) 60%, #fff), var(--accent2));
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
-}
-
-.mm-last {
-  right: 8px;
-  color: #fff;
-  background: rgba(7, 6, 15, 0.7);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
-}
-
 .mm-info {
   display: flex;
   flex-direction: column;
@@ -367,30 +333,6 @@
   font-weight: 900;
   letter-spacing: 0.04em;
   color: #fff;
-}
-
-.mm-en {
-  margin-top: -2px;
-  font-family: var(--font-num);
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.22em;
-  color: rgba(246, 241, 255, 0.5);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.mm-line {
-  margin-top: 4px;
-  min-height: 2.9em;
-  font-size: 12.5px;
-  line-height: 1.45;
-  color: rgba(246, 241, 255, 0.78);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
 }
 
 .mm-arrow {
@@ -476,12 +418,12 @@
 
 .mm-actions {
   display: flex;
-  align-items: flex-start;
+  align-items: flex-end;
   justify-content: center;
-  gap: clamp(14px, 3vw, 34px);
+  gap: clamp(22px, 5vw, 46px);
   width: 100%;
   max-width: 520px;
-  margin-top: 10px;
+  margin-top: 14px;
 }
 
 .mm-round {
@@ -540,117 +482,144 @@
 }
 
 .mm-round:focus-visible svg,
-.mm-start:focus-visible {
+.mm-start:focus-visible .mm-coin {
   outline: 2px solid #fff;
-  outline-offset: 3px;
+  outline-offset: 4px;
 }
 
+/* 开始游戏：一枚大金币（推币机的主角），币面上压着播放三角；按下去真的往下沉 */
 .mm-start {
-  flex: 0 1 270px;
-  min-width: 0;
+  flex: none;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 12px;
-  height: 66px;
-  padding: 0 22px 0 9px;
+  gap: 14px;
+  padding: 0;
   border: 0;
-  border-radius: 999px;
+  background: none;
   cursor: pointer;
-  color: #3a1500;
-  background: linear-gradient(180deg, #fff3b0, #ffc93f 50%, #ff9a2e);
-  box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.75),
-    inset 0 -3px 0 rgba(150, 60, 0, 0.4),
-    0 0 0 3px rgba(255, 255, 255, 0.08),
-    0 10px 26px rgba(0, 0, 0, 0.45),
-    0 0 30px color-mix(in srgb, var(--accent2) 55%, transparent);
-  animation: mm-glow 2.4s ease-in-out infinite;
-  transition:
-    transform 0.1s,
-    filter 0.15s;
-}
-
-@keyframes mm-glow {
-  50% {
-    box-shadow:
-      inset 0 2px 0 rgba(255, 255, 255, 0.75),
-      inset 0 -3px 0 rgba(150, 60, 0, 0.4),
-      0 0 0 6px color-mix(in srgb, var(--accent) 22%, transparent),
-      0 10px 26px rgba(0, 0, 0, 0.45),
-      0 0 46px color-mix(in srgb, var(--accent) 70%, transparent);
-  }
-}
-
-.mm-start:hover {
-  filter: brightness(1.07);
-}
-
-.mm-start:active {
-  transform: translateY(1px) scale(0.98);
+  color: #ffe9a6;
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 0.32em;
+  text-indent: 0.32em;
+  text-shadow:
+    0 1px 0 rgba(90, 40, 0, 0.8),
+    0 0 14px color-mix(in srgb, var(--accent2) 55%, transparent);
 }
 
 .mm-start:focus {
   outline: none;
 }
 
-.mm-start-ico {
-  flex: none;
+.mm-coin {
+  --d: 104px; /* 金币直径 */
+  --edge: #8a5200; /* 币的侧边（厚度） */
+  position: relative;
   display: grid;
   place-items: center;
-  width: 48px;
-  height: 48px;
+  width: var(--d);
+  height: var(--d);
   border-radius: 50%;
-  color: #fff;
-  background: radial-gradient(circle at 35% 30%, #ff8ad8, #ff3fb4 45%, #b0127a);
-  box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.45),
-    0 2px 6px rgba(120, 20, 60, 0.45);
-}
-
-.mm-start-ico svg {
-  width: 24px;
-  height: 24px;
-  margin-left: 3px;
-}
-
-.mm-start-txt {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  line-height: 1.1;
-}
-
-.mm-start-txt b {
-  font-size: 22px;
-  font-weight: 900;
-  letter-spacing: 0.14em;
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.5);
-  white-space: nowrap;
-}
-
-.mm-start-txt small {
-  max-width: 100%;
-  margin-top: 3px;
-  font-family: var(--font-num);
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  color: rgba(58, 21, 0, 0.7);
-  white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
+  /* 外圈：币边的齿纹 */
+  background: repeating-conic-gradient(#b87708 0 2.5deg, #ffdc6a 2.5deg 5deg);
+  box-shadow:
+    0 7px 0 var(--edge),
+    0 8px 0 1px rgba(0, 0, 0, 0.35),
+    0 18px 28px rgba(0, 0, 0, 0.5),
+    0 0 34px color-mix(in srgb, var(--accent) 55%, transparent);
+  animation: mm-glow 2.6s ease-in-out infinite;
+  transition:
+    transform 0.09s,
+    box-shadow 0.09s,
+    filter 0.15s;
 }
 
-.mm-keys {
-  margin: 12px 0 0;
-  font-size: 11.5px;
-  letter-spacing: 0.06em;
-  color: rgba(246, 241, 255, 0.5);
+@keyframes mm-glow {
+  50% {
+    box-shadow:
+      0 7px 0 var(--edge),
+      0 8px 0 1px rgba(0, 0, 0, 0.35),
+      0 18px 28px rgba(0, 0, 0, 0.5),
+      0 0 0 7px color-mix(in srgb, var(--accent) 20%, transparent),
+      0 0 54px color-mix(in srgb, var(--accent) 80%, transparent);
+  }
 }
 
-.mm-keys kbd {
-  font-size: 0.85em;
+/* 币面：凸起的边圈 + 凹下去的中心 */
+.mm-coin::before {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 36% 26%, #fff8cf, #ffd95a 34%, #f3ab1f 70%, #c98209);
+  box-shadow:
+    inset 0 0 0 2px rgba(255, 255, 255, 0.55),
+    inset 0 0 0 9px #f7b92e,
+    inset 0 0 0 10.5px rgba(140, 78, 0, 0.55),
+    inset 0 5px 10px 10px rgba(150, 84, 0, 0.28),
+    0 0 0 1px rgba(120, 66, 0, 0.6);
+}
+
+/* 扫过币面的一道高光 */
+.mm-coin::after {
+  content: '';
+  position: absolute;
+  inset: -20% -60%;
+  background: linear-gradient(
+    105deg,
+    transparent 42%,
+    rgba(255, 255, 255, 0.75) 49%,
+    rgba(255, 255, 255, 0.15) 54%,
+    transparent 60%
+  );
+  transform: translateX(-70%);
+  animation: mm-shine 3.4s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes mm-shine {
+  0%,
+  55% {
+    transform: translateX(-70%);
+  }
+  85%,
+  100% {
+    transform: translateX(70%);
+  }
+}
+
+/* 压在币面上的播放三角：深金色，下沿一道亮边 */
+.mm-coin svg {
+  position: relative;
+  width: 42%;
+  height: 42%;
+  margin-left: 6%;
+  color: #7c4300;
+  filter: drop-shadow(0 1.5px 0 rgba(255, 244, 190, 0.85)) drop-shadow(0 -1px 0 rgba(90, 44, 0, 0.5));
+}
+
+.mm-start:hover .mm-coin {
+  transform: translateY(-3px);
+  filter: brightness(1.08);
+  box-shadow:
+    0 10px 0 var(--edge),
+    0 11px 0 1px rgba(0, 0, 0, 0.35),
+    0 22px 30px rgba(0, 0, 0, 0.5),
+    0 0 48px color-mix(in srgb, var(--accent) 75%, transparent);
+  animation: none;
+}
+
+.mm-start:active .mm-coin {
+  transform: translateY(5px);
+  filter: brightness(0.97);
+  box-shadow:
+    0 2px 0 var(--edge),
+    0 3px 0 1px rgba(0, 0, 0, 0.35),
+    0 8px 14px rgba(0, 0, 0, 0.5),
+    0 0 30px color-mix(in srgb, var(--accent) 70%, transparent);
+  animation: none;
 }
 
 /* ---------- 弹窗：设置 / 关于 ---------- */
@@ -933,10 +902,6 @@
   .mm-arrow {
     display: none;
   }
-  .mm-tag {
-    font-size: 12px;
-    letter-spacing: 0.06em;
-  }
   .mm-logo {
     font-size: clamp(46px, 15vw, 72px);
   }
@@ -944,18 +909,8 @@
     letter-spacing: 0.5em;
     text-indent: 0.5em;
   }
-  .mm-start {
-    height: 60px;
-    gap: 10px;
-    padding-right: 16px;
-  }
-  .mm-start-ico {
-    width: 44px;
-    height: 44px;
-  }
-  .mm-start-txt b {
-    font-size: 19px;
-    letter-spacing: 0.1em;
+  .mm-coin {
+    --d: 92px;
   }
   .mm-round svg {
     padding: 13px;
@@ -970,9 +925,7 @@
   .mm-title {
     margin-top: 0;
   }
-  .mm-bulbs,
-  .mm-tag,
-  .mm-keys {
+  .mm-bulbs {
     display: none;
   }
   .mm-logo {
@@ -984,25 +937,15 @@
   .mm-viewport {
     padding: 10px 0 8px;
   }
-  .mm-line {
-    display: none;
-  }
   .mm-start {
-    height: 54px;
+    gap: 10px;
+    font-size: 13px;
   }
-  .mm-start-ico {
-    width: 40px;
-    height: 40px;
+  .mm-coin {
+    --d: 68px;
   }
   .mm-round svg {
     padding: 11px;
-  }
-}
-
-/* 触屏：没有键盘，不显示按键提示 */
-@media (hover: none) {
-  .mm-keys {
-    display: none;
   }
 }
 
@@ -1020,7 +963,8 @@
   }
   .mm-bulbs,
   .mm-card.on,
-  .mm-start,
+  .mm-coin,
+  .mm-coin::after,
   .mm-sheet,
   .mm-sheet::before,
   .mm-modal {
