@@ -9,8 +9,8 @@
 //                 核心机身的换皮（砂岩 / 木头）、显示器的广告牌、终极大奖三件套的换皮（第一帧做）。
 // 性能：不动的零件按材质合并（Parts），灯泡一组点精灵，火车每节车厢一个合并网格，气球一个 InstancedMesh（奖品标签画在气球的着色器里）。
 import * as THREE from 'three';
-import { Parts, merge, box, cyl, rod, ring, ball, quad, TAU, DEG } from '../m5/kit.js';
-import { buildLandscape } from './landscape.js';
+import { Parts, merge, box, cyl, rod, ring, ball, quad, lathe, TAU, DEG } from '../m5/kit.js';
+import { buildLandscape, triplanar } from './landscape.js';
 import {
   chain,
   sagChain,
@@ -29,9 +29,12 @@ import {
 } from './props.js';
 import { HOPPER, GOLD_HOPPER, TANK } from './train.js';
 import { TARGET_SHAPES } from './targets.js';
+import { locoArt, hopperArt, tankArt } from './trainArt.js';
+import { spokedWheel, woodUV } from './artkit.js';
 import { woodTexture, rockGrainTexture, bullseyeTexture, panTexture, cactusTexture, balloonAtlas, balloonColor, signTexture, dotSprite, puffSprite, sockTexture, shopSign, galleryTexture, galleryLampU } from './art.js';
 import { createRocks } from '../../scenery/rocks.js';
 import { createCacti } from '../../scenery/cactus.js';
+import { barrel, crate, mineCart, sluice, pickaxe, deadTree, fence, lanternPost, campfire, wagonWheel, tent } from './western.js';
 import { loadPerfMode } from '../../perf.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -159,16 +162,26 @@ export function createM6View(ctx) {
     iron: std({ color: 0x3a3634, roughness: 0.55, metalness: 0.75 }),
     steel: std({ color: 0x9a9894, roughness: 0.35, metalness: 0.9 }),
     brass: std({ color: 0xd8a040, roughness: 0.3, metalness: 1.0 }),
-    stone: std({ color: 0x9a6248, map: grain, roughness: 0.9, metalness: 0 }),
+    stone: triplanar(std({ color: 0x9a6248, map: grain, roughness: 0.9, metalness: 0 }), 0.45, 'm6tri-stone'),
     tunnel: new THREE.MeshBasicMaterial({ color: 0x050302, side: THREE.BackSide }),
     wire: std({ color: 0x1a1410, roughness: 0.9 }),
     red: std({ color: 0xb8282a, roughness: 0.45, metalness: 0.3 }),
     black: std({ color: 0x161412, roughness: 0.5, metalness: 0.6 }),
     lamp: lit(0xffc870),
+    glassDark: std({ color: 0x1a1410, roughness: 0.15, metalness: 0.6, emissive: 0x3a2008, emissiveIntensity: 0.6 }),
+    shutter: std({ map: woodTexture('light'), color: 0x5a8a6a, roughness: 0.75 }),
+    canvas: std({ color: 0xe8dcc0, roughness: 0.9, side: THREE.DoubleSide }),
+    gold: std({ color: 0xffc848, roughness: 0.25, metalness: 1.0, emissive: 0x6a4000, emissiveIntensity: 0.4 }),
     glowRed: lit(0xff5a2a),
   };
 
   const parts = new Parts();
+  // 美术轮：木头零件的 UV 按世界尺寸重排（木纹顺着零件的长边、板宽固定），原来每个盒子每个面都是整张贴图、长梁上的木纹被拉成一条条
+  {
+    const WOOD = new Set(['wood', 'woodDark', 'woodLight', 'shutter']);
+    const add0 = parts.add.bind(parts);
+    parts.add = (key, ...geos) => add0(key, ...(WOOD.has(key) ? geos.map((g) => woodUV(g, 0.9)) : geos));
+  }
   const bulbs = [];
   const P = { parts, bulbs, sim, cfg, land };
 
@@ -263,30 +276,130 @@ export function createM6View(ctx) {
     }
   }
 
-  // ================= 景物：仙人掌、红砂岩、风滚草 =================
+  // ================= 景物（美术轮）：沿崖脚 / 崖顶撒红砂岩（盖住地形的接缝、打碎直线的轮廓）、几座石柱（hoodoo）、
+  // 仙人掌、淘金营地（帐篷、篝火、矿车、淘金槽、木桶木箱、栅栏、提灯、枯树）。都没有碰撞体，都在硬币碰不到的地方 =================
+  const fireSpots = [];
+  const lanternSpots = [];
   {
-    const ground = (x, z) => land.H(x, z);
+    const H = (x, z) => land.H(x, z);
+    const E = land.edges;
+    const slope = (x, z) => Math.hypot(H(x + 0.3, z) - H(x - 0.3, z), H(x, z + 0.3) - H(x, z - 0.3)) / 0.6;
+    let a = 11;
+    const r = () => ((a = (a * 1664525 + 1013904223) >>> 0) / 4294967296);
+    const rocks = [];
+    const skip = (x, z) =>
+      // 气球轮的井架脚、发射架、广告牌、银行门廊、栈桥两头、靶子轨道的崖顶锚点、矿槽口
+      (x > -14.2 && x < -7.4 && z > -3.6 && z < 0.6) ||
+      (x > -19.2 && x < -15.8 && z > -2.6 && z < -0.4) ||
+      (x > 7.6 && x < 11.8 && z > -6.4 && z < -3.6) ||
+      (x > 6 && x < 12.4 && z > -11.6 && z < -6.6) ||
+      (Math.abs(x) < 9.5 && z > -14.2 && z < -8.2 && Math.abs(x) > E.XO) ||
+      // 营地（右下）、淘金槽 / 枯树（左下）
+      (x > 8 && x < 17.5 && z > 1.4 && z < 8.5) ||
+      (x > -15.2 && x < -7.4 && z > 4.8 && z < 8.2);
+    const put = (x, z, s, sink = 0.35, extra = {}) => {
+      if (skip(x, z)) return;
+      rocks.push({ x, z, size: s, sink, ...extra });
+    };
+    // 左右平顶山的崖脚（碎石坡上）和崖顶边
+    for (const side of [-1, 1]) {
+      for (let ax = E.XO + 2.2; ax < 23; ax += 1.0 + r() * 0.9) {
+        const x = side * ax;
+        const zc = E.mesa(side, x);
+        put(x, zc + E.MESA_W * (0.75 + r() * 0.35), 0.45 + r() * 0.75);
+        if (r() < 0.45) put(x + (r() - 0.5), zc + E.MESA_W * (0.95 + r() * 0.4), 0.3 + r() * 0.35);
+        if (r() < 0.3) put(x, zc - 0.35 - r() * 0.5, 0.5 + r() * 0.5, 0.5);
+      }
+    }
+    // 左边台地 → 低台的崖脚、低台前沿；右边台地前沿的坡上
+    for (let ax = E.XO + 1.0; ax < 23; ax += 1.1 + r() * 0.9) {
+      const x = -ax;
+      put(x, E.bench(x) + E.TER_W * (0.8 + r() * 0.3), 0.4 + r() * 0.6);
+      if (r() < 0.6) put(x + (r() - 0.5), E.front(-1, x) + 0.4 + r() * 1.2, 0.35 + r() * 0.55);
+    }
+    for (let x = E.XO + 1.2; x < 23; x += 1.2 + r() * 0.9) {
+      put(x, E.front(1, x) + 1.0 + r() * 2.6, 0.35 + r() * 0.7);
+      if (r() < 0.4) put(x, E.front(1, x) - 0.2, 0.4 + r() * 0.5, 0.45);
+    }
+    // 低台 / 台地前面那道坡的坡脚：大一点的落石，把一整片光坡打碎
+    for (let x = -E.XO - 1.2; x > -22; x -= 1.1 + r() * 1.0) {
+      put(x, E.front(-1, x) + 4.5 * (0.55 + r() * 0.45), 0.5 + r() * 0.8);
+      if (r() < 0.5) put(x + (r() - 0.5) * 0.8, E.front(-1, x) + 4.5 * (0.2 + r() * 0.3), 0.35 + r() * 0.4);
+    }
+    for (let x = E.XO + 1.4; x < 22; x += 1.1 + r() * 1.0) put(x, E.front(1, x) + 5.0 * (0.75 + r() * 0.35), 0.45 + r() * 0.75);
+    // 峡谷两边的崖顶（栈桥、靶子轨道、银行那一段除外）
+    for (const side of [-1, 1]) {
+      for (let z = -15.6; z < -3.8; z += 0.8 + r() * 0.7) {
+        if (z > -14.2 && z < -7.0) continue;
+        put(side * (E.XO + 2.6 + r() * 1.4), z, 0.4 + r() * 0.5, 0.45);
+      }
+    }
+    // 靶子轨道拉杆在崖顶的锚墩：脚下一圈石头
+    for (const tr of targets.tracks) for (const st of tr.stays) for (const [dx, dz, s] of [[0.55, 0.35, 0.5], [-0.5, -0.4, 0.45], [0.1, -0.6, 0.4]]) rocks.push({ x: st.b.x + dx, z: tr.z + dz, size: s, sink: 0.4 });
+    // 矿洞口外面包的石块上面压几块大石头（从后面 / 上面看不是一个方盒子）
+    for (const [x, z, s] of [[-2.1, -17.1, 1.25], [2.1, -17.2, 1.3], [0.2, -17.9, 1.5], [-3.1, -16.8, 0.9], [3.2, -16.9, 0.95], [-1.0, -18.6, 1.1], [1.4, -18.7, 1.0]]) rocks.push({ x, z, size: s, sink: 0.55 });
+    // 石柱（hoodoo）：几块一层层摞起来，顶上一块扁的「帽子」
+    const hoodoo = (x, z, h) => {
+      let y = H(x, z) - 0.3;
+      const n = Math.round(h / 0.9);
+      for (let k = 0; k < n; k++) {
+        const s = 0.75 - k * 0.06 + r() * 0.1;
+        rocks.push({ x: x + (r() - 0.5) * 0.12, z: z + (r() - 0.5) * 0.12, y, size: s, squash: 1.25 });
+        y += s * 1.05;
+      }
+      rocks.push({ x, z, y: y - 0.1, size: 0.95, squash: 0.45 });
+    };
+    hoodoo(-23.5, -1.0, 3.6);
+    hoodoo(-21.8, 0.4, 2.4);
+    hoodoo(-19.5, -6.2, 2.8);
+    hoodoo(16.5, -5.2, 3.2);
+    hoodoo(18.2, -4.6, 2.0);
+    hoodoo(-17.5, -15.5, 2.6);
+    hoodoo(19.5, -14.8, 3.0);
+    const rk = createRocks({ items: rocks, ground: H, kind: 'redrock', quality, seed: 4 });
+    root.add(rk.mesh);
+
+    // 仙人掌（原来的位置里落在陡坡上的跳过）+ 营地边上补几棵
     const items = [];
     const spots = [
       [-13.2, -9.5, 3.2, 2], [-14.5, -1.5, 2.6, 1], [-17, -9, 3.6, 3], [-10.5, -19, 2.8, 2], [-20, -15, 3.2, 2],
       [11.5, -1.6, 2.8, 2], [14.5, -3.5, 3.4, 3], [17.5, -11, 3.0, 1], [13, -17, 2.6, 2], [21, -6, 3.0, 2],
       [-8.5, 1.5, 2.2, 1], [9, 2.0, 2.4, 2], [-24, 2, 3.5, 2], [25, 1, 3.2, 3], [-6.5, -24, 2.6, 1], [6, -24.5, 3.0, 2],
+      [-20.5, 2.2, 2.8, 2], [15.5, 5.5, 2.6, 2], [-15.5, 6.5, 3.0, 3], [19, 1.5, 2.2, 1],
     ];
-    for (const [x, z, h, a] of spots) items.push({ x, z, height: h, arms: a });
-    for (const [x, z] of [[-9.5, -2.0], [10.5, -0.5], [-12.5, 0.5], [12.6, -6.8], [-15.8, -12.5], [16, -15]]) items.push({ x, z, kind: 'barrel', height: 0.55 });
-    const cacti = createCacti({ items, ground, quality, seed: 6 });
+    for (const [x, z, h, arms] of spots) if (!skip(x, z) && slope(x, z) < 0.55) items.push({ x, z, height: h, arms });
+    for (const [x, z] of [[-9.5, -2.0], [10.5, -0.5], [-12.5, 0.5], [12.6, -6.8], [-15.8, -12.5], [16, -15], [-19.6, 1.2], [14.2, 4.6], [-7.6, 3.8]]) if (!skip(x, z) && slope(x, z) < 0.6) items.push({ x, z, kind: 'barrel', height: 0.55 });
+    const cacti = createCacti({ items, ground: H, quality, seed: 6 });
     root.add(cacti.mesh);
-    // 红砂岩：台地边上、山脚、沟头台地上，成簇
-    const rocks = [];
-    let a = 11;
-    const r = () => ((a = (a * 1664525 + 1013904223) >>> 0) / 4294967296);
-    const clusters = [[-8.0, -3.0], [8.4, -2.2], [-11.5, -2.4], [14.5, -3.0], [-7.5, -18], [7.2, -18.5], [-16, -20], [18, -20], [-6.8, 3.5], [7.6, 3.0], [-19, -2], [19, -1]];
-    for (const [cx, cz] of clusters) {
-      const n = 3 + Math.floor(r() * 3);
-      for (let k = 0; k < n; k++) rocks.push({ x: cx + (r() - 0.5) * 2.4, z: cz + (r() - 0.5) * 2.0, size: 0.35 + r() * 0.75, sink: 0.35 });
-    }
-    const rk = createRocks({ items: rocks, ground, kind: 'redrock', quality, seed: 4 });
-    root.add(rk.mesh);
+
+    // 淘金营地：右下（推币机右边的沙地上）
+    tent(parts, H, 13.2, 3.6, { ry: -0.5 });
+    fireSpots.push(campfire(parts, H, 10.6, 5.2));
+    crate(parts, H, 11.4, 2.4, { ry: 0.3, stack: 2 });
+    crate(parts, H, 12.1, 2.0, { ry: -0.2 });
+    barrel(parts, H, 9.6, 3.4, { ry: 0.2 });
+    barrel(parts, H, 9.0, 3.9, { ry: 1.0, tipped: true });
+    mineCart(parts, H, 15.6, 7.2, { ry: -0.25, track: 5 });
+    pickaxe(parts, H, 12.6, 5.8, 0.6);
+    lanternSpots.push(lanternPost(parts, H, 8.6, 4.8, -0.4));
+    wagonWheel(parts, H, 16.6, 3.0, 0.9);
+    // 左下：淘金槽、栅栏、枯树、提灯
+    sluice(parts, H, -10.6, 6.2, { ry: 0.12, len: 3.4 });
+    // 栅栏沿着低台的前沿（不顺着陡坡往下走）
+    fence(parts, H, [[-6.8, 1.2], [-9.6, 1.9], [-13.2, 1.6], [-16.8, 2.1], [-19.6, 1.8]], { step: 1.3, seed: 5 });
+    deadTree(parts, H, -14.4, 6.8, { h: 3.4, seed: 3 });
+    deadTree(parts, H, 18.6, -2.2, { h: 3.0, seed: 8 });
+    deadTree(parts, H, -21.6, -7.5, { h: 2.8, seed: 12 });
+    barrel(parts, H, -8.0, 6.9, { ry: 0.4 });
+    crate(parts, H, -13.0, 7.6, { ry: 0.5 });
+    lanternSpots.push(lanternPost(parts, H, -8.2, 3.9, Math.PI));
+    // 低台上（气球轮的左边）：发射架旁边的火药箱、木桶
+    crate(parts, H, -20.2, -0.4, { ry: 0.2, s: 0.5, stack: 2 });
+    lanternSpots.push(lanternPost(parts, H, -15.4, 0.6, Math.PI * 0.75));
+    // 右边台地：广告牌旁边
+    barrel(parts, H, 12.4, -4.2, { ry: 0.1 });
+    crate(parts, H, 13.2, -4.8, { ry: -0.4, s: 0.5 });
+    for (const p of lanternSpots) bulbs.push({ x: p.x, y: p.y, z: p.z, group: 12 });
   }
 
   // ================= 合并不动的零件 =================
@@ -304,6 +417,11 @@ export function createM6View(ctx) {
     add('brass', mats.brass, { cast: true });
     add('stone', mats.stone, { cast: true, receive: true });
     add('tunnel', mats.tunnel);
+    add('gold', mats.gold);
+    add('glassDark', mats.glassDark);
+    add('shutter', mats.shutter, { receive: true });
+    add('canvas', mats.canvas, { cast: true, receive: true });
+    add('lamp', mats.lamp);
     add('wire', mats.wire);
   }
 
@@ -317,27 +435,103 @@ export function createM6View(ctx) {
   yawG.add(pitchG);
   let muzzleFlash;
   {
-    // 转台：铁座 + 黄铜圈（在平台面上），两片耳板夹着炮耳轴
+    // 美术轮：转盘（铁圈 + 黄铜圈 + 一圈螺栓，固定在平台上）→ 木炮架（随方向转：底板 + 两片阶梯形的侧板 + 铁箍 + 耳轴盖 + 四个小铁轮）
+    // → 青铜色的炮管（随俯角转：车床轮廓的炮身——炮尾球、加强箍、渐细的炮身、炮口的喇叭口，里面是黑的炮膛）
     const deckY = cannon.deck.y1 - cannon.pivot.y;
-    const seat = cyl(0.62, 0.72, deckY, deckY + 0.3, 20);
-    gun.add(new THREE.Mesh(seat, mats.iron));
-    const brassRing = new THREE.Mesh(new THREE.TorusGeometry(0.66, 0.045, 6, 28).rotateX(Math.PI / 2).translate(0, deckY + 0.3, 0), mats.brass);
-    gun.add(brassRing);
-    const yokeGeo = merge([box(-0.42, -0.32, deckY + 0.3, 0.12, -0.25, 0.25), box(0.32, 0.42, deckY + 0.3, 0.12, -0.25, 0.25), cyl(0.5, 0.55, deckY + 0.3, deckY + 0.42, 16)]);
-    const yoke = new THREE.Mesh(yokeGeo, mats.red);
-    yoke.castShadow = true;
-    yawG.add(yoke);
-    // 炮管：沿局部 +z，铁管 + 三道黄铜箍 + 喇叭口；后面一截炮尾（铁球）
+    const tt = [cyl(0.7, 0.74, deckY, deckY + 0.1, 28), cyl(0.5, 0.5, deckY + 0.1, deckY + 0.14, 24)];
+    gun.add(new THREE.Mesh(merge(tt), mats.iron));
+    const bolts = [];
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * TAU;
+      bolts.push(new THREE.CylinderGeometry(0.025, 0.025, 0.03, 6).translate(Math.cos(a) * 0.62, deckY + 0.11, Math.sin(a) * 0.62));
+    }
+    gun.add(new THREE.Mesh(merge([new THREE.TorusGeometry(0.71, 0.03, 6, 32).rotateX(Math.PI / 2).translate(0, deckY + 0.1, 0), ...bolts]), mats.brass));
+    // 炮架
+    const y0 = deckY + 0.14;
+    const carriageWood = [];
+    carriageWood.push(woodUV(box(-0.5, 0.5, y0, y0 + 0.12, -0.72, 0.5), 1.6));
+    // 侧板：从后往前阶梯形升高，耳轴在最高的那一级
+    const cheek = [
+      [-0.72, 0],
+      [0.5, 0],
+      [0.5, 0.82],
+      [0.32, 1.02],
+      [0.1, 1.02],
+      [-0.08, 0.84],
+      [-0.3, 0.84],
+      [-0.3, 0.6],
+      [-0.52, 0.6],
+      [-0.52, 0.38],
+      [-0.72, 0.38],
+    ];
+    for (const sx of [-1, 1]) {
+      const sh = new THREE.Shape();
+      cheek.forEach(([z, y], i) => (i ? sh.lineTo(z, y + y0 + 0.12 - 0.02) : sh.moveTo(z, y + y0 + 0.12 - 0.02)));
+      sh.closePath();
+      const g = new THREE.ExtrudeGeometry(sh, { depth: 0.1, bevelEnabled: false }).rotateY(-Math.PI / 2).translate(sx > 0 ? 0.43 : -0.33, 0, 0);
+      carriageWood.push(woodUV(g, 1.6));
+    }
+    const carriage = new THREE.Mesh(merge(carriageWood), mats.woodDark);
+    carriage.castShadow = true;
+    carriage.receiveShadow = true;
+    yawG.add(carriage);
+    const cIron = [];
+    for (const sx of [-1, 1]) {
+      const x = sx * 0.38;
+      // 侧板外面两道铁箍、耳轴盖（半圆的铁带 + 两颗螺栓）
+      for (const z of [-0.45, 0.28]) cIron.push(box(x - 0.065, x + 0.065, y0 + 0.1, y0 + 0.12 + (z > 0 ? 0.95 : 0.6), z - 0.03, z + 0.03));
+      cIron.push(new THREE.TorusGeometry(0.1, 0.03, 6, 12, Math.PI).rotateY(Math.PI / 2).translate(x, 0, 0));
+      // 小铁轮（炮架四角）
+      for (const z of [-0.6, 0.38]) cIron.push(new THREE.CylinderGeometry(0.1, 0.1, 0.06, 14).rotateZ(Math.PI / 2).translate(sx * 0.56, y0 + 0.08, z));
+    }
+    const carIron = new THREE.Mesh(merge(cIron), mats.iron);
+    carIron.castShadow = false;
+    yawG.add(carIron);
+    // 炮管（沿局部 +z）
     const len = cannon.barrel;
-    const barrel = new THREE.Mesh(merge([cyl(0.2, 0.26, -0.45, len - 0.12, 18).rotateX(Math.PI / 2), ball(0.28, 0, 0, -0.42, 14, 10)]), mats.black);
+    const prof = [
+      [0.0, -0.66],
+      [0.06, -0.64],
+      [0.075, -0.59],
+      [0.04, -0.55],
+      [0.05, -0.53],
+      [0.2, -0.5],
+      [0.27, -0.44],
+      [0.29, -0.36],
+      [0.32, -0.34],
+      [0.32, -0.26],
+      [0.29, -0.24],
+      [0.28, 0.12],
+      [0.3, 0.14],
+      [0.3, 0.2],
+      [0.26, 0.22],
+      [0.22, len - 0.24],
+      [0.235, len - 0.22],
+      [0.235, len - 0.17],
+      [0.22, len - 0.15],
+      [0.25, len - 0.07],
+      [0.27, len - 0.02],
+      [0.27, len],
+      [0.16, len],
+      [0.15, len - 0.5],
+      [0.0, len - 0.5],
+    ];
+    const barrelGeo = lathe(prof, 28).rotateX(Math.PI / 2);
+    const bronze = std({ color: 0x8a6a3a, roughness: 0.32, metalness: 0.9 });
+    const barrel = new THREE.Mesh(barrelGeo, bronze);
     barrel.castShadow = true;
     pitchG.add(barrel);
-    const bands = new THREE.Mesh(merge([0.0, 0.45, len - 0.2].map((z) => new THREE.TorusGeometry(0.235 - z * 0.03, 0.035, 6, 20).translate(0, 0, z)).concat([new THREE.TorusGeometry(0.22, 0.05, 8, 20).translate(0, 0, len - 0.06)])), mats.brass);
-    pitchG.add(bands);
-    const axle = new THREE.Mesh(rod(V(-0.45, 0, 0), V(0.45, 0, 0), 0.07, 10), mats.brass);
+    // 炮膛里面（黑）
+    const bore = new THREE.Mesh(new THREE.CircleGeometry(0.155, 18).translate(0, 0, len - 0.45), new THREE.MeshBasicMaterial({ color: 0x050302 }));
+    barrel.add(bore);
+    // 加强箍上的金边、炮身上一道「GOLD」字样的铭牌（一小块发光的金）
+    const bands = new THREE.Mesh(merge([new THREE.TorusGeometry(0.322, 0.018, 6, 28).translate(0, 0, -0.3), new THREE.TorusGeometry(0.302, 0.016, 6, 28).translate(0, 0, 0.17), new THREE.TorusGeometry(0.272, 0.02, 6, 28).translate(0, 0, len - 0.01)]), mats.brass);
+    barrel.add(bands);
+    // 耳轴（横穿炮身的短轴，搁在侧板顶上）
+    const axle = new THREE.Mesh(rod(V(-0.48, 0, 0), V(0.48, 0, 0), 0.075, 12), mats.iron);
     pitchG.add(axle);
     // 炮口里面一圈发光（打出一枚亮一下）
-    muzzleFlash = new THREE.Mesh(new THREE.CircleGeometry(0.17, 18).translate(0, 0, len - 0.04), lit(0xffb040, { transparent: true, opacity: 0.0, depthWrite: false }));
+    muzzleFlash = new THREE.Mesh(new THREE.CircleGeometry(0.155, 18).translate(0, 0, len - 0.03), lit(0xffb040, { transparent: true, opacity: 0.0, depthWrite: false }));
     pitchG.add(muzzleFlash);
   }
   // 瞄准虚线：不计风的弹道（一串金点，往前「流」），玩家看着它扫过靶子 / 矿斗的那一下开炮，自己按风向袋修正。
@@ -434,128 +628,115 @@ export function createM6View(ctx) {
     }
   }
 
-  // ================= 小火车 =================
+  // ================= 小火车（美术轮：trainArt.js 精修的车头 / 矿斗 / 水罐车，辐条车轮全车一个 InstancedMesh、会转） =================
   const trainCars = [];
   let headLight;
+  const wheelInst = []; // { tc, x, r, z, red }
+  let wheelMesh = null;
+  const rodMeshes = []; // 车头两侧的连杆（跟着动轮的曲柄转）
+  let locoCrank = null;
   {
-    const wheelGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.08, 14).rotateX(Math.PI / 2);
-    // 敞口矿斗（普通 / 金）：四壁 + 底板（木）、车架 + 铁箍 + 车轮（铁），尺寸按物理（HOPPER / GOLD_HOPPER）
-    const hopperGeos = (H) => ({
-      wood: merge([
-        box(-H.len / 2, H.len / 2, H.floorY - H.floorT, H.floorY, -H.wid / 2, H.wid / 2),
-        box(H.len / 2 - H.wallT, H.len / 2, H.floorY, H.floorY + H.wallH, -H.wid / 2, H.wid / 2),
-        box(-H.len / 2, -H.len / 2 + H.wallT, H.floorY, H.floorY + H.wallH, -H.wid / 2, H.wid / 2),
-        box(-H.len / 2 + H.wallT, H.len / 2 - H.wallT, H.floorY, H.floorY + H.wallH, H.wid / 2 - H.wallT, H.wid / 2),
-        box(-H.len / 2 + H.wallT, H.len / 2 - H.wallT, H.floorY, H.floorY + H.wallH, -H.wid / 2, -H.wid / 2 + H.wallT),
-      ]),
-      iron: merge([
-        box(-H.len / 2 + 0.12, H.len / 2 - 0.12, 0.06, H.floorY - H.floorT, -H.wid / 2 + 0.18, H.wid / 2 - 0.18), // 车架
-        ...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => box(sx * H.len / 2 - 0.03, sx * H.len / 2 + 0.03, H.floorY - 0.05, H.floorY + H.wallH, sz * H.wid / 2 - 0.03, sz * H.wid / 2 + 0.03))),
-        ...[-H.len * 0.31, H.len * 0.31].flatMap((x) => [-1, 1].map((sz) => wheelGeo.clone().translate(x, 0.2, sz * 0.47))),
-        box(H.len / 2, H.len / 2 + 0.15, 0.18, 0.26, -0.05, 0.05), // 车钩
-      ]),
-      // 上沿一圈（普通矿斗是铁，金矿斗是金）：进过币之后这一圈发光
-      rim: merge([
-        box(-H.len / 2 - 0.01, H.len / 2 + 0.01, H.floorY + H.wallH - 0.06, H.floorY + H.wallH + 0.02, -H.wid / 2 - 0.02, -H.wid / 2 + 0.03),
-        box(-H.len / 2 - 0.01, H.len / 2 + 0.01, H.floorY + H.wallH - 0.06, H.floorY + H.wallH + 0.02, H.wid / 2 - 0.03, H.wid / 2 + 0.02),
-        box(-H.len / 2 - 0.02, -H.len / 2 + 0.03, H.floorY + H.wallH - 0.06, H.floorY + H.wallH + 0.02, -H.wid / 2, H.wid / 2),
-        box(H.len / 2 - 0.03, H.len / 2 + 0.02, H.floorY + H.wallH - 0.06, H.floorY + H.wallH + 0.02, -H.wid / 2, H.wid / 2),
-      ]),
-    });
-    const hopG = hopperGeos(HOPPER);
-    const goldG = hopperGeos(GOLD_HOPPER);
-    // 金矿斗：斗里堆着金块（顶面一块发光的金色板），四角各一颗灯
-    const goldPile = merge([box(-GOLD_HOPPER.len / 2 + 0.1, GOLD_HOPPER.len / 2 - 0.1, GOLD_HOPPER.floorY, GOLD_HOPPER.floorY + 0.08, -GOLD_HOPPER.wid / 2 + 0.1, GOLD_HOPPER.wid / 2 - 0.1)]);
-    // 水罐车：车架 + 横躺的罐子（深绿铁皮 + 黄铜箍）+ 罐顶加水口 + 两头的梯子，罐身上写 WATER
-    const T = TANK;
-    const tankFrame = merge([
-      box(-T.len / 2 + 0.05, T.len / 2 - 0.05, 0.18, 0.42, -0.5, 0.5),
-      box(-T.len / 2 + 0.3, T.len / 2 - 0.3, 0.42, T.cy - 0.2, -0.28, 0.28),
-      ...[-T.len * 0.3, T.len * 0.3].flatMap((x) => [-1, 1].map((sz) => wheelGeo.clone().translate(x, 0.2, sz * 0.47))),
-      box(T.len / 2, T.len / 2 + 0.15, 0.18, 0.26, -0.05, 0.05),
-    ]);
-    const tankBody = new THREE.CapsuleGeometry(T.r, T.len - 2 * T.r - 0.04, 8, 24).rotateZ(Math.PI / 2).translate(0, T.cy, 0);
-    const tankBrass = merge([
-      ring(T.r + 0.01, 0.03, V(-T.len * 0.22, T.cy, 0), V(1, 0, 0), 24, 4),
-      ring(T.r + 0.01, 0.03, V(T.len * 0.22, T.cy, 0), V(1, 0, 0), 24, 4),
-      cyl(0.16, 0.16, T.cy + T.r - 0.06, T.cy + T.r + 0.14, 12),
-    ]);
-    const waterSign = shopSign('WATER', { w: 256, h: 80, ink: '#f4ead0', bg: '#1e3a2c' });
-    const tankSignGeo = new THREE.PlaneGeometry(0.9, 0.28);
+    const locoPaint = std({ color: 0x23503a, roughness: 0.38, metalness: 0.45 });
     const tankPaint = std({ color: 0x24483a, roughness: 0.4, metalness: 0.55 });
-    // 车头：锅炉 + 驾驶室 + 烟囱 + 排障器 + 车灯
-    const locoBody = merge([
-      cyl(0.36, 0.36, -0.3, 0.8, 18).rotateZ(-Math.PI / 2).translate(0.25, 0.78, 0),
-      box(-1.06, -0.3, 0.45, 1.5, -0.5, 0.5), // 驾驶室
-      box(-1.15, -0.2, 1.48, 1.58, -0.58, 0.58), // 驾驶室顶
-    ]);
-    const locoIron = merge([
-      box(-1.05, 1.05, 0.15, 0.45, -0.5, 0.5),
-      cyl(0.11, 0.11, 1.05, 1.64, 12).translate(0.65, 0, 0),
-      cyl(0.2, 0.12, 1.55, 1.75, 12).translate(0.65, 0, 0), // 喇叭形烟囱口
-      ...[-0.7, 0.0, 0.7].flatMap((x) => [-1, 1].map((sz) => new THREE.CylinderGeometry(x > 0.5 ? 0.22 : 0.27, x > 0.5 ? 0.22 : 0.27, 0.08, 16).rotateX(Math.PI / 2).translate(x, 0.27, sz * 0.47))),
-      ball(0.13, 1.08, 0.78, 0, 10, 8), // 锅炉前盖
-    ]);
-    const cow = new THREE.BufferGeometry();
-    {
-      const p = [1.05, 0.05, -0.55, 1.05, 0.45, -0.55, 1.38, 0.05, 0, 1.05, 0.45, 0.55, 1.05, 0.05, 0.55, 1.2, 0.4, 0];
-      cow.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
-      cow.setIndex([0, 1, 2, 1, 5, 2, 5, 3, 2, 3, 4, 2, 1, 3, 5]);
-      cow.computeVertexNormals();
-    }
-    const brassBits = merge([ring(0.37, 0.03, V(0.0, 0.78, 0), V(1, 0, 0), 20, 4), ring(0.37, 0.03, V(0.5, 0.78, 0), V(1, 0, 0), 20, 4), cyl(0.12, 0.12, 1.12, 1.32, 10).translate(-0.05, 0, 0)]);
-    const lampGeo = new THREE.CircleGeometry(0.12, 14).rotateY(Math.PI / 2).translate(1.15, 0.95, 0);
+    const redPaint = std({ color: 0xa82a22, roughness: 0.45, metalness: 0.3 });
+    const cabWood = std({ map: woodTexture('mid'), color: 0xb04a30, roughness: 0.7 });
+    const glassDark = new THREE.MeshBasicMaterial({ color: 0x0c0806 });
+    const lampMat = lit(0xfff0b0);
+    const goldTrim = std({ color: 0xffc040, roughness: 0.25, metalness: 1.0, emissive: 0x7a4a00, emissiveIntensity: 0.5 });
     const hopperRed = std({ map: woodTexture('mid'), color: 0xd07050, roughness: 0.8 });
-    const locoPaint = std({ color: 0x2a5a3a, roughness: 0.45, metalness: 0.4 });
+    const loco = locoArt();
+    const hopA = hopperArt(HOPPER, false);
+    const goldA = hopperArt(GOLD_HOPPER, true);
+    const tankA = tankArt(TANK);
+    const matOf = { paint: locoPaint, iron: mats.iron, brass: mats.brass, wood: cabWood, woodDark: mats.woodDark, red: redPaint, glass: glassDark, lamp: lampMat, gold: goldTrim };
+    // 上沿一圈（普通矿斗是铁，金矿斗是金）：进过币之后这一圈发光
+    const rimGeo = (H) =>
+      merge([
+        box(-H.len / 2 - 0.015, H.len / 2 + 0.015, H.floorY + H.wallH - 0.035, H.floorY + H.wallH + 0.025, -H.wid / 2 - 0.025, -H.wid / 2 + 0.03),
+        box(-H.len / 2 - 0.015, H.len / 2 + 0.015, H.floorY + H.wallH - 0.035, H.floorY + H.wallH + 0.025, H.wid / 2 - 0.03, H.wid / 2 + 0.025),
+        box(-H.len / 2 - 0.025, -H.len / 2 + 0.03, H.floorY + H.wallH - 0.035, H.floorY + H.wallH + 0.025, -H.wid / 2, H.wid / 2),
+        box(H.len / 2 - 0.03, H.len / 2 + 0.025, H.floorY + H.wallH - 0.035, H.floorY + H.wallH + 0.025, -H.wid / 2, H.wid / 2),
+      ]);
+    const hopRim = rimGeo(HOPPER);
+    const goldRim = rimGeo(GOLD_HOPPER);
+    const goldPile = merge([box(-GOLD_HOPPER.len / 2 + 0.1, GOLD_HOPPER.len / 2 - 0.1, GOLD_HOPPER.floorY, GOLD_HOPPER.floorY + 0.08, -GOLD_HOPPER.wid / 2 + 0.1, GOLD_HOPPER.wid / 2 - 0.1)]);
+    const waterSign = shopSign('WATER', { w: 256, h: 80, ink: '#f4ead0', bg: '#1e3a2c' });
+    // 罐身两侧的 WATER 牌（两块合成一个网格）
+    const tankSignGeo = merge([new THREE.PlaneGeometry(0.62, 0.2).translate(0.48, TANK.cy - 0.05, TANK.r + 0.03), new THREE.PlaneGeometry(0.62, 0.2).rotateY(Math.PI).translate(0.48, TANK.cy - 0.05, -TANK.r - 0.03)]);
+    const tankSignMat = new THREE.MeshBasicMaterial({ map: waterSign, toneMapped: false });
+    const addGeos = (grp, geos, body) => {
+      for (const [k, geo] of Object.entries(geos)) {
+        const m = new THREE.Mesh(geo, k === 'body' ? body : matOf[k]);
+        // 只让车身投影（小零件的影子看不出来，还每个都多一次阴影绘制）
+        m.castShadow = k === 'body' || k === 'paint' || k === 'wood';
+        m.receiveShadow = k === 'body' || k === 'paint' || k === 'wood';
+        grp.add(m);
+      }
+    };
     let nh = 0;
     for (const car of train.pool) {
       const grp = new THREE.Group();
       grp.visible = false;
       root.add(grp);
       let rimMat = null;
+      let woodMat = null;
+      const tc = { car, grp, rimMat: null, woodMat: null, flash: 0 };
+      let art;
       if (car.kind === 'hopper' || car.kind === 'gold') {
         const gold = car.kind === 'gold';
-        const G = gold ? goldG : hopG;
+        art = gold ? goldA : hopA;
         // 每节自己一份木头材质：进过币之后整节车厢发暖光（自发光）
-        const woodMat = (gold ? mats.woodDark : nh++ % 2 ? hopperRed : mats.wood).clone();
-        const w = new THREE.Mesh(G.wood, woodMat);
+        woodMat = (gold ? mats.woodDark : nh++ % 2 ? hopperRed : mats.wood).clone();
         woodMat.emissive = new THREE.Color(0);
-        w.castShadow = true;
-        w.receiveShadow = true;
-        // 上沿：普通矿斗平时是铁色、进了币变金色发光；金矿斗一直是金的、进了币更亮
+        addGeos(grp, art.geos, woodMat);
+        // 金矿斗的木头在 geos 里叫 woodDark：换成这节自己的材质（才能单独发光）
+        if (gold) for (const m of grp.children) if (m.material === mats.woodDark) m.material = woodMat;
         rimMat = gold ? lit(0xffc030) : std({ color: 0x3a3634, roughness: 0.5, metalness: 0.7, emissive: 0x000000 });
-        grp.add(w, new THREE.Mesh(G.iron, mats.iron), new THREE.Mesh(G.rim, rimMat));
+        grp.add(new THREE.Mesh(gold ? goldRim : hopRim, rimMat));
         if (gold) {
-          // 两侧中间各一块发光的金牌（镜头从侧面看车厢，一眼认得出）
           const H = GOLD_HOPPER;
-          grp.add(new THREE.Mesh(merge([-1, 1].map((sz) => box(-H.len * 0.3, H.len * 0.3, H.floorY + 0.08, H.floorY + H.wallH - 0.1, sz * H.wid / 2 - 0.02 + (sz > 0 ? 0 : -0.02), sz * H.wid / 2 + 0.02 + (sz > 0 ? 0.02 : 0)))), lit(0xffc838)));
+          // 两侧中间各一块发光的金牌（镜头从侧面看车厢，一眼认得出）
+          grp.add(new THREE.Mesh(merge([-1, 1].map((sz) => box(-H.len * 0.22, H.len * 0.22, H.floorY + 0.14, H.floorY + H.wallH - 0.16, sz * (H.wid / 2 + 0.016), sz * (H.wid / 2 + 0.036)))), lit(0xffc838)));
           grp.add(new THREE.Mesh(goldPile, lit(0xffd040)));
-          for (const sx of [-1, 1]) for (const sz of [-1, 1]) grp.add(new THREE.Mesh(ball(0.07, sx * (GOLD_HOPPER.len / 2), GOLD_HOPPER.floorY + GOLD_HOPPER.wallH + 0.08, sz * (GOLD_HOPPER.wid / 2), 8, 6), lit(0xfff0a0)));
+          for (const sx of [-1, 1]) for (const sz of [-1, 1]) grp.add(new THREE.Mesh(ball(0.07, sx * (H.len / 2), H.floorY + H.wallH + 0.08, sz * (H.wid / 2), 8, 6), lit(0xfff0a0)));
         }
       } else if (car.kind === 'tank') {
-        const b = new THREE.Mesh(tankBody, tankPaint);
-        b.castShadow = true;
-        grp.add(b, new THREE.Mesh(tankFrame, mats.iron), new THREE.Mesh(tankBrass, mats.brass));
-        const signMat = new THREE.MeshBasicMaterial({ map: waterSign, toneMapped: false });
-        for (const sz of [-1, 1]) {
-          const sg = new THREE.Mesh(tankSignGeo, signMat);
-          sg.position.set(0, T.cy, sz * (T.r + 0.012));
-          if (sz < 0) sg.rotation.y = Math.PI;
-          grp.add(sg);
-        }
+        art = tankA;
+        addGeos(grp, art.geos, null);
+        for (const m of grp.children) if (m.material === locoPaint) m.material = tankPaint;
+        grp.add(new THREE.Mesh(tankSignGeo, tankSignMat));
       } else {
-        const b = new THREE.Mesh(locoBody, locoPaint);
-        b.castShadow = true;
-        grp.add(b, new THREE.Mesh(locoIron, mats.black), new THREE.Mesh(cow, mats.red), new THREE.Mesh(brassBits, mats.brass));
-        const lamp = new THREE.Mesh(lampGeo, lit(0xfff0b0));
-        grp.add(lamp);
+        art = loco;
+        addGeos(grp, art.geos, null);
+        locoCrank = { tc, ...art.crank };
+        // 连杆（两侧各一根，连着两个动轮的曲柄销）
+        for (const s of [-1, 1]) {
+          const len = art.crank.xs[1] - art.crank.xs[0];
+          const m = new THREE.Mesh(merge([box(-0.04, len + 0.04, -0.025, 0.025, -0.015, 0.015), ball(0.035, 0, 0, 0, 8, 6), ball(0.035, len, 0, 0, 8, 6)]), mats.steel);
+          m.castShadow = false;
+          grp.add(m);
+          rodMeshes.push({ m, s });
+        }
         // 车灯的点光源不挂在车厢上：车厢出了隧道就藏起来，灯跟着藏的话场景里的灯数会变，着色器就得重新编译（卡一下）。
         // 灯一直在场景里，每帧挪到车头前面，火车在山里时亮度 0
         headLight = new THREE.PointLight(0xffd890, 0, 7, 1.6);
         root.add(headLight);
       }
-      trainCars.push({ car, grp, rimMat, woodMat: grp.children[0] && grp.children[0].material, flash: 0 });
+      for (const w of art.wheels) wheelInst.push({ tc, ...w });
+      tc.rimMat = rimMat;
+      tc.woodMat = woodMat;
+      trainCars.push(tc);
     }
+    // 全车的辐条车轮：一个 InstancedMesh（半径用缩放；统一一种带配重的几何）
+    const wg = spokedWheel(1, { w: 0.24, spokes: 8, counter: true, seg: 16 });
+    wheelMesh = new THREE.InstancedMesh(wg, std({ vertexColors: true, roughness: 0.5, metalness: 0.6 }), wheelInst.length);
+    wheelMesh.castShadow = true;
+    wheelMesh.frustumCulled = false;
+    const cRed = new THREE.Color(0xb83020);
+    const cIron = new THREE.Color(0x4a4440);
+    wheelInst.forEach((w, i) => wheelMesh.setColorAt(i, w.red ? cRed : cIron));
+    wheelMesh.instanceColor.needsUpdate = true;
+    root.add(wheelMesh);
   }
   // 烟（车头烟囱）、汽笛的白汽、沙尘、火箭拖尾：一组粒子（Points，大小 / 透明度按寿命变）
   const PUFF_N = 160;
@@ -695,8 +876,8 @@ export function createM6View(ctx) {
       root.add(m);
       flags.push({ m, base0: geo.attributes.position.array.slice() });
     };
-    if (bank) mk(bank.x1 - 0.2, bank.y1 + 1.55, bank.zf + 0.2, 1.3);
-    if (bank) mk(bank.x0 + 0.2, bank.y1 + 1.55, bank.zf + 0.2, 1.3);
+    if (bank) mk(bank.x1 - 0.1, bank.y1 + 0.85, bank.zf + 0.15, 0.9);
+    if (bank) mk(bank.x0 + 0.1, bank.y1 + 0.85, bank.zf + 0.15, 0.9);
     mk(-train.portalX - 0.5, train.deckY + 3.4, train.z - 1.3, 1.4);
     mk(train.portalX + 0.5, train.deckY + 3.4, train.z - 1.3, 1.4);
   }
@@ -720,7 +901,7 @@ export function createM6View(ctx) {
 
   // ================= 银行招牌 =================
   if (bank) {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(bank.sign.w * 0.82, bank.sign.w * 0.82 * 0.25), new THREE.MeshBasicMaterial({ map: shopSign('BANK'), toneMapped: false }));
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(bank.sign.w * 0.6, bank.sign.w * 0.6 * 0.25), new THREE.MeshBasicMaterial({ map: shopSign('BANK'), toneMapped: false }));
     m.position.set(bank.sign.x, bank.sign.y, bank.sign.z + 0.01);
     root.add(m);
   }
@@ -792,7 +973,7 @@ export function createM6View(ctx) {
           `#include <map_fragment>
           // label on the front of the balloon (local +z), atlas row 0 = normal, row 1 = super
           {
-            vec2 q = vLoc.xy * 0.62 + 0.5;
+            vec2 q = vLoc.xy * 0.56 + 0.5;
             float front = smoothstep(0.15, 0.35, vLoc.z);
             if (q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0 && front > 0.0) {
               float row = uSuper > 0.5 ? 0.0 : 0.5;
@@ -861,6 +1042,21 @@ export function createM6View(ctx) {
   const wheelLamp = new THREE.PointLight(0xffe0b0, 16, 16, 1.4);
   wheelLamp.position.set(rg.cx, rg.cy - 1, rg.z + 5);
   root.add(mineLamp, bankLamp, bridgeLamp, wheelLamp);
+  // 营地的篝火（美术轮）：一盏不投影的暖光 + 两片交叉的火苗（加法混合，每帧闪），火星和烟走粒子
+  const fireLight = new THREE.PointLight(0xff8a30, 7, 6.5, 1.6);
+  const flames = [];
+  {
+    const fg = merge([new THREE.ConeGeometry(0.22, 0.7, 8, 1, true).translate(0, 0.35, 0), new THREE.ConeGeometry(0.13, 0.5, 8, 1, true).translate(0.06, 0.25, 0.04)]);
+    const fm = lit(0xffa040, { transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+    for (const f of fireSpots) {
+      const m = new THREE.Mesh(fg, fm);
+      m.position.set(f.x, f.y - 0.3, f.z);
+      root.add(m);
+      flames.push(m);
+    }
+    if (fireSpots[0]) fireLight.position.set(fireSpots[0].x, fireSpots[0].y + 0.4, fireSpots[0].z);
+    root.add(fireLight);
+  }
   for (const p of base.lamps) {
     const m = new THREE.Mesh(ball(0.12, p.x, p.y, p.z, 10, 8), mats.lamp);
     root.add(m);
@@ -927,7 +1123,7 @@ export function createM6View(ctx) {
       // 发射架不进取景点：它在气球轮左下、贴着地，算进去的话左边界被它撑开，画面左上的 HUD 竖栏就压不下，会换成顶栏（少一截高度）
       // 第三轮：取景的顶由矿洞口招牌、银行招牌决定（气球轮挪到台地上之后它们是最高的）
       signTop,
-      ...(bank ? [V(bank.x0, bank.y1 + 1.6, bank.zf + 0.3), V(bank.x1, bank.y1 + 1.6, bank.zf + 0.3)] : []),
+      ...(bank ? [V(bank.x0, bank.top, bank.zf + 0.3), V(bank.x1, bank.top, bank.zf + 0.3)] : []),
     ],
     // 熄灯时（核心 view.setSpotlight）超级阶段聚光的东西：气球轮、发射架上的火箭
     get spotFocus() {
@@ -1086,20 +1282,53 @@ export function createM6View(ctx) {
           rimMat.emissive.setRGB(k, k * 0.72, k * 0.15);
         }
       }
+      // 车轮：按车厢的位置转（滚过的距离 / 半径），藏着的车厢的轮子缩成 0
+      for (let i = 0; i < wheelInst.length; i++) {
+        const w = wheelInst[i];
+        const { car, grp } = w.tc;
+        if (!grp.visible) {
+          tmpS.setScalar(1e-4);
+          tmpM.compose(tmpP.set(0, -50, 0), tmpQ.identity(), tmpS);
+        } else {
+          tmpQ.setFromAxisAngle(V(0, 0, 1), -car.x / w.r);
+          tmpS.set(w.r, w.r, 0.3);
+          tmpM.compose(tmpP.set(car.x + w.x, train.deckY + w.r, train.z + w.z), tmpQ, tmpS);
+        }
+        wheelMesh.setMatrixAt(i, tmpM);
+      }
+      wheelMesh.instanceMatrix.needsUpdate = true;
       const loco = train.loco;
+      if (locoCrank) {
+        // 连杆：两个动轮同相位，曲柄销在半径 r 的圆上；两侧差 90°
+        const a = -loco.x / 0.3;
+        for (const { m, s } of rodMeshes) {
+          const aa = a + (s > 0 ? Math.PI / 2 : 0);
+          m.position.set(locoCrank.xs[0] + Math.cos(aa) * locoCrank.r, locoCrank.y + Math.sin(aa) * locoCrank.r, s * locoCrank.z);
+        }
+      }
       if (train.phase !== lastTrainPhase) {
         if (train.phase === 'run') whistleT = 1.2; // 出隧道鸣一声笛
         lastTrainPhase = train.phase;
       }
       headLight.intensity = train.visible ? 16 : 0;
-      headLight.position.set(loco.x + 1.8, train.deckY + 0.95, train.z);
-      const stackX = loco.x + 0.65;
-      if (train.visible && Math.abs(stackX) < train.portalX && Math.random() < dt * (train.v > 0.1 ? 14 : 5)) puff(stackX, train.deckY + 1.8, train.z, -train.v * 0.4 + wind.w * 0.2, 1.4, 0, 1.6, 0x8a807a);
+      headLight.position.set(loco.x + 1.6, train.deckY + 1.22, train.z);
+      const stackX = loco.x + 0.86;
+      if (train.visible && Math.abs(stackX) < train.portalX && Math.random() < dt * (train.v > 0.1 ? 14 : 5)) puff(stackX, train.deckY + 1.75, train.z, -train.v * 0.4 + wind.w * 0.2, 1.4, 0, 1.6, 0x8a807a);
       if (whistleT > 0) {
         whistleT -= dt;
         if (Math.random() < dt * 30) puff(loco.x - 0.05, train.deckY + 1.4, train.z, wind.w * 0.15, 2.2, 0, 0.8, 0xf4f0ea);
       }
 
+      // ---- 篝火 ----
+      for (let i = 0; i < flames.length; i++) {
+        const f = fireSpots[i];
+        const k = 0.85 + 0.25 * Math.sin(time * 17 + i) * Math.sin(time * 7.3);
+        flames[i].scale.set(1, k, 1);
+        flames[i].rotation.y = time * 2;
+        if (Math.random() < dt * 22) spark(f.x + (Math.random() - 0.5) * 0.25, f.y - 0.1, f.z + (Math.random() - 0.5) * 0.25, (Math.random() - 0.5) * 0.4 + wind.w * 0.1, 1.6 + Math.random() * 1.2, (Math.random() - 0.5) * 0.4, 0.5 + Math.random() * 0.4, 0xff9a30);
+        if (Math.random() < dt * 3) puff(f.x, f.y + 0.5, f.z, wind.w * 0.25, 0.7, 0, 2.4, 0x5a524c);
+      }
+      fireLight.intensity = 7 * (0.85 + 0.2 * Math.sin(time * 13) * Math.sin(time * 5.1));
       // ---- 风：风向袋、风车、风滚草、旗子、沙尘 ----
       const w = wind.w;
       const wk = wind.strength;
@@ -1222,8 +1451,8 @@ export function createM6View(ctx) {
           const a = (i / rg.n) * TAU;
           const bob = 1 + 0.03 * Math.sin(time * 2.3 + i * 1.7);
           tmpP.set(Math.cos(a) * rg.R, Math.sin(a) * rg.R, 0);
-          // 气球的「上」朝圈外（绳子从轮辋拉出来）
-          tmpQ.setFromAxisAngle(V(0, 0, 1), a - Math.PI / 2);
+          // 美术轮：气球一直是正的（抵消轮子的转角），奖品字不会转到倒着
+          tmpQ.setFromAxisAngle(V(0, 0, 1), -rg.phase);
           tmpS.setScalar(Math.max(1e-3, k * bob));
           tmpM.compose(tmpP, tmpQ, tmpS);
           mesh.setMatrixAt(i, tmpM);

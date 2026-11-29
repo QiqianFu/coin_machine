@@ -255,10 +255,11 @@ export function cactusTexture() {
   return _cac;
 }
 
-// 气球上的奖品标签图集：上下两排（0 = 普通表、1 = 超级表），每排 n 格。每格：图标 + 文字（一两行）
+// 气球上的奖品标签图集：上下两排（0 = 普通表、1 = 超级表），每排 n 格。每格：圆形白底 + 顶上一个小图标 + 大字（一两行）。
+// 美术轮：格子 128 → 256px、字从 22 ~ 30px 放大到占格子的一半高（气球上读得清），字带白描边；气球在画面里一直是正的（view.js）
 export function balloonAtlas(normal, superT) {
   const n = Math.max(normal.length, superT.length);
-  const CW = 128;
+  const CW = 256;
   const [c, g] = cv(CW * n, CW * 2);
   g.clearRect(0, 0, c.width, c.height);
   const draw = (seg, i, row) => {
@@ -268,42 +269,43 @@ export function balloonAtlas(normal, superT) {
     if (!seg) return;
     const sup = row === 1;
     // 圆形白底 + 描边
-    g.fillStyle = sup ? 'rgba(255,248,220,0.95)' : 'rgba(255,255,255,0.92)';
+    g.fillStyle = sup ? 'rgba(255,248,220,0.96)' : 'rgba(255,255,255,0.94)';
     g.beginPath();
-    g.arc(cx, y0 + 64, 56, 0, 7);
+    g.arc(cx, y0 + 128, 122, 0, 7);
     g.fill();
-    g.lineWidth = 6;
+    g.lineWidth = 8;
     g.strokeStyle = sup ? '#b8860b' : '#3a2412';
     g.stroke();
     const icon = seg.icon || 'coin';
-    const ink = sup ? '#7a4a00' : '#3a1a08';
+    const ink = sup ? '#6a3a00' : '#2a1206';
+    const iy = y0 + 40; // 小图标的中心
     if (seg.reward && seg.reward.super) {
       g.fillStyle = '#ffb800';
-      starPath(g, cx, y0 + 52, 30);
+      starPath(g, cx, iy + 4, 30);
       g.fill();
-      g.lineWidth = 3;
+      g.lineWidth = 4;
       g.strokeStyle = '#7a4a00';
       g.stroke();
     } else if (icon.startsWith('ball')) {
       const col = icon === 'ballRed' ? '#e8182c' : icon === 'ballBlue' ? '#1c6cf0' : '#ffb81c';
-      const gr = g.createRadialGradient(cx - 6, y0 + 40, 2, cx, y0 + 48, 20);
+      const gr = g.createRadialGradient(cx - 7, iy - 6, 2, cx, iy, 24);
       gr.addColorStop(0, '#ffffff');
       gr.addColorStop(0.3, col);
       gr.addColorStop(1, '#000000');
       g.fillStyle = gr;
       g.beginPath();
-      g.arc(cx, y0 + (seg.reward.coins ? 36 : 50), seg.reward.coins ? 16 : 24, 0, 7);
+      g.arc(cx, iy, 22, 0, 7);
       g.fill();
     } else if (icon === 'crown') {
       g.fillStyle = '#ffc020';
       g.beginPath();
-      g.moveTo(cx - 28, y0 + 52);
-      g.lineTo(cx - 28, y0 + 26);
-      g.lineTo(cx - 14, y0 + 40);
-      g.lineTo(cx, y0 + 20);
-      g.lineTo(cx + 14, y0 + 40);
-      g.lineTo(cx + 28, y0 + 26);
-      g.lineTo(cx + 28, y0 + 52);
+      g.moveTo(cx - 30, iy + 16);
+      g.lineTo(cx - 30, iy - 12);
+      g.lineTo(cx - 15, iy + 2);
+      g.lineTo(cx, iy - 20);
+      g.lineTo(cx + 15, iy + 2);
+      g.lineTo(cx + 30, iy - 12);
+      g.lineTo(cx + 30, iy + 16);
       g.closePath();
       g.fill();
     } else {
@@ -312,31 +314,38 @@ export function balloonAtlas(normal, superT) {
       for (let q = 0; q < k; q++) {
         g.fillStyle = '#f0b020';
         g.beginPath();
-        g.ellipse(cx + (q - (k - 1) / 2) * 12, y0 + 36 + q * -2, 14, 14, 0, 0, 7);
+        g.ellipse(cx + (q - (k - 1) / 2) * 20, iy + q * -2, 17, 17, 0, 0, 7);
         g.fill();
         g.strokeStyle = '#8a5a00';
-        g.lineWidth = 2;
+        g.lineWidth = 3;
         g.stroke();
       }
     }
-    // 文字
+    // 文字（大字 + 白描边）
     const text = (seg.text || '').split('\n');
-    g.fillStyle = ink;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
+    g.lineJoin = 'round';
+    const line = (t, y, px) => {
+      g.font = `900 ${px}px ${FONT_CN}`;
+      g.lineWidth = px * 0.16;
+      g.strokeStyle = '#ffffff';
+      g.strokeText(t, cx, y);
+      g.fillStyle = ink;
+      g.fillText(t, cx, y);
+    };
     if (text.length > 1) {
-      g.font = `900 22px ${FONT_CN}`;
-      g.fillText(text[0], cx, y0 + 74);
-      g.fillText(text[1], cx, y0 + 98);
+      line(text[0], y0 + 120, 64);
+      line(text[1], y0 + 186, 64);
     } else {
-      g.font = `900 ${text[0].length > 3 ? 24 : 30}px ${FONT_CN}`;
-      g.fillText(text[0], cx, y0 + (seg.reward && seg.reward.super ? 96 : 86));
+      const px = text[0].length > 3 ? 54 : text[0].length > 2 ? 64 : 78;
+      line(text[0], y0 + 148, px);
     }
   };
   normal.forEach((s, i) => draw(s, i, 0));
   superT.forEach((s, i) => draw(s, i, 1));
   const t = tex(c);
-  t.anisotropy = 4;
+  t.anisotropy = 8;
   return { texture: t, n };
 }
 
